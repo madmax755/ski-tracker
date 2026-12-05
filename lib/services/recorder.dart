@@ -34,6 +34,22 @@ class RawFix {
   });
 }
 
+/// What to tell the user when the location stream fails. The recorder keeps
+/// retrying, so each text says what would make it work.
+String gpsProblemText(Object error) {
+  final text = '$error';
+  if (text.contains('LOCATION_SETTINGS_CHANGE_FAILED')) {
+    return "No GPS: turn on Location and its 'Location Accuracy' option in Android settings";
+  }
+  if (text.contains('LOCATION_SERVICES_NOT_AVAILABLE') || text.contains('LocationServiceDisabled')) {
+    return 'No GPS: location is switched off';
+  }
+  if (text.contains('PermissionDenied') || text.contains('PERMISSION')) {
+    return 'No GPS: location permission was removed';
+  }
+  return 'GPS problem: $text';
+}
+
 /// Starts the platform location stream. Called again after an error.
 typedef LocationSource = Stream<RawFix> Function();
 
@@ -195,7 +211,7 @@ class Recorder {
     _sub = source().listen(
       _onFix,
       onError: (Object e) {
-        emit({RecorderEvents.type: RecorderEvents.problem, 'msg': 'GPS problem: $e'});
+        emit({RecorderEvents.type: RecorderEvents.problem, 'msg': gpsProblemText(e)});
         _scheduleRestart();
       },
       onDone: _scheduleRestart,
