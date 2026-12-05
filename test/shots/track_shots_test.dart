@@ -1,19 +1,234 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skitracker/core/motion_classifier.dart';
+import 'package:skitracker/data/database.dart';
 import 'package:skitracker/main.dart';
+import 'package:skitracker/ui/widgets.dart';
 
+import '../support/track_scenarios.dart';
 import 'support.dart';
 
-void main() {
-  testWidgets('track screen: idle and recording', (tester) async {
-    shotPhone(tester);
-    final s = await makeShotApp(tester, group: shotCreds);
-    await pumpShot(tester, const HomeShell());
-    await shot(tester, 'track_idle');
+const _small = Size(320, 568);
 
-    startFakeRecording(s, syntheticDayAnalysis());
-    await shot(tester, 'track_recording');
+Segment _current(TrackAnalysis a) => a.segments.lastWhere((s) => s.type != SegmentType.idle);
+
+/// A minute and a half into the second run, on a named red piste.
+TrackAnalysis _midRun() {
+  final a = dayUntil(SegmentType.run, 1, fraction: 0, extraSeconds: 95);
+  _current(a)
+    ..name = 'Jerusalem · Biolley'
+    ..difficulty = 'intermediate';
+  return a;
+}
+
+/// Two thirds up the second lift.
+TrackAnalysis _midLift() {
+  final a = dayUntil(SegmentType.lift, 1, fraction: 0.66);
+  _current(a).name = 'Télécabine des Bruyères';
+  return a;
+}
+
+/// The frame as it is now, without letting animations run on (see [shot]).
+Future<void> snap(WidgetTester tester, String name) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
+  final png = await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: tester.view.devicePixelRatio);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    return data!.buffer.asUint8List();
+  });
+  File('${shotDir!}/$name.png').writeAsBytesSync(png!);
+}
+
+void main() {
+  final skip = skipShots != null;
+
+  testWidgets('idle: first run, location off (no GPS plugin)', (tester) async {
+    shotPhone(tester);
+    await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_idle_location_off');
+  }, skip: skip);
+
+  testWidgets('idle: ready, nothing recorded yet', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_idle_ready');
+  }, skip: skip);
+
+  testWidgets('idle: ready, nothing today, earlier days in history', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    s.db.days = [
+      DayRow(20261204, 1000, 0, 0, syntheticDayAnalysis().stats),
+      DayRow(20261203, 1000, 0, 0, syntheticDayAnalysis(seed: 5).stats),
+    ];
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_idle_ready_last_day');
+  }, skip: skip);
+
+  testWidgets('idle: ready, earlier recordings today, in a group', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester, group: shotCreds);
+    await pumpShot(tester, const HomeShell());
+    setIdle(s, sessions: [dayUntil(SegmentType.lift, 2, fraction: 0)]);
+    await shot(tester, 'track_idle_earlier_today');
+  }, skip: skip);
+
+  testWidgets('idle: precise location off', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester, precise: false);
+    await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_idle_warning');
+  }, skip: skip);
+
+  testWidgets('recording: just started, waiting for GPS', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    setRecording(s, TrackAnalysis.empty, activity: Activity.idle, speed: 0, hasFix: false);
+    await shot(tester, 'track_recording_waiting_gps');
+  }, skip: skip);
+
+  testWidgets('recording: skiing', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    setRecording(s, _midRun(), activity: Activity.skiing, speed: 14.3);
+    await shot(tester, 'track_skiing');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
-    await shot(tester, 'track_recording_scrolled');
-  }, skip: skipShots != null);
+    await shot(tester, 'track_skiing_scrolled');
+  }, skip: skip);
+
+  testWidgets('recording: on a lift', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    setRecording(s, _midLift(), activity: Activity.lift, speed: 6.1);
+    await shot(tester, 'track_lift');
+  }, skip: skip);
+
+  testWidgets('recording: lift not yet confirmed', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    setRecording(s, dayUntil(SegmentType.lift, 1, fraction: 0), activity: Activity.lift, speed: 5.4);
+    await shot(tester, 'track_lift_starting');
+  }, skip: skip);
+
+  testWidgets('recording: stopped on a run', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    // The 45-minute lunch sits inside the second run: two minutes into it.
+    final a = dayUntil(SegmentType.run, 1, fraction: 0, extraSeconds: 125 + 120);
+    setRecording(s, a, activity: Activity.idle, speed: 0);
+    await shot(tester, 'track_idle_while_recording');
+  }, skip: skip);
+
+  testWidgets('recording: weak GPS', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    setRecording(s, _midRun(), activity: Activity.skiing, speed: 9.2, accuracy: 85);
+    await shot(tester, 'track_weak_gps');
+  }, skip: skip);
+
+  testWidgets('recording: setup warning and GPS problem banners', (tester) async {
+    shotPhone(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    s.tracking.gpsProblem = 'GPS stopped responding. Check that location is on.';
+    setRecording(s, _midRun(), activity: Activity.skiing, speed: 14.3);
+    await shot(tester, 'track_recording_banners');
+  }, skip: skip);
+
+  testWidgets('recording: STOP being held', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    setRecording(s, _midRun(), activity: Activity.skiing, speed: 14.3);
+    await settleShot(tester);
+    final gesture = await tester.startGesture(tester.getCenter(find.byType(HoldButton)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 620));
+    await snap(tester, 'track_stop_holding');
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 400));
+    await snap(tester, 'track_stop_released_early');
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: skip);
+
+  testWidgets('small phone 320x568', (tester) async {
+    shotPhone(tester, size: _small);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester, group: shotCreds);
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_small_idle');
+    setRecording(s, _midRun(), activity: Activity.skiing, speed: 14.3);
+    await shot(tester, 'track_small_skiing');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -420));
+    await shot(tester, 'track_small_skiing_scrolled');
+    setRecording(s, _midLift(), activity: Activity.lift, speed: 6.1);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 420));
+    await shot(tester, 'track_small_lift');
+  }, skip: skip);
+
+  testWidgets('large text (1.3)', (tester) async {
+    shotPhone(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester, group: shotCreds);
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_large_text_idle');
+    setRecording(s, _midRun(), activity: Activity.skiing, speed: 14.3);
+    await shot(tester, 'track_large_text_skiing');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
+    await shot(tester, 'track_large_text_skiing_scrolled');
+  }, skip: skip);
+
+  testWidgets('small phone with large text', (tester) async {
+    shotPhone(tester, size: _small);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_small_large_text_idle');
+    setRecording(s, _midLift(), activity: Activity.lift, speed: 6.1);
+    await shot(tester, 'track_small_large_text_lift');
+  }, skip: skip);
+
+  testWidgets('shell: live strip on other tabs while recording', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester, group: shotCreds);
+    await pumpShot(tester, const HomeShell());
+    setRecording(s, _midRun(), activity: Activity.skiing, speed: 14.3);
+    fakeFriends(s);
+    await tester.tap(find.text('Friends'));
+    await shot(tester, 'shell_strip_skiing');
+    setRecording(s, _midLift(), activity: Activity.lift, speed: 6.1);
+    await tester.tap(find.text('Settings'));
+    await shot(tester, 'shell_strip_lift');
+    await tester.tap(find.text('Map'));
+    await shot(tester, 'shell_strip_map');
+  }, skip: skip);
 }

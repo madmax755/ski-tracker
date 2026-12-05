@@ -60,8 +60,10 @@ class ClassifierConfig {
   /// Movement is judged on net displacement over this long either side.
   final int idleWindowMs;
 
-  /// A longer pause in a climb still counts as one lift (the lift stopped) as
-  /// long as the rider did not move more than [liftStoppageMaxMoveM] meanwhile.
+  /// A longer pause in a climb still counts as one lift as long as the rider
+  /// did not move more than [liftStoppageMaxMoveM] meanwhile (the lift
+  /// stopped), or stayed on the straight line of the lift without dropping
+  /// [minRunVerticalM] (a flat stretch, a dip over a ridge, a crawl).
   final int liftStoppageMergeGapMs;
   final double liftStoppageMaxMoveM;
 
@@ -366,9 +368,10 @@ class TrackAnalysis {
 /// The approach, in order:
 ///  1. Clean: drop inaccurate, out-of-order and teleporting fixes.
 ///  2. Smooth altitude over time (median to kill spikes, then mean).
-///  3. Find lifts: sustained climbs (windowed vertical rate with hysteresis),
-///     merged across short stalls, then validated on vertical gain, duration,
-///     speed and straightness.
+///  3. Find lifts: sustained climbs (windowed vertical rate with hysteresis;
+///     a hole in the recording counts as one step), merged across short
+///     stalls and flat or dipping stretches of the same straight line, then
+///     validated on vertical gain, duration, speed and straightness.
 ///  4. Everything between two lifts is one potential run. It counts as a run when
 ///     its summed descent and distance are meaningful; time spent stopped inside
 ///     it (lunch, waiting, lift queue) is counted as idle, not skiing.
@@ -649,14 +652,30 @@ class MotionClassifier {
     bool inLift = false;
     int start = 0, lastUp = 0;
     for (int i = from; i < n; i++) {
+      // A hole in the recording (no sky in a cabin or tunnel, recording
+      // paused or restarted) hides whatever happened in it from the windowed
+      // rates, which only see the fixes on one side. Judge the hole as one
+      // step, on its own average climb and speed, by the same thresholds.
+      bool holeStarts = false, holeContinues = false;
+      if (i > from && pts[i].t - pts[i - 1].t > config.liftExitHoldMs) {
+        final dt = (pts[i].t - pts[i - 1].t) / 1000.0;
+        final rate = (alt[i] - alt[i - 1]) / dt;
+        final v = (cum[i] - cum[i - 1]) / dt;
+        holeStarts = rate >= config.liftEnterVertRate && v >= config.minLiftSpeed;
+        holeContinues = rate >= config.liftExitVertRate && v >= config.minLiftSpeed * 0.5;
+      }
       if (!inLift) {
-        if (vRate[i] >= config.liftEnterVertRate && hSpeed[i] >= config.minLiftSpeed) {
+        if (holeStarts) {
+          inLift = true;
+          start = i - 1;
+          lastUp = i;
+        } else if (vRate[i] >= config.liftEnterVertRate && hSpeed[i] >= config.minLiftSpeed) {
           inLift = true;
           start = i;
           lastUp = i;
         }
       } else {
-        if (vRate[i] >= config.liftExitVertRate && hSpeed[i] >= config.minLiftSpeed * 0.5) {
+        if (holeContinues || (vRate[i] >= config.liftExitVertRate && hSpeed[i] >= config.minLiftSpeed * 0.5)) {
           lastUp = i;
         } else if (pts[i].t - pts[lastUp].t > config.liftExitHoldMs) {
           candidates.add(_Range(start, lastUp));
@@ -682,7 +701,15 @@ class MotionClassifier {
         final shortGap = gapMs <= config.liftMergeGapMs;
         final stoppage =
             gapMs <= config.liftStoppageMergeGapMs && moved <= config.liftStoppageMaxMoveM;
-        if (noDrop && (shortGap || stoppage)) {
+        // A lift does not climb all the way: cables dip over a ridge, drag
+        // lifts and gondolas have flat stretches, cabins crawl through a
+        // mid-station. If the rider stayed on one straight line from the
+        // start of the first climb to the end of the second, and the dip in
+        // between is too small to have been a run, it is still one lift.
+        final sameLine = gapMs <= config.liftStoppageMergeGapMs &&
+            alt[prev.end] - minAlt < config.minRunVerticalM &&
+            _followsStraightLine(pts, prev.start, c.end);
+        if ((noDrop && (shortGap || stoppage)) || sameLine) {
           merged[merged.length - 1] = _Range(prev.start, c.end);
           continue;
         }

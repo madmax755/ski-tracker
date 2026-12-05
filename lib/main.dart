@@ -5,16 +5,18 @@ import 'package:material_ui/material_ui.dart';
 import 'services/app.dart';
 import 'ui/friends_screen.dart';
 import 'ui/history_screen.dart';
+import 'ui/live_strip.dart';
 import 'ui/map_screen.dart';
 import 'ui/settings_screen.dart';
 import 'ui/theme.dart';
 import 'ui/track_screen.dart';
+import 'ui/widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Channel on which the Android recording service reports to the UI.
   FlutterForegroundTask.initCommunicationPort();
-  SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
+  SystemChrome.setSystemUIOverlayStyle(appOverlayStyle);
   runApp(const SkiTrackerApp());
 }
 
@@ -39,19 +41,15 @@ class _SkiTrackerAppState extends State<SkiTrackerApp> {
         builder: (context, snap) {
           if (snap.hasError) {
             return Scaffold(
-              body: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.error_outline, size: 56, color: AppColors.stop),
-                      const SizedBox(height: 12),
-                      Text('Could not start:\n${snap.error}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
-                      const SizedBox(height: 16),
-                      FilledButton(onPressed: () => setState(() => _init = App.create()), child: const Text('Try again')),
-                    ],
-                  ),
+              body: SafeArea(
+                child: EmptyState(
+                  icon: Icons.error_outline,
+                  color: AppColors.stop,
+                  title: 'Could not start',
+                  message: '${snap.error}',
+                  actionLabel: 'Try again',
+                  actionIcon: Icons.refresh,
+                  onAction: () => setState(() => _init = App.create()),
                 ),
               ),
             );
@@ -75,6 +73,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+  static const _trackTab = 0;
   static const _mapTab = 1;
   static const _historyTab = 2;
   static const _friendsTab = 3;
@@ -152,31 +151,101 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   Widget _shell() {
-    return Scaffold(
-      body: IndexedStack(
-        index: _index,
-        children: [
-          const TrackScreen(),
-          MapScreen(focusMember: _focusMember),
-          HistoryScreen(reload: _historyReload),
-          FriendsScreen(onShowOnMap: (id) {
-            _select(_mapTab);
-            // Let the map tab become visible before moving its camera.
-            WidgetsBinding.instance.addPostFrameCallback((_) => _focusMember.value = id);
-          }),
-          const SettingsScreen(),
-        ],
+    final tracking = App.instance.tracking;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: appOverlayStyle,
+      child: Scaffold(
+        body: _TabFade(
+          index: _index,
+          child: IndexedStack(
+            index: _index,
+            children: [
+              const TrackScreen(),
+              MapScreen(focusMember: _focusMember),
+              HistoryScreen(reload: _historyReload),
+              FriendsScreen(onShowOnMap: (id) {
+                _select(_mapTab);
+                // Let the map tab become visible before moving its camera.
+                WidgetsBinding.instance.addPostFrameCallback((_) => _focusMember.value = id);
+              }),
+              const SettingsScreen(),
+            ],
+          ),
+        ),
+        bottomNavigationBar: ListenableBuilder(
+          listenable: tracking,
+          builder: (context, _) {
+            final recording = tracking.isRecording;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Away from Track the recording stays in sight, one tap away.
+                AnimatedSize(
+                  duration: Motion.of(context),
+                  curve: Motion.standard,
+                  alignment: Alignment.topCenter,
+                  child: recording && _index != _trackTab
+                      ? LiveStrip(onTap: () => _select(_trackTab))
+                      : const SizedBox(width: double.infinity),
+                ),
+                AppNavBar(
+                  index: _index,
+                  onSelect: _select,
+                  items: [
+                    NavItem(icon: Icons.radio_button_checked, label: 'Track', dot: recording ? AppColors.stop : null),
+                    const NavItem(icon: Icons.map_outlined, selectedIcon: Icons.map, label: 'Map'),
+                    const NavItem(icon: Icons.calendar_month_outlined, selectedIcon: Icons.calendar_month, label: 'History'),
+                    const NavItem(icon: Icons.groups_outlined, selectedIcon: Icons.groups, label: 'Friends'),
+                    const NavItem(icon: Icons.settings_outlined, selectedIcon: Icons.settings, label: 'Settings'),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: _select,
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.radio_button_checked), label: 'Track'),
-          NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Map'),
-          NavigationDestination(icon: Icon(Icons.calendar_month_outlined), label: 'History'),
-          NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: 'Friends'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
-        ],
+    );
+  }
+}
+
+/// Fades the newly selected tab in with a slight rise. The tabs themselves
+/// stay in their IndexedStack, alive; only the switch is animated.
+class _TabFade extends StatefulWidget {
+  final int index;
+  final Widget child;
+  const _TabFade({required this.index, required this.child});
+
+  @override
+  State<_TabFade> createState() => _TabFadeState();
+}
+
+class _TabFadeState extends State<_TabFade> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: Motion.base, value: 1);
+  late final Animation<double> _t = CurvedAnimation(parent: _c, curve: Motion.standard);
+
+  @override
+  void didUpdateWidget(_TabFade old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index && !Motion.reduced(context)) _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // The tree keeps one shape whether or not the fade is running, so the
+    // tabs below are never re-created. At rest neither wrapper costs a layer:
+    // full opacity and a zero offset both paint straight through.
+    return FadeTransition(
+      opacity: _t,
+      child: AnimatedBuilder(
+        animation: _t,
+        builder: (context, child) => Transform.translate(offset: Offset(0, 10 * (1 - _t.value)), child: child),
+        child: widget.child,
       ),
     );
   }
