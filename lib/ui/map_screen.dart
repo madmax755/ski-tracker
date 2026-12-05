@@ -4,7 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/friends/models.dart';
+import '../core/motion_classifier.dart';
 import '../services/app.dart';
+import '../services/offline_regions.dart';
+import 'map/camera.dart';
+import 'map/chrome.dart';
+import 'map/map_style.dart';
+import 'offline_maps_screen.dart';
 import 'ski_map.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -19,23 +25,47 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> {
+class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMixin {
   final MapController _controller = MapController();
+  late final MapAnimator _animator = MapAnimator(_controller, this);
   bool _ready = false;
   bool _followMe = true;
+
+  /// The user has moved the map by hand at least once.
+  bool _touched = false;
+
+  /// A run or lift of today the user tapped.
+  Segment? _selected;
+
+  /// Piste data covers the middle of the view (true until told otherwise).
+  final ValueNotifier<bool> _covered = ValueNotifier(true);
 
   @override
   void initState() {
     super.initState();
     widget.focusMember.addListener(_onFocus);
     App.instance.tracking.addListener(_onTracking);
+    // With nothing else to go on, open on the newest downloaded region.
+    final regions = OfflineRegions.of();
+    regions.load().then((_) {
+      final prefs = MapPrefs.instance;
+      if (!mounted || !_ready || _touched || _me != null || prefs.lastFix != null || prefs.lastCenter != null) return;
+      if (regions.regions.isEmpty) return;
+      final b = regions.regions.first.bounds;
+      _animator.fit(
+        CameraFit.bounds(bounds: LatLngBounds(LatLng(b.south, b.west), LatLng(b.north, b.east))),
+        duration: Duration.zero,
+      );
+    });
   }
 
   @override
   void dispose() {
     widget.focusMember.removeListener(_onFocus);
     App.instance.tracking.removeListener(_onTracking);
+    _animator.dispose();
     _controller.dispose();
+    _covered.dispose();
     super.dispose();
   }
 
@@ -45,11 +75,13 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _onTracking() {
-    if (!_ready || !_followMe || !mounted) return;
     final me = _me;
-    if (me != null && App.instance.tracking.isRecording) {
-      _controller.move(me, _controller.camera.zoom);
-    }
+    if (me == null || !App.instance.tracking.isRecording) return;
+    MapPrefs.instance.rememberFix(me);
+    if (!_ready || !_followMe || !mounted) return;
+    // Glide for about as long as it takes the next fix to arrive: the map
+    // moves steadily under a still marker instead of hopping once a second.
+    _animator.moveTo(me, duration: const Duration(milliseconds: 950), curve: Curves.linear);
   }
 
   void _onFocus() {
@@ -72,24 +104,59 @@ class _MapScreenState extends State<MapScreen> {
     }
     if (!_ready) return;
     setState(() => _followMe = false);
-    _controller.move(LatLng(p.lat, p.lon), _controller.camera.zoom < 15 ? 15 : _controller.camera.zoom);
+    final zoom = _controller.camera.zoom;
+    _animator.moveTo(LatLng(p.lat, p.lon), zoom: zoom < 15 ? 15 : zoom);
   }
 
   void _centreOnMe() {
-    final me = _me;
+    final me = _me ?? MapPrefs.instance.lastFix;
     if (me == null) {
       showSnack(context, 'No GPS position yet. Start recording to see yourself on the map.');
       return;
     }
-    setState(() => _followMe = true);
-    if (_ready) _controller.move(me, _controller.camera.zoom < 15 ? 15 : _controller.camera.zoom);
+    if (_me == null || !App.instance.tracking.isRecording) {
+      showSnack(context, 'Showing your last known position. Start recording to follow yourself.');
+    }
+    setState(() {
+      _followMe = true;
+      _selected = null;
+    });
+    if (!_ready) return;
+    final zoom = _controller.camera.zoom;
+    _animator.moveTo(me, zoom: zoom < 14.5 ? 15 : zoom);
+  }
+
+  /// Everyone in view: me and every friend who has shared a position.
+  void _fitEveryone(List<FriendMarkerData> others) {
+    final points = <LatLng>[
+      if (App.instance.tracking.isRecording && _me != null) _me!,
+      for (final f in others)
+        if (f.member.position != null) LatLng(f.member.position!.lat, f.member.position!.lon),
+    ];
+    if (points.isEmpty || !_ready) return;
+    setState(() => _followMe = false);
+    if (points.length == 1) {
+      _animator.moveTo(points.single, zoom: 15);
+      return;
+    }
+    final top = MediaQuery.paddingOf(context).top;
+    _animator.fit(CameraFit.coordinates(
+      coordinates: points,
+      // Friend labels sit above their dots: leave them room.
+      padding: EdgeInsets.fromLTRB(70, top + 130, 70, 110),
+      maxZoom: 16,
+    ));
+  }
+
+  void _openOfflineMaps() {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const OfflineMapsScreen()));
   }
 
   @override
   Widget build(BuildContext context) {
     final app = App.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([app.tracking, app.friends, app.settings, app.pistes]),
+      listenable: Listenable.merge([app.tracking, app.friends, app.settings]),
       builder: (context, _) {
         final engine = app.friends.engine;
         final myId = engine.credentials?.memberId;
@@ -97,71 +164,123 @@ class _MapScreenState extends State<MapScreen> {
           for (final m in engine.members)
             if (m.id != myId) FriendMarkerData(m, engine.lastSeenAgeMs(m)),
         ];
+        final sessions = app.tracking.todayAnalysis.sessions;
+        final recording = app.tracking.isRecording;
+        final fix = app.tracking.lastFix;
+        // A selection from an earlier analysis may no longer be part of today.
+        final selected = _selected != null && sessions.any((a) => a.segments.any((s) => identical(s, _selected)))
+            ? _selected
+            : null;
+        final safe = MediaQuery.paddingOf(context);
+        final hasTopBar = engine.inGroup || others.isNotEmpty;
+        final topBarHeight = hasTopBar ? 48.0 : 0.0;
+        final anyoneToFit = others.any((f) => f.member.position != null);
         return Stack(
           children: [
             SkiMap(
               controller: _controller,
-              analyses: app.tracking.todayAnalysis.sessions,
+              analyses: sessions,
               friends: others,
-              myPosition: app.tracking.isRecording ? _me : null,
+              myPosition: recording ? _me : null,
+              // A course is only meaningful while actually moving.
+              myHeading: fix != null && fix.heading >= 0 && app.tracking.currentSpeed > 1.0 ? fix.heading : null,
+              myAccuracyM: app.tracking.lastFixAccuracy,
               initialCenter: _me,
-              showLegend: app.tracking.todayAnalysis.sessions.isNotEmpty,
+              showLegend: true,
+              live: recording,
+              rememberCamera: true,
+              highlight: selected,
+              overlayPadding: EdgeInsets.only(top: safe.top + topBarHeight),
               onFriendTap: _centreOn,
+              onSegmentTap: (seg) => setState(() {
+                _selected = identical(seg, _selected) ? null : seg;
+                if (_selected != null) _followMe = false;
+              }),
+              onMapTap: () {
+                if (_selected != null) setState(() => _selected = null);
+              },
               onUserGesture: () {
+                _animator.stop();
+                _touched = true;
                 if (_followMe) setState(() => _followMe = false);
               },
+              onMapReady: () => _ready = true,
+              onCoverageChanged: (c) => _covered.value = c,
             ),
-            // MapController can only be used once the map has been laid out.
-            _ReadyProbe(onReady: () => _ready = true),
-            SafeArea(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+            if (hasTopBar)
+              Positioned(
+                top: safe.top + 4,
+                left: 0,
+                right: 0,
+                height: 40,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   children: [
-                    if (engine.inGroup) _syncChip(),
-                    if (others.isNotEmpty)
-                      SizedBox(
-                        height: 52,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          children: [
-                            for (final f in others)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ActionChip(
-                                  backgroundColor: Colors.black.withValues(alpha: 0.85),
-                                  avatar: Icon(
-                                    activityFromWire(f.member.state) == null
-                                        ? Icons.person
-                                        : activityIcon(activityFromWire(f.member.state)!),
-                                    size: 18,
-                                    color: AppColors.text,
-                                  ),
-                                  label: Text(
-                                    '${f.member.name} · ${f.ageMs == null ? '–' : formatAgo(f.ageMs!)}',
-                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                                  ),
-                                  onPressed: () => _centreOn(f.member),
-                                ),
-                              ),
-                          ],
-                        ),
+                    if (engine.inGroup) _syncPill(),
+                    for (final f in others)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: _friendPill(f),
                       ),
                   ],
                 ),
               ),
-            ),
+            if (selected != null)
+              Positioned(
+                top: safe.top + topBarHeight + 8,
+                left: 8,
+                right: 8,
+                child: _segmentCard(selected),
+              ),
             Positioned(
-              right: 14,
-              bottom: 26,
-              child: FloatingActionButton(
-                heroTag: 'centre-me',
-                backgroundColor: _followMe ? AppColors.accent : AppColors.surfaceHigh,
-                foregroundColor: _followMe ? Colors.black : AppColors.text,
-                onPressed: _centreOnMe,
-                child: const Icon(Icons.my_location, size: 28),
+              right: 8,
+              bottom: MapAttribution.height + 6,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _covered,
+                    builder: (context, covered, _) => covered || !app.settings.showPisteOverlay
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: MapPill(
+                              icon: Icons.download_for_offline_outlined,
+                              iconColor: AppColors.accent,
+                              label: 'Get piste map',
+                              onTap: _openOfflineMaps,
+                            ),
+                          ),
+                  ),
+                  MapButtonColumn(
+                    children: [
+                      MapButton(
+                        icon: Icons.layers_outlined,
+                        tooltip: 'Map style and layers',
+                        onPressed: () => showMapLayersSheet(
+                          context,
+                          pistesShown: app.settings.showPisteOverlay,
+                          onPistesChanged: app.settings.setShowPisteOverlay,
+                          onOfflineMaps: _openOfflineMaps,
+                        ),
+                      ),
+                      if (anyoneToFit)
+                        MapButton(
+                          icon: Icons.zoom_out_map,
+                          tooltip: 'Show everyone',
+                          onPressed: () => _fitEveryone(others),
+                        ),
+                      MapButton(
+                        icon: _followMe && recording ? Icons.navigation : Icons.my_location,
+                        tooltip: _followMe && recording ? 'Following you' : 'Centre on me',
+                        active: _followMe && recording,
+                        onPressed: _centreOnMe,
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
@@ -170,49 +289,63 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Widget _syncChip() {
+  Widget _friendPill(FriendMarkerData f) {
+    final activity = activityFromWire(f.member.state);
+    final age = f.ageMs;
+    final stale = age == null || age > 5 * 60 * 1000;
+    return MapPill(
+      icon: activity == null ? Icons.person : activityIcon(activity),
+      iconColor: stale || activity == null ? AppColors.idle : activityColor(activity),
+      label: f.member.name,
+      detail: age == null ? '–' : _shortAgo(age),
+      onTap: () => _centreOn(f.member),
+    );
+  }
+
+  /// "now", "40s", "7m", "3h": the pill has no room for "7 min ago".
+  static String _shortAgo(int ms) {
+    final s = ms ~/ 1000;
+    if (s < 10) return 'now';
+    if (s < 60) return '${s}s';
+    if (s < 3600) return '${s ~/ 60}m';
+    if (s < 86400) return '${s ~/ 3600}h';
+    return '${s ~/ 86400}d';
+  }
+
+  Widget _syncPill() {
     final engine = App.instance.friends.engine;
     final online = engine.online;
     final last = engine.lastSyncAt;
-    final text = engine.membershipLost
-        ? 'Removed from group – re-join in Friends'
-        : online
-            ? 'Friends: live'
-            : last == null
-                ? 'Friends: offline'
-                : 'Friends: offline · synced ${formatAgo(DateTime.now().difference(last).inMilliseconds)}';
-    final color = online ? AppColors.start : AppColors.warning;
-    return Container(
-      margin: const EdgeInsets.only(top: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(12)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(online ? Icons.cloud_done : Icons.cloud_off, size: 16, color: color),
-          const SizedBox(width: 6),
-          Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
-        ],
-      ),
+    if (engine.membershipLost) {
+      return const MapPill(icon: Icons.error_outline, iconColor: AppColors.warning, label: 'Removed from group');
+    }
+    return MapPill(
+      icon: online ? Icons.cloud_done_outlined : Icons.cloud_off,
+      iconColor: online ? AppColors.start : AppColors.warning,
+      label: online ? 'Live' : 'Offline',
+      detail: online || last == null ? null : _shortAgo(DateTime.now().difference(last).inMilliseconds),
     );
   }
-}
 
-class _ReadyProbe extends StatefulWidget {
-  final VoidCallback onReady;
-  const _ReadyProbe({required this.onReady});
-
-  @override
-  State<_ReadyProbe> createState() => _ReadyProbeState();
-}
-
-class _ReadyProbeState extends State<_ReadyProbe> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => widget.onReady());
+  Widget _segmentCard(Segment seg) {
+    final run = seg.type == SegmentType.run;
+    final parts = run
+        ? [
+            '↓${formatMetres(seg.verticalDropM)} m',
+            '${formatKm(seg.distanceM)} km',
+            'max ${msToKmh(seg.maxSpeed).round()}',
+            formatDuration(seg.endTime - seg.startTime),
+          ]
+        : [
+            '${seg.verticalGainM < 0 ? '↓' : '↑'}${formatMetres(seg.verticalGainM.abs())} m',
+            formatDuration(seg.endTime - seg.startTime),
+          ];
+    return MapInfoCard(
+      color: run ? (seg.difficulty == null ? AppColors.skiing : difficultyColor(seg.difficulty)) : AppColors.lift,
+      icon: run ? Icons.downhill_skiing : Icons.cable,
+      title: seg.name ?? (run ? 'Run' : 'Lift'),
+      detail: parts.join(' · '),
+      onClose: () => setState(() => _selected = null),
+    );
   }
-
-  @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
 }
