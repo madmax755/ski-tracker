@@ -1,110 +1,24 @@
+/// Shared widgets, and the entry point for the design-system components in
+/// `design/`: panels, stats, badges, buttons, rows, banners, empty states,
+/// sheets, motion helpers, animated numbers, haptics, the navigation bar.
+/// Tokens and the theme come from `theme.dart`.
+library;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-/// A big-number stat tile.
-class StatTile extends StatelessWidget {
-  final String label;
-  final String value;
-  final String? unit;
-  final IconData? icon;
-  final Color? color;
-
-  const StatTile({super.key, required this.label, required this.value, this.unit, this.icon, this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.hairline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 18, color: color ?? AppColors.textDim),
-                const SizedBox(width: 6),
-              ],
-              Expanded(
-                child: Text(
-                  label.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                    color: AppColors.textDim,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 38,
-                    height: 1.1,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5,
-                    color: color ?? AppColors.text,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                if (unit != null) ...[
-                  const SizedBox(width: 5),
-                  Text(unit!,
-                      style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          fontFamily: monoFamily,
-                          fontFamilyFallback: monoFallback,
-                          color: AppColors.textDim)),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Two-column grid of [StatTile]s with a fixed tile height.
-class StatGrid extends StatelessWidget {
-  final List<Widget> tiles;
-  const StatGrid({super.key, required this.tiles});
-
-  @override
-  Widget build(BuildContext context) {
-    return GridView(
-      // Fixed height so the big numbers fit on narrow phones too.
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        mainAxisExtent: 96,
-      ),
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      children: tiles,
-    );
-  }
-}
+export 'design/animated_number.dart';
+export 'design/badge.dart';
+export 'design/buttons.dart';
+export 'design/feedback.dart';
+export 'design/haptics.dart';
+export 'design/motion.dart';
+export 'design/nav_bar.dart';
+export 'design/panel.dart';
+export 'design/rows.dart';
+export 'design/sheet.dart';
+export 'design/stat.dart';
 
 /// Horizontal legend for the speed colour scale.
 class SpeedLegend extends StatelessWidget {

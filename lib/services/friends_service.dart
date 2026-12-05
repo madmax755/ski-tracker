@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/friends/api.dart';
 import '../core/friends/friend_sync.dart';
+import '../core/friends/invite.dart';
 import '../core/friends/models.dart';
 import '../core/friends/position_queue.dart';
 import '../data/settings.dart';
@@ -14,8 +15,12 @@ import 'tracking_service.dart';
 /// The screens' side of friend groups: membership and the member list.
 ///
 /// Uploading our own position is the [Recorder]'s job (it has the GPS stream
-/// and, on Android, outlives the UI). This service only reads: it fetches the
-/// member list while the map or the Friends tab is on screen.
+/// and, on Android, outlives the UI). This service fetches the member list
+/// (with trails) while the map or the Friends tab is on screen, and carries
+/// out what the user does for the group: meet-up point, quick status, invite.
+///
+/// What the screens read lives on [engine]: `members` (each with `trail`,
+/// `stats`, `status`), `meetup`, `statusOf`, `supports`, `serverNowMs`.
 class FriendsService extends ChangeNotifier {
   final AppSettings settings;
   final TrackingService tracking;
@@ -92,10 +97,50 @@ class FriendsService extends ChangeNotifier {
     await _adopt(c);
   }
 
-  Future<void> joinGroup(String code) async {
+  /// Join with a code, or with anything that contains one: a pasted invite
+  /// link or the whole invitation message.
+  Future<void> joinGroup(String codeOrInvite) async {
+    final code = extractInviteCode(codeOrInvite) ?? codeOrInvite;
     final c = await api.joinGroup(serverUrl: settings.serverUrl, code: code, name: settings.displayName);
     await _adopt(c);
   }
+
+  // ---- inviting ----
+
+  /// True once the group's server is known to serve the invite page.
+  bool get canShareInviteLink => engine.supports(ServerFeature.invite);
+
+  /// The invite link, or null when not in a group or the server has no invite
+  /// page (then share the code).
+  String? get inviteLink {
+    final c = engine.credentials;
+    return c != null && canShareInviteLink ? inviteUrl(c) : null;
+  }
+
+  /// Text for the share sheet: with the link when the server has the invite
+  /// page, otherwise with just the code. Null when not in a group.
+  String? get inviteText {
+    final c = engine.credentials;
+    return c == null ? null : inviteShareText(c, withLink: canShareInviteLink);
+  }
+
+  // ---- meet-up point and quick status ----
+  //
+  // Offer these only when `engine.supports(ServerFeature.meetup)` /
+  // `engine.supports(ServerFeature.status)`. They throw an [ApiException]
+  // (to show to the user) when the request fails; nothing is queued.
+
+  /// Set the group's meeting point. [label]: a short place name; [time]: when.
+  Future<void> setMeetup({required double lat, required double lon, String? label, DateTime? time}) =>
+      engine.setMeetup(lat: lat, lon: lon, label: label, time: time);
+
+  Future<void> clearMeetup() => engine.clearMeetup();
+
+  /// Put up a quick status for the group; it disappears after [ttl] (30 min
+  /// if not given).
+  Future<void> setStatus(String text, {Duration? ttl}) => engine.setStatus(text, ttl: ttl);
+
+  Future<void> clearStatus() => engine.clearStatus();
 
   Future<void> _adopt(GroupCredentials c) async {
     await settings.setGroup(c);

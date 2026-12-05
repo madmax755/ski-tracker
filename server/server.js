@@ -36,6 +36,21 @@ const DEFAULTS = {
   rateJoin: [30, 10 * MIN],
   rateAuthFail: [60, 10 * MIN],
   rateGeneral: [600, MIN],
+  rateInvite: [60, 10 * MIN], // invite page views
+  // Per member (not per IP: a chalet's phones share one address).
+  rateMeetup: [20, 10 * MIN],
+  rateStatus: [30, 10 * MIN],
+  // Meet-up point: one per group, gone a few hours after it was set.
+  maxLabelLen: 40,
+  meetupTtlMs: 3 * HOUR,
+  meetupAfterTimeMs: HOUR, // one with a time stays until this long after that time
+  meetupMaxAheadMs: 12 * HOUR,
+  // Quick status ("lunch at ..."): one per member, short-lived.
+  maxStatusLen: 60,
+  statusTtlMs: 30 * MIN,
+  statusMaxTtlMs: 4 * HOUR,
+  // Optional https link shown on the invite page as "Get the app".
+  appUrl: '',
   now: () => Date.now(),
   log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
 };
@@ -43,6 +58,9 @@ const DEFAULTS = {
 // Crockford base32 without I, L, O, U.
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const STATES = new Set(['idle', 'skiing', 'lift', 'unknown']);
+// Sent with every member list so a client can tell what this server can do
+// (a server from before this list existed sends none).
+const FEATURES = ['trail', 'stats', 'meetup', 'status', 'invite'];
 
 function randomCode(len = 8) {
   const bytes = crypto.randomBytes(len);
@@ -140,6 +158,74 @@ function cleanPosition(p, now) {
   return out;
 }
 
+/** True for a calendar date written as the integer yyyymmdd. */
+function validDay(v) {
+  if (!Number.isInteger(v)) return false;
+  const y = Math.floor(v / 10000);
+  const m = Math.floor(v / 100) % 100;
+  const d = v % 100;
+  if (y < 2000 || y > 2199 || m < 1 || m > 12 || d < 1) return false;
+  return d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/** Validate a member's day summary. Returns a clean object or throws HttpError. */
+function cleanStats(s, now) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) {
+    throw new HttpError(400, 'bad_stats', 'stats must be an object');
+  }
+  if (!validDay(s.day)) throw new HttpError(400, 'bad_stats', 'day must be a date as yyyymmdd');
+  const out = {
+    day: s.day,
+    runs: optNum(s.runs, 0, 999, 0),
+    vertical: optNum(s.vertical, 0, 200000, 0),
+    distance: optNum(s.distance, 0, 2000000, 0),
+    topSpeed: optNum(s.topSpeed, 0, 200, 2),
+    at: now,
+  };
+  for (const k of ['runs', 'vertical', 'distance', 'topSpeed']) {
+    if (out[k] === undefined) throw new HttpError(400, 'bad_stats', `${k} out of range`);
+  }
+  return out;
+}
+
+/** A stored value read back from a snapshot: a finite number or the fallback. */
+function storedNum(v, fallback = null) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+function storedStats(s) {
+  if (!s || typeof s !== 'object' || !validDay(s.day)) return null;
+  return {
+    day: s.day,
+    runs: storedNum(s.runs),
+    vertical: storedNum(s.vertical),
+    distance: storedNum(s.distance),
+    topSpeed: storedNum(s.topSpeed),
+    at: storedNum(s.at, 0),
+  };
+}
+
+function storedStatus(s) {
+  if (!s || typeof s !== 'object' || typeof s.text !== 'string' || s.text.length === 0) return null;
+  if (storedNum(s.expiresAt) === null) return null;
+  return { text: s.text, at: storedNum(s.at, 0), expiresAt: s.expiresAt };
+}
+
+function storedMeetup(m) {
+  if (!m || typeof m !== 'object' || !num(m.lat, -90, 90) || !num(m.lon, -180, 180)) return null;
+  if (storedNum(m.expiresAt) === null) return null;
+  return {
+    lat: m.lat,
+    lon: m.lon,
+    label: typeof m.label === 'string' && m.label.length > 0 ? m.label : null,
+    time: storedNum(m.time),
+    by: typeof m.by === 'string' ? m.by : null,
+    byName: typeof m.byName === 'string' ? m.byName : '?',
+    at: storedNum(m.at, 0),
+    expiresAt: m.expiresAt,
+  };
+}
+
 class RateLimiter {
   constructor(now) {
     this.now = now;
@@ -210,6 +296,8 @@ class Store {
         token: typeof g.token === 'string' ? g.token : null,
         createdAt: g.createdAt || 0,
         lastActive: g.lastActive || 0,
+        // Absent in snapshots written before meet-up points existed.
+        meetup: storedMeetup(g.meetup),
         members: new Map(),
       };
       for (const m of Array.isArray(g.members) ? g.members : []) {
@@ -224,6 +312,8 @@ class Store {
           battery: typeof m.battery === 'number' ? m.battery : null,
           position: m.position && typeof m.position === 'object' ? m.position : null,
           trail: Array.isArray(m.trail) ? m.trail : [],
+          stats: storedStats(m.stats),
+          status: storedStatus(m.status),
         });
       }
       this.groups.set(group.code, group);
@@ -241,9 +331,12 @@ class Store {
         token: g.token,
         createdAt: g.createdAt,
         lastActive: g.lastActive,
+        meetup: g.meetup,
         members: Array.from(g.members.values()),
       });
     }
+    // Still version 1: everything added since is optional, so the previous
+    // server can load this file too (it ignores what it does not know).
     return JSON.stringify({ version: 1, savedAt: this.cfg.now(), groups });
   }
 
@@ -273,15 +366,29 @@ class Store {
         removed.groups++;
         continue;
       }
+      if (g.meetup && g.meetup.expiresAt <= now) {
+        g.meetup = null;
+        this.dirty = true;
+      }
       for (const [id, m] of g.members) {
         if (now - Math.max(m.lastSeen, m.joinedAt) > memberIdleMs) {
           g.members.delete(id);
           removed.members++;
           continue;
         }
+        if (m.status && m.status.expiresAt <= now) {
+          m.status = null;
+          this.dirty = true;
+        }
+        // The day summary lives exactly as long as a position does.
+        if (m.stats && now - m.stats.at > positionTtlMs) {
+          m.stats = null;
+          this.dirty = true;
+        }
         if (m.position && now - m.position.t > positionTtlMs) {
           m.position = null;
           m.trail = [];
+          m.stats = null;
           removed.positions++;
         } else if (m.trail.length) {
           const before = m.trail.length;
@@ -295,10 +402,215 @@ class Store {
   }
 }
 
+/** An HTML response (everything else the server sends is JSON). */
+class Html {
+  constructor(body, headers = {}) {
+    this.body = body;
+    this.headers = headers;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+}
+
+const INVITE_CSS = `
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:#000 radial-gradient(120% 60% at 50% -10%,#0d3347 0%,#061a26 38%,#000 78%) no-repeat;
+color:#fff;font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+-webkit-font-smoothing:antialiased}
+main{max-width:460px;margin:0 auto;padding:max(28px,env(safe-area-inset-top)) 22px max(32px,env(safe-area-inset-bottom))}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:17px;letter-spacing:.02em}
+.brand svg{width:44px;height:44px;border-radius:11px;flex:none}
+h1{font-size:30px;line-height:1.15;margin:34px 0 10px;letter-spacing:-.01em}
+.lead{margin:0 0 26px;color:#a9b4c0}
+.card{background:#14181d;border:1px solid #2a3440;border-radius:20px;padding:20px 18px 18px;text-align:center;
+box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 18px 40px rgba(0,0,0,.45)}
+.label{font-size:12px;font-weight:700;letter-spacing:.16em;color:#a9b4c0}
+.code{margin:8px 0 16px;font:700 clamp(34px,12.5vw,54px)/1.1 ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono","Droid Sans Mono",monospace;
+letter-spacing:.06em;white-space:nowrap;-webkit-user-select:all;user-select:all}
+.code i{font-style:normal;color:#35c2ff;margin:0 .04em}
+button,.app{display:block;width:100%;min-height:56px;border-radius:14px;font:inherit;font-weight:700;font-size:18px;cursor:pointer}
+button{border:0;background:#35c2ff;color:#00131c}
+button:active{background:#7bd8ff}
+button.ok{background:#1fd15a;color:#00190a}
+button[hidden]{display:none}
+.note{margin:12px 0 0;font-size:14px;color:#a9b4c0}
+ol{list-style:none;counter-reset:s;margin:30px 0 0;padding:0}
+li{counter-increment:s;position:relative;padding:0 0 18px 48px;min-height:34px}
+li::before{content:counter(s);position:absolute;left:0;top:-3px;width:32px;height:32px;border-radius:50%;
+border:1px solid #2a3440;background:#14181d;color:#35c2ff;font-weight:700;font-size:15px;line-height:30px;text-align:center}
+b{font-weight:700;color:#fff}
+.app{margin-top:10px;padding:15px 12px;border:1px solid #2a3440;background:transparent;color:#35c2ff;text-align:center;text-decoration:none}
+.fine{margin:26px 0 0;padding-top:18px;border-top:1px solid #1f262e;font-size:14px;color:#a9b4c0}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+`.trim();
+
+// The code is read from the page, so this script is the same for every invite
+// and can be allowed by hash in the Content-Security-Policy.
+const INVITE_JS = `
+(function(){
+var b=document.getElementById('copy'),c=document.getElementById('code');
+if(!b||!c)return;
+var label=b.textContent,timer;
+b.hidden=false;
+function done(ok){
+b.textContent=ok?'Copied':'Press and hold the code to copy it';
+b.className=ok?'ok':'';
+clearTimeout(timer);
+timer=setTimeout(function(){b.textContent=label;b.className='';},2500);
+}
+function select(){
+try{
+var r=document.createRange();r.selectNodeContents(c);
+var s=window.getSelection();s.removeAllRanges();s.addRange(r);
+return document.execCommand('copy');
+}catch(e){return false;}
+}
+b.addEventListener('click',function(){
+var text=c.textContent.replace(/\\s+/g,'');
+if(navigator.clipboard&&navigator.clipboard.writeText){
+navigator.clipboard.writeText(text).then(function(){done(true);},function(){done(select());});
+}else{done(select());}
+});
+})();
+`.trim();
+
+const INVITE_LOGO = '<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+  + '<stop offset="0" stop-color="#2f7dff"/><stop offset="1" stop-color="#19c8b4"/></linearGradient></defs>'
+  + '<rect width="48" height="48" fill="url(#g)"/>'
+  + '<path d="M6 37 19.5 14l6.5 10.5 4-5.5L42 37z" fill="#fff"/>'
+  + '<path d="M19.5 19c3 3.5-2.5 6.5 1 10s6 3.5 4.5 8" fill="none" stroke="#2f7dff" stroke-width="2.2" stroke-linecap="round"/></svg>';
+
+const INVITE_ICON = 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="#1f9fe0"/>'
+  + '<path d="M6 37 19.5 14l6.5 10.5 4-5.5L42 37z" fill="#fff"/></svg>',
+);
+
+function sha256Base64(s) {
+  return crypto.createHash('sha256').update(s, 'utf8').digest('base64');
+}
+
+/**
+ * Pre-renders the invite page. [appUrl] (optional, https only) adds a "Get the
+ * app" link. Returns {forCode(code), invalid, limited, headers}.
+ */
+function buildInvitePage(appUrl = '') {
+  let appLink = '';
+  try {
+    if (appUrl && new URL(appUrl).protocol === 'https:') {
+      appLink = `<a class="app" href="${escapeHtml(new URL(appUrl).href)}" rel="noopener noreferrer">Get the app</a>`;
+    }
+  } catch (_) { /* not a URL: no link */ }
+
+  const page = ({ title, description, body, script }) => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#061a26">
+<title>${title}</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ski Tracker">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${description}">
+<meta name="description" content="${description}">
+<link rel="icon" href="${INVITE_ICON}">
+<style>${INVITE_CSS}</style>
+</head>
+<body>
+<main>
+<div class="brand">${INVITE_LOGO}<span>Ski Tracker</span></div>
+${body}
+</main>
+${script ? `<script>${INVITE_JS}</script>` : ''}
+</body>
+</html>
+`;
+
+  const privacy = '<p class="fine">No account needed. Your position is shared with the group only while you are '
+    + 'recording a ski day, and you can switch sharing off at any time.</p>';
+
+  // [code] is always a normalised XXXX-XXXX code: letters and digits only.
+  const forCode = (code) => page({
+    title: 'Join my ski group on Ski Tracker',
+    description: `See each other on the piste map. In Ski Tracker open Friends, tap Join with a code and enter ${code}.`,
+    script: true,
+    body: `<h1>You&#8217;re invited to a ski group</h1>
+<p class="lead">Join to see each other on the piste map: who is skiing, who is on a lift, and where to meet.</p>
+<section class="card">
+<div class="label" id="code-label">GROUP CODE</div>
+<div class="code" id="code" aria-labelledby="code-label">${code.slice(0, 4)}<i>-</i>${code.slice(5)}</div>
+<button id="copy" type="button" hidden>Copy code</button>
+<noscript><p class="note">Press and hold the code to copy it.</p></noscript>
+</section>
+<ol>
+<li>Open <b>Ski Tracker</b> and go to the <b>Friends</b> tab.</li>
+<li>Tap <b>Join with a code</b>.</li>
+<li>Paste or type the code. Capitals and the dash do not matter.</li>
+</ol>
+${appLink}
+${privacy}`,
+  });
+
+  const invalid = page({
+    title: 'Invite link not recognised · Ski Tracker',
+    description: 'This Ski Tracker invite link is incomplete.',
+    script: false,
+    body: `<h1>This invite link is incomplete</h1>
+<p class="lead">A group code has 8 letters and digits, like <b>7KQ2-M4XD</b>. Part of the link seems to be missing:
+ask your friend to send it again, or to read the code out to you.</p>
+<ol>
+<li>Open <b>Ski Tracker</b> and go to the <b>Friends</b> tab.</li>
+<li>Tap <b>Join with a code</b>.</li>
+<li>Type the code your friend gives you.</li>
+</ol>
+${appLink}`,
+  });
+
+  const limited = page({
+    title: 'Try again in a few minutes · Ski Tracker',
+    description: 'Too many requests.',
+    script: false,
+    body: `<h1>Try again in a few minutes</h1>
+<p class="lead">This page was opened too many times from your network in a short while.
+The code is the last part of the link you were sent: you can type it into Ski Tracker directly.</p>`,
+  });
+
+  const headers = {
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': [
+      "default-src 'none'",
+      `style-src 'sha256-${sha256Base64(INVITE_CSS)}'`,
+      `script-src 'sha256-${sha256Base64(INVITE_JS)}'`,
+      'img-src data:',
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'none'",
+    ].join('; '),
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    // The code is in the URL: never hand it to another site or a search engine.
+    'Referrer-Policy': 'no-referrer',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Permissions-Policy': 'geolocation=(), camera=(), microphone=(), payment=()',
+  };
+
+  return { forCode, invalid, limited, headers };
+}
+
 function createApp(options = {}) {
   const cfg = { ...DEFAULTS, ...options };
   const store = new Store(cfg);
   const limiter = new RateLimiter(cfg.now);
+  const invitePage = buildInvitePage(cfg.appUrl);
 
   function clientIp(req) {
     if (cfg.trustProxy) {
@@ -385,7 +697,14 @@ function createApp(options = {}) {
     return member;
   }
 
-  function publicMember(m, withTrail) {
+  /** A trail point as sent to clients (without the server's own bookkeeping). */
+  const publicTrailPoint = (p) => ({ t: p.t, lat: p.lat, lon: p.lon, state: p.state });
+
+  /**
+   * [trail]: null for none, otherwise {since}: only the trail points this
+   * server received at or after that server time (0 = the whole trail).
+   */
+  function publicMember(m, trail, now) {
     const out = {
       id: m.id,
       name: m.name,
@@ -393,18 +712,35 @@ function createApp(options = {}) {
       state: m.state,
       battery: m.battery,
       position: m.position,
+      stats: m.stats && now - m.stats.at <= cfg.positionTtlMs ? m.stats : null,
+      status: m.status && m.status.expiresAt > now ? m.status : null,
     };
-    if (withTrail) out.trail = m.trail;
+    if (trail) {
+      // Points from a snapshot older than `r` count as received when they were fixed.
+      const points = trail.since > 0 ? m.trail.filter((p) => (p.r || p.t) >= trail.since) : m.trail;
+      out.trail = points.map(publicTrailPoint);
+    }
     return out;
   }
 
-  function membersPayload(group, withTrail) {
+  function publicMeetup(group, now) {
+    const m = group.meetup;
+    if (!m || m.expiresAt <= now) return null;
+    const setter = m.by ? group.members.get(m.by) : null;
+    // The setter's current name; the stored one if they have left since.
+    return { ...m, byName: setter ? setter.name : m.byName };
+  }
+
+  function membersPayload(group, trail = null) {
+    const now = cfg.now();
     return {
-      serverTime: cfg.now(),
+      serverTime: now,
+      features: FEATURES,
       group: { code: formatCode(group.code), name: group.name },
+      meetup: publicMeetup(group, now),
       members: Array.from(group.members.values())
         .sort((a, b) => a.joinedAt - b.joinedAt)
-        .map((m) => publicMember(m, withTrail)),
+        .map((m) => publicMember(m, trail, now)),
     };
   }
 
@@ -426,6 +762,8 @@ function createApp(options = {}) {
       battery: null,
       position: null,
       trail: [],
+      stats: null,
+      status: null,
     };
     group.members.set(id, member);
     group.lastActive = now;
@@ -455,7 +793,8 @@ function createApp(options = {}) {
     // The group token is handed to anyone who joins with the code, so it has to be
     // recoverable: it is kept alongside its hash. The join code is the real secret.
     const group = {
-      code, name: groupName, tokenHash: sha256(token), token, createdAt: now, lastActive: now, members: new Map(),
+      code, name: groupName, tokenHash: sha256(token), token, createdAt: now, lastActive: now, meetup: null,
+      members: new Map(),
     };
     store.groups.set(code, group);
     store.dirty = true;
@@ -492,7 +831,14 @@ function createApp(options = {}) {
   function handleMembers(req, ip, rawCode, url) {
     const group = requireGroup(req, ip, rawCode);
     // Reads deliberately do not refresh lastActive: only member writes keep a group alive.
-    return [200, membersPayload(group, url.searchParams.get('trail') === '1')];
+    let trail = null;
+    if (url.searchParams.get('trail') === '1') {
+      // trailSince (the serverTime of the client's previous answer) lets a client
+      // that already holds the trail fetch only what arrived since.
+      const since = Number(url.searchParams.get('trailSince'));
+      trail = { since: Number.isFinite(since) && since > 0 ? since : 0 };
+    }
+    return [200, membersPayload(group, trail)];
   }
 
   async function handlePositions(req, ip, rawCode, memberId) {
@@ -511,7 +857,10 @@ function createApp(options = {}) {
     const clean = list.map((p) => cleanPosition(p, now));
     clean.sort((a, b) => a.t - b.t);
     const latest = clean[clean.length - 1];
+    // Optional summary of the member's day so far, for the group leaderboard.
+    const stats = body.stats === undefined || body.stats === null ? null : cleanStats(body.stats, now);
 
+    if (stats) member.stats = stats;
     member.lastSeen = now;
     group.lastActive = now;
     // State and battery describe "now", so always take them from the newest item sent.
@@ -525,13 +874,125 @@ function createApp(options = {}) {
     for (const p of clean) {
       if (now - p.t > cfg.trailMs || seen.has(p.t)) continue;
       seen.add(p.t);
-      member.trail.push({ t: p.t, lat: p.lat, lon: p.lon, state: p.state });
+      // r: when it reached the server. A backlog sent after a dead zone has old
+      // fix times but is new to everyone else, which is what trailSince asks for.
+      member.trail.push({ t: p.t, lat: p.lat, lon: p.lon, state: p.state, r: now });
     }
     member.trail.sort((a, b) => a.t - b.t);
     member.trail = member.trail.filter((p) => now - p.t <= cfg.trailMs).slice(-cfg.maxTrailPoints);
     store.dirty = true;
     // The reply doubles as a members poll so a tracking client needs one request per cycle.
-    return [200, { ok: true, accepted: clean.length, ...membersPayload(group, false) }];
+    return [200, { ok: true, accepted: clean.length, ...membersPayload(group) }];
+  }
+
+  /** Count one write by a member against a per-member limit. */
+  function memberRate(kind, group, member, limit) {
+    if (!limiter.hit(kind, `${group.code}/${member.id}`, limit)) {
+      throw new HttpError(429, 'rate_limited', 'too many changes, try again in a few minutes');
+    }
+  }
+
+  /** An optional short text: undefined/null/blank -> null, a non-string -> undefined (invalid). */
+  function optText(value, maxLen) {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string') return undefined;
+    return cleanName(value, maxLen);
+  }
+
+  async function handleMeetupSet(req, ip, rawCode, memberId) {
+    const group = requireGroup(req, ip, rawCode);
+    const member = requireMember(req, ip, group, memberId);
+    memberRate('meetup', group, member, cfg.rateMeetup);
+    const body = await readBody(req);
+    const now = cfg.now();
+    if (!num(body.lat, -90, 90) || !num(body.lon, -180, 180)) {
+      throw new HttpError(400, 'bad_meetup', 'lat/lon out of range');
+    }
+    const label = optText(body.label, cfg.maxLabelLen);
+    if (label === undefined) throw new HttpError(400, 'bad_meetup', 'label must be a string');
+    let time = null;
+    if (body.time !== undefined && body.time !== null) {
+      // A little slack backwards for phone clocks that run fast or slow.
+      if (!num(body.time, now - 15 * MIN, now + cfg.meetupMaxAheadMs)) {
+        throw new HttpError(400, 'bad_meetup', `time must be epoch ms within the next ${cfg.meetupMaxAheadMs / HOUR} hours`);
+      }
+      time = Math.round(body.time);
+    }
+    group.meetup = {
+      lat: Math.round(body.lat * 1e6) / 1e6,
+      lon: Math.round(body.lon * 1e6) / 1e6,
+      label,
+      time,
+      by: member.id,
+      byName: member.name,
+      at: now,
+      expiresAt: Math.max(now + cfg.meetupTtlMs, time === null ? 0 : time + cfg.meetupAfterTimeMs),
+    };
+    group.lastActive = now;
+    store.dirty = true;
+    return [200, { ok: true, ...membersPayload(group) }];
+  }
+
+  function handleMeetupClear(req, ip, rawCode, memberId) {
+    const group = requireGroup(req, ip, rawCode);
+    const member = requireMember(req, ip, group, memberId);
+    memberRate('meetup', group, member, cfg.rateMeetup);
+    if (group.meetup) {
+      group.meetup = null;
+      group.lastActive = cfg.now();
+      store.dirty = true;
+    }
+    return [200, { ok: true, ...membersPayload(group) }];
+  }
+
+  async function handleStatusSet(req, ip, rawCode, memberId) {
+    const group = requireGroup(req, ip, rawCode);
+    const member = requireMember(req, ip, group, memberId);
+    memberRate('status', group, member, cfg.rateStatus);
+    const body = await readBody(req);
+    const text = cleanName(body.text, cfg.maxStatusLen);
+    if (!text) throw new HttpError(400, 'bad_status', 'text must be a non-empty string');
+    let ttlMs = cfg.statusTtlMs;
+    if (body.ttlMin !== undefined && body.ttlMin !== null) {
+      if (!num(body.ttlMin, 1, cfg.statusMaxTtlMs / MIN)) {
+        throw new HttpError(400, 'bad_status', `ttlMin must be 1..${cfg.statusMaxTtlMs / MIN}`);
+      }
+      ttlMs = Math.round(body.ttlMin * MIN);
+    }
+    const now = cfg.now();
+    // lastSeen is left alone: it says how fresh the position is.
+    member.status = { text, at: now, expiresAt: now + ttlMs };
+    group.lastActive = now;
+    store.dirty = true;
+    return [200, { ok: true, ...membersPayload(group) }];
+  }
+
+  function handleStatusClear(req, ip, rawCode, memberId) {
+    const group = requireGroup(req, ip, rawCode);
+    const member = requireMember(req, ip, group, memberId);
+    memberRate('status', group, member, cfg.rateStatus);
+    if (member.status) {
+      member.status = null;
+      store.dirty = true;
+    }
+    return [200, { ok: true, ...membersPayload(group) }];
+  }
+
+  /**
+   * The page behind an invite link. It never looks the group up, so it shows
+   * the same thing for a code that exists and one that does not, and a visit
+   * changes nothing on the server.
+   */
+  function handleInvite(ip, rawCode) {
+    if (!limiter.hit('invite', ip, cfg.rateInvite)) {
+      return [429, new Html(invitePage.limited, { 'Retry-After': String(Math.ceil(cfg.rateInvite[1] / 1000)) })];
+    }
+    let code = null;
+    try {
+      code = normaliseCode(decodeURIComponent(rawCode));
+    } catch (_) { /* malformed escape: not a code */ }
+    if (!code) return [404, new Html(invitePage.invalid)];
+    return [200, new Html(invitePage.forCode(formatCode(code)))];
   }
 
   async function handleRename(req, ip, rawCode, memberId) {
@@ -567,6 +1028,10 @@ function createApp(options = {}) {
     if (!limiter.hit('general', ip, cfg.rateGeneral)) {
       throw new HttpError(429, 'rate_limited', 'too many requests');
     }
+    if (parts.length === 2 && parts[0] === 'j') {
+      if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'method_not_allowed');
+      return handleInvite(ip, parts[1]);
+    }
     if (parts[0] === 'api' && parts[1] === 'groups') {
       if (parts.length === 2) {
         if (method !== 'POST') throw new HttpError(405, 'method_not_allowed');
@@ -589,16 +1054,37 @@ function createApp(options = {}) {
         if (method !== 'POST') throw new HttpError(405, 'method_not_allowed');
         return handlePositions(req, ip, parts[2], parts[4]);
       }
+      if (parts.length === 6 && parts[3] === 'members' && parts[5] === 'meetup') {
+        if (method === 'PUT' || method === 'POST') return handleMeetupSet(req, ip, parts[2], parts[4]);
+        if (method === 'DELETE') return handleMeetupClear(req, ip, parts[2], parts[4]);
+        throw new HttpError(405, 'method_not_allowed');
+      }
+      if (parts.length === 6 && parts[3] === 'members' && parts[5] === 'status') {
+        if (method === 'PUT' || method === 'POST') return handleStatusSet(req, ip, parts[2], parts[4]);
+        if (method === 'DELETE') return handleStatusClear(req, ip, parts[2], parts[4]);
+        throw new HttpError(405, 'method_not_allowed');
+      }
     }
     throw new HttpError(404, 'not_found', 'no such endpoint');
   }
 
   function send(res, status, obj) {
+    if (obj instanceof Html) {
+      res.writeHead(status, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Length': Buffer.byteLength(obj.body),
+        ...invitePage.headers,
+        ...obj.headers,
+      });
+      res.end(obj.body);
+      return;
+    }
     const body = JSON.stringify(obj);
     res.writeHead(status, {
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Length': Buffer.byteLength(body),
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
     });
     res.end(body);
   }
@@ -696,6 +1182,7 @@ function main() {
     trustProxy: process.env.TRUST_PROXY !== '0',
     maxMembersPerGroup: envInt('MAX_MEMBERS_PER_GROUP', DEFAULTS.maxMembersPerGroup),
     maxGroups: envInt('MAX_GROUPS', DEFAULTS.maxGroups),
+    appUrl: process.env.APP_URL || DEFAULTS.appUrl,
   });
   let stopping = false;
   const shutdown = (sig) => {
@@ -716,4 +1203,6 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { createApp, normaliseCode, formatCode, cleanPosition, DEFAULTS };
+module.exports = {
+  createApp, normaliseCode, formatCode, cleanPosition, cleanStats, buildInvitePage, DEFAULTS, FEATURES,
+};
