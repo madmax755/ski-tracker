@@ -24,6 +24,14 @@ class MapWay {
 
   int get pointCount => coords.length ~/ 2;
 
+  /// First and last point coincide.
+  bool get isClosed =>
+      coords.length >= 8 && coords[0] == coords[coords.length - 2] && coords[1] == coords[coords.length - 1];
+
+  /// A closed piste way outlines the groomed surface instead of tracing a
+  /// centre line (`area=yes` in OpenStreetMap): it is filled, not stroked.
+  bool get isArea => kind == MapWayKind.piste && isClosed;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'k': kind == MapWayKind.piste ? 'p' : 'l',
@@ -50,6 +58,81 @@ String overpassQuery({required double south, required double west, required doub
       'way["aerialway"]($bbox);'
       ');'
       'out tags geom;';
+}
+
+/// How a lift carries people, for drawing and wording.
+enum LiftClass { cabin, chair, surface }
+
+LiftClass liftClass(String aerialway) => switch (aerialway) {
+      'cable_car' || 'gondola' || 'mixed_lift' || 'funicular' => LiftClass.cabin,
+      'chair_lift' => LiftClass.chair,
+      _ => LiftClass.surface,
+    };
+
+/// Plain-language lift type for an `aerialway` value.
+String liftTypeName(String aerialway) => switch (aerialway) {
+      'cable_car' => 'Cable car',
+      'gondola' => 'Gondola',
+      'mixed_lift' => 'Gondola / chairlift',
+      'funicular' => 'Funicular',
+      'chair_lift' => 'Chairlift',
+      'drag_lift' || 't-bar' || 'j-bar' || 'platter' => 'Drag lift',
+      'rope_tow' => 'Rope tow',
+      'magic_carpet' => 'Magic carpet',
+      _ => 'Lift',
+    };
+
+/// Overpass QL for named ski areas within [radiusM] of a point. `out tags bb`
+/// keeps the answer small: a name and a bounding box per area.
+String resortsQuery({required double lat, required double lon, double radiusM = 40000}) {
+  final around = 'around:${radiusM.round()},$lat,$lon';
+  return '[out:json][timeout:40];'
+      '('
+      'way["landuse"="winter_sports"]["name"]($around);'
+      'relation["landuse"="winter_sports"]["name"]($around);'
+      'relation["site"="piste"]["name"]($around);'
+      ');'
+      'out tags bb;';
+}
+
+/// A named ski area and the box around it.
+class ResortArea {
+  final String name;
+  final double south, west, north, east;
+  const ResortArea(this.name, this.south, this.west, this.north, this.east);
+
+  double get centerLat => (south + north) / 2;
+  double get centerLon => (west + east) / 2;
+}
+
+/// Parse an Overpass `out tags bb` answer to [resortsQuery]: one entry per
+/// name (the largest box wins), nearest to ([lat], [lon]) first.
+List<ResortArea> parseResorts(String body, {double? lat, double? lon}) {
+  final decoded = jsonDecode(body);
+  final elements = (decoded is Map ? decoded['elements'] : null) as List? ?? const [];
+  final byName = <String, ResortArea>{};
+  for (final e in elements) {
+    if (e is! Map) continue;
+    final name = ((e['tags'] as Map?)?['name'] ?? '').toString().trim();
+    final b = e['bounds'];
+    if (name.isEmpty || b is! Map) continue;
+    final s = b['minlat'], w = b['minlon'], n = b['maxlat'], ea = b['maxlon'];
+    if (s is! num || w is! num || n is! num || ea is! num) continue;
+    final area = ResortArea(name, s.toDouble(), w.toDouble(), n.toDouble(), ea.toDouble());
+    // Tiny boxes are single slopes or snow parks, not somewhere to download.
+    if (area.north - area.south < 0.004 || area.east - area.west < 0.004) continue;
+    final old = byName[name];
+    double size(ResortArea a) => (a.north - a.south) * (a.east - a.west);
+    if (old == null || size(area) > size(old)) byName[name] = area;
+  }
+  final out = byName.values.toList();
+  if (lat != null && lon != null) {
+    double d(ResortArea a) => haversine(lat, lon, a.centerLat, a.centerLon);
+    out.sort((a, b) => d(a).compareTo(d(b)));
+  } else {
+    out.sort((a, b) => a.name.compareTo(b.name));
+  }
+  return out;
 }
 
 const _liftTypes = {
