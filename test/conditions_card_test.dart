@@ -59,17 +59,23 @@ void main() {
   testWidgets('compact: temperatures, wind, snow, sky, sunset and the credit', (tester) async {
     final s = await loaded(tester, powderMorningAnswer());
     await pump(tester, ConditionsCard(service: s));
-    expect(find.text('LIGHT SNOW'), findsOneWidget);
-    expect(find.text('TOP 3200 m'), findsOneWidget);
-    expect(find.text('BASE 1450 m'), findsOneWidget);
-    expect(find.text('-13°'), findsOneWidget);
-    expect(find.text('-5°'), findsOneWidget);
-    expect(find.text('feels -24°'), findsOneWidget);
-    expect(find.text('SNOW 24 H'), findsOneWidget);
-    expect(find.text('30'), findsOneWidget);
-    expect(find.text('28 km/h'), findsOneWidget);
-    expect(find.text('NW'), findsOneWidget);
-    expect(find.text('gusts 33'), findsOneWidget);
+    expect(find.text('CONDITIONS'), findsOneWidget);
+    expect(find.text('1450–3200 M'), findsOneWidget);
+    expect(find.text('Light snow ·\u00A0flat light'), findsOneWidget);
+    // Label above value, in reading order: the top first, then the rest.
+    for (final (label, value) in [
+      ('TOP', '-13°'),
+      ('FEELS LIKE', '-24°'),
+      ('WIND NW', '28'),
+      ('BASE', '-5°'),
+      ('SNOW 24 H', '30'),
+      ('NEXT 24 H', '<1'),
+    ]) {
+      expect(find.text(label), findsOneWidget);
+      expect(find.text(value), findsOneWidget);
+      expect(tester.getTopLeft(find.text(value)).dy, greaterThan(tester.getTopLeft(find.text(label)).dy));
+    }
+    expect(find.text('km/h'), findsOneWidget);
     expect(find.text('16:52'), findsOneWidget);
     expect(find.text('Updated 12 min ago'), findsOneWidget);
     expect(find.text('Weather: Open-Meteo'), findsOneWidget);
@@ -80,8 +86,8 @@ void main() {
   testWidgets('expands to the hourly strip and details, and back', (tester) async {
     final s = await loaded(tester, powderMorningAnswer());
     await pump(tester, ConditionsCard(service: s));
-    await tester.tap(find.bySemanticsLabel('Show the hourly forecast and details'));
-    await tester.pump();
+    await tester.tap(find.text('CONDITIONS'));
+    await tester.pumpAndSettle();
     expect(find.text('TODAY HOUR BY HOUR'), findsOneWidget);
     for (final hour in ['08', '12', '17']) {
       expect(find.text(hour), findsOneWidget);
@@ -90,14 +96,17 @@ void main() {
     expect(find.text('1050 m'), findsOneWidget);
     expect(find.text('Flat light · 3 km'), findsOneWidget);
     expect(find.text('08:02 to 16:52'), findsOneWidget);
+    expect(find.text('Top wind'), findsOneWidget);
+    expect(find.text('28\u00A0km/h\u00A0NW ·\u00A0gusts\u00A033'), findsOneWidget);
+    expect(find.text('1450 and 3200 m'), findsOneWidget);
     expect(find.text('Weather: Open-Meteo'), findsOneWidget);
 
-    await tester.tap(find.bySemanticsLabel('Hide the hourly forecast and details'));
-    await tester.pump();
+    await tester.tap(find.text('CONDITIONS'));
+    await tester.pumpAndSettle();
     expect(find.text('TODAY HOUR BY HOUR'), findsNothing);
-    // Tapping the numbers works as well as the arrow.
+    // Anywhere on the summary works, not only the title line.
     await tester.tap(find.text('-13°'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('TODAY HOUR BY HOUR'), findsOneWidget);
   });
 
@@ -106,7 +115,7 @@ void main() {
     final s = await loaded(tester, powderMorningAnswer());
     await pump(tester, ConditionsCard(service: s, initiallyExpanded: true));
     expect(
-      find.bySemanticsLabel('Mountain conditions. Light snow. '
+      find.bySemanticsLabel('Mountain conditions. Light snow, flat light. '
           'Top, 3200 metres: minus 13 degrees, feels like minus 24 degrees. '
           'Base, 1450 metres: minus 5 degrees, feels like minus 9 degrees. '
           'Wind at the top 28 kilometres per hour from the north-west, gusts 33. '
@@ -115,10 +124,14 @@ void main() {
           'Sunset at 16:52.'),
       findsOneWidget,
     );
+    // The summary is the button that opens and closes the rest.
+    final button = tester.getSemantics(find.bySemanticsLabel(RegExp('^Mountain conditions')));
+    expect(button.hint, 'Hides the hourly forecast and details');
     expect(
-      tester.getSemantics(find.bySemanticsLabel('Hide the hourly forecast and details')),
+      button,
       matchesSemantics(
-        label: 'Hide the hourly forecast and details',
+        label: button.label,
+        hint: button.hint,
         isButton: true,
         hasExpandedState: true,
         isExpanded: true,
@@ -129,6 +142,7 @@ void main() {
         findsOneWidget);
     expect(find.bySemanticsLabel(RegExp(r"^16 o'clock, Mostly sunny, ")), findsOneWidget);
     expect(find.bySemanticsLabel('Freezing level: 1050 metres'), findsOneWidget);
+    expect(find.bySemanticsLabel('Top wind: 28 kilometres per hour from the north-west, gusts 33'), findsOneWidget);
     expect(find.bySemanticsLabel('Snow, next 24 h: top under 1 centimetre, base under 1 centimetre'), findsOneWidget);
     expect(find.bySemanticsLabel('Updated 12 min ago\nWeather: Open-Meteo'), findsOneWidget);
     // Nothing a reader would stumble over: symbols are spelled out.
@@ -143,10 +157,14 @@ void main() {
     expect(s.isStale, isTrue);
     await pump(tester, ConditionsCard(service: s, initiallyExpanded: true));
     expect(find.text('Updated 3 h ago'), findsOneWidget);
+    // Flagged next to the title too, where the eye lands first.
+    expect(find.text('3 H AGO'), findsOneWidget);
     expect(find.byIcon(Icons.history), findsOneWidget);
+    expect(find.text('1450–3200 M'), findsNothing);
+    expect(find.text('Snow ·\u00A0poor visibility'), findsOneWidget);
     // 17:40: the day ahead is tomorrow.
     expect(find.text('TOMORROW HOUR BY HOUR'), findsOneWidget);
-    expect(find.text('tomorrow'), findsOneWidget);
+    expect(find.text('Sun tomorrow'), findsOneWidget);
     expect(find.text('At the base'), findsOneWidget);
     expect(find.text('Rain'), findsOneWidget);
 
@@ -156,6 +174,7 @@ void main() {
     await tester.pump();
     expect(find.text('Offline · updated 3 h ago'), findsOneWidget);
     expect(find.byIcon(Icons.cloud_off), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'Offline, updated 3 h ago\.$')), findsOneWidget);
   });
 
   testWidgets('loading, nothing cached, switched off', (tester) async {
@@ -170,17 +189,18 @@ void main() {
     s.busy = true;
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
     s.notifyListeners();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Getting the mountain forecast…'), findsOneWidget);
+    expect(find.text('No mountain forecast yet'), findsNothing);
     expect(find.text('RETRY'), findsNothing);
 
     var opened = 0;
     await pump(tester, ConditionsCard(service: s, onOpenSettings: () => opened++));
     s.enabled = false;
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Mountain weather is off'), findsOneWidget);
     expect(find.text('Getting the mountain forecast…'), findsNothing);
-    await tester.tap(find.text('SETTINGS'));
+    await tester.tap(find.text('Mountain weather is off'));
     expect(opened, 1);
   });
 
@@ -200,9 +220,10 @@ void main() {
 
     final fresh = await loaded(tester, powderMorningAnswer());
     await check(fresh);
+    // Too narrow for three read-outs across: they pair up.
+    expect(tester.getTopLeft(find.text('WIND NW')).dy, greaterThan(tester.getTopLeft(find.text('FEELS LIKE')).dy));
+    expect(find.text('1450–3200 M'), findsNothing);
     await check(fresh, expanded: true);
-    // The 2 x 2 grid: next-24-h snow has its own read-out.
-    expect(find.text('NEXT 24 H'), findsOneWidget);
     await check(await loaded(tester, warmFrontAnswer(), age: const Duration(hours: 30), at: DateTime.utc(2026, 12, 6, 12)), expanded: true);
     final none = await loaded(tester, null);
     await check(none);
@@ -210,14 +231,19 @@ void main() {
     await check(none);
     none.enabled = false;
     await check(none);
+    // Far beyond what the read-outs follow: body text still has to fit.
+    await pump(tester, ConditionsCard(key: UniqueKey(), service: fresh, initiallyExpanded: true), size: const Size(360, 3000), textScale: 2);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('imperial units come from the same card', (tester) async {
     final s = await loaded(tester, powderMorningAnswer());
     await pump(tester, ConditionsCard(service: s, units: const WeatherUnits.imperial(), initiallyExpanded: true));
-    expect(find.text('TOP 10499 ft'), findsOneWidget);
+    expect(find.text('4757–10499 FT'), findsOneWidget);
     expect(find.text('9°'), findsWidgets);
-    expect(find.text('17 mph'), findsOneWidget);
+    expect(find.text('17'), findsWidgets);
+    expect(find.text('mph'), findsOneWidget);
+    expect(find.text('17\u00A0mph\u00A0NW ·\u00A0gusts\u00A021'), findsOneWidget);
     expect(find.text('12'), findsWidgets); // inches of fresh snow
     expect(tester.takeException(), isNull);
   });

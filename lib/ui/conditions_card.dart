@@ -7,9 +7,11 @@ import '../core/format.dart';
 import '../core/weather.dart';
 import '../services/weather_service.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
-/// Mountain conditions at a glance: temperature at the top and the base, wind,
-/// fresh snow, sky and sunset; tap for the day hour by hour and the details.
+/// Mountain conditions at a glance: how cold and how windy at the top, the
+/// base, fresh snow, sky and sunset; tap for the day hour by hour and the
+/// details.
 ///
 /// With a [place] the card also keeps the forecast up to date, and only while
 /// the app is in the foreground: a position goes to the weather provider for
@@ -22,7 +24,7 @@ class ConditionsCard extends StatefulWidget {
   final WeatherUnits units;
   final bool initiallyExpanded;
 
-  /// Shown as a shortcut on the "weather is off" row.
+  /// Makes the "weather is off" row a way into the settings.
   final VoidCallback? onOpenSettings;
 
   const ConditionsCard({
@@ -114,74 +116,67 @@ class _ConditionsCardState extends State<ConditionsCard> with WidgetsBindingObse
       listenable: widget.service,
       builder: (context, _) {
         final service = widget.service;
-        if (!service.enabled) return _OffRow(onOpenSettings: widget.onOpenSettings);
-        final now = service.conditions;
-        if (now == null) {
+        final now = service.enabled ? service.conditions : null;
+        final Widget child;
+        if (!service.enabled) {
+          child = _Off(key: const ValueKey('off'), onOpenSettings: widget.onOpenSettings);
+        } else if (now == null) {
           // Before the first answer there is no problem yet: that is "loading".
           final loading = service.busy || (service.problem == null && widget.place != null && _foreground);
-          if (loading) return const _LoadingPanel();
-          // Without a place the card cannot ask for anything: no retry button.
-          return _EmptyPanel(problem: service.problem, onRetry: widget.place == null ? null : () => _refresh(force: true));
-        }
-        return _Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Summary(
-                now: now,
-                forecast: service.forecast!,
-                units: widget.units,
-                expanded: _expanded,
-                onToggle: () => setState(() => _expanded = !_expanded),
-              ),
-              if (_expanded) ...[
-                const _Rule(),
-                _HourStrip(now: now, forecast: service.forecast!, units: widget.units),
-                const _Rule(),
-                _Details(now: now, forecast: service.forecast!, units: widget.units),
+          child = loading
+              ? const _Loading(key: ValueKey('loading'))
+              // Without a place the card cannot ask for anything: no retry.
+              : _Empty(
+                  key: const ValueKey('empty'),
+                  problem: service.problem,
+                  onRetry: widget.place == null ? null : () => _refresh(force: true),
+                );
+        } else {
+          final forecast = service.forecast!;
+          child = SurfaceCard(
+            key: const ValueKey('conditions'),
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _Summary(
+                  now: now,
+                  forecast: forecast,
+                  units: widget.units,
+                  staleFor: service.isStale && !service.busy ? service.age : null,
+                  offline: service.problem != null,
+                  expanded: _expanded,
+                  onToggle: () => setState(() => _expanded = !_expanded),
+                ),
+                AnimatedSize(
+                  duration: Motion.of(context),
+                  curve: Motion.standard,
+                  alignment: Alignment.topCenter,
+                  child: !_expanded
+                      ? const SizedBox(width: double.infinity)
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Hairline(),
+                            _HourStrip(now: now, forecast: forecast, units: widget.units),
+                            const Hairline(),
+                            _Details(now: now, forecast: forecast, units: widget.units),
+                          ],
+                        ),
+                ),
+                const Hairline(),
+                _Footer(service: service),
               ],
-              const _Rule(),
-              _Footer(service: service),
-            ],
-          ),
-        );
+            ),
+          );
+        }
+        return SwapFade(child: child);
       },
     );
   }
 }
-
-// --- text styles -----------------------------------------------------------
-
-const _features = [FontFeature.tabularFigures()];
-
-const _labelStyle = TextStyle(
-  fontSize: 11.5,
-  fontWeight: FontWeight.w700,
-  letterSpacing: 1.6,
-  fontFamily: monoFamily,
-  fontFamilyFallback: monoFallback,
-  color: AppColors.textDim,
-);
-
-const _bigStyle = TextStyle(
-  fontSize: 38,
-  height: 1.08,
-  fontWeight: FontWeight.w800,
-  letterSpacing: -1,
-  color: AppColors.text,
-  fontFeatures: _features,
-);
-
-const _subStyle = TextStyle(
-  fontSize: 12.5,
-  fontWeight: FontWeight.w600,
-  fontFamily: monoFamily,
-  fontFamilyFallback: monoFallback,
-  fontFeatures: _features,
-  color: AppColors.textDim,
-);
-
-const _valueStyle = TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.text, fontFeatures: _features);
 
 /// Wind that starts to matter for lifts is amber, wind that stops them red.
 Color _windColor(double? kmh, double? gustKmh) {
@@ -191,76 +186,50 @@ Color _windColor(double? kmh, double? gustKmh) {
   return AppColors.text;
 }
 
-// --- frames ----------------------------------------------------------------
-
-/// The app's glass instrument panel (same recipe as the live speed card).
-class _Panel extends StatelessWidget {
-  final Widget child;
-  const _Panel({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [AppColors.surfaceHigh, AppColors.surface],
-        ),
-        border: Border.all(color: AppColors.hairline, width: 1.5),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(21),
-        child: Stack(
-          children: [
-            const Positioned(
-              left: 24,
-              right: 24,
-              top: 0,
-              height: 1,
-              child: DecoratedBox(
-                decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.transparent, AppColors.highlight, Colors.transparent])),
-              ),
-            ),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Rule extends StatelessWidget {
-  const _Rule();
-
-  @override
-  Widget build(BuildContext context) => const Divider(height: 1, thickness: 1, color: AppColors.hairline);
-}
-
 // --- the compact summary ---------------------------------------------------
 
 class _Summary extends StatelessWidget {
   final MountainConditions now;
   final MountainForecast forecast;
   final WeatherUnits units;
+
+  /// Age of a forecast old enough to say so; null while it is fresh.
+  final Duration? staleFor;
+  final bool offline;
   final bool expanded;
   final VoidCallback onToggle;
 
-  const _Summary({required this.now, required this.forecast, required this.units, required this.expanded, required this.onToggle});
+  const _Summary({
+    required this.now,
+    required this.forecast,
+    required this.units,
+    required this.staleFor,
+    required this.offline,
+    required this.expanded,
+    required this.onToggle,
+  });
+
+  /// What the sky word does not say about seeing the slope.
+  String? get _seeingNote => switch (now.top.seeing) {
+        Seeing.flatLight => 'flat light',
+        Seeing.poor => 'poor visibility',
+        _ => null,
+      };
 
   String _spoken() {
     final u = units;
     final top = now.top, base = now.base;
+    final note = _seeingNote;
     final parts = <String>[
       'Mountain conditions',
-      top.sky.word,
+      '${top.sky.word}${note == null ? '' : ', $note'}',
       'Top, ${u.spokenHeight(now.place.topElevationM)}: ${u.spokenTemp(top.tempC)}, feels like ${u.spokenTemp(top.feelsLikeC)}',
       'Base, ${u.spokenHeight(now.place.baseElevationM)}: ${u.spokenTemp(base.tempC)}, feels like ${u.spokenTemp(base.feelsLikeC)}',
       'Wind at the top ${u.spokenWind(top.windKmh, top.windDirDeg)}${top.gustKmh == null ? '' : ', gusts ${u.wind(top.gustKmh)}'}',
       if (now.freshSnowTopCm != null) 'Fresh snow in the last 24 hours: ${u.spokenSnow(now.freshSnowTopCm)}',
       if (now.expectedSnowTopCm != null) 'Expected in the next 24 hours: ${u.spokenSnow(now.expectedSnowTopCm)}',
       if (now.day.sunset != null) 'Sunset ${now.dayIsTomorrow ? 'tomorrow ' : ''}at ${u.clock(forecast.localTime(now.day.sunset!))}',
+      if (staleFor != null) '${offline ? 'Offline, updated' : 'Updated'} ${formatAgo(staleFor!.inMilliseconds)}',
     ];
     return '${parts.join('. ')}.';
   }
@@ -269,207 +238,174 @@ class _Summary extends StatelessWidget {
   Widget build(BuildContext context) {
     final u = units;
     final top = now.top, base = now.base;
-    final fresh = now.freshSnowTopCm, next = now.expectedSnowTopCm;
+    final fresh = now.freshSnowTopCm;
     final windColor = _windColor(top.windKmh, top.gustKmh);
-    return Stack(
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: onToggle,
-          child: Semantics(
-            container: true,
-            label: _spoken(),
-            child: ExcludeSemantics(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+    final note = _seeingNote;
+    final compass = u.compass(top.windDirDeg);
+    final stats = <Widget>[
+      // The first three read as one line about the top.
+      InlineStat(label: 'Top', value: u.temp(top.tempC)),
+      InlineStat(label: 'Feels like', value: u.temp(top.feelsLikeC)),
+      InlineStat(
+        label: compass.isEmpty ? 'Wind' : 'Wind $compass',
+        value: u.wind(top.windKmh),
+        unit: u.windUnit,
+        color: windColor == AppColors.text ? null : windColor,
+      ),
+      InlineStat(label: 'Base', value: u.temp(base.tempC)),
+      InlineStat(
+        label: 'Snow 24 h',
+        value: u.snow(fresh),
+        unit: u.snowUnit,
+        color: (fresh ?? 0) >= 1 ? AppColors.accent : null,
+      ),
+      InlineStat(label: 'Next 24 h', value: u.snow(now.expectedSnowTopCm), unit: u.snowUnit),
+    ];
+    final range = '${u.elevation(now.place.baseElevationM)}–${u.elevation(now.place.topElevationM)} ${u.heightUnit}'.toUpperCase();
+    return Semantics(
+      container: true,
+      button: true,
+      expanded: expanded,
+      label: _spoken(),
+      hint: expanded ? 'Hides the hourly forecast and details' : 'Shows the hourly forecast and details',
+      onTap: onToggle,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () {
+            Haptics.tick();
+            onToggle();
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _Header(
+                  range: range,
+                  pill: staleFor == null
+                      ? null
+                      : Pill(
+                          label: formatAgo(staleFor!.inMilliseconds).toUpperCase(),
+                          icon: offline ? Icons.cloud_off : Icons.history,
+                          color: AppColors.warning,
+                        ),
+                  expanded: expanded,
+                ),
+                const SizedBox(height: Space.sm),
+                Row(
                   children: [
-                    Padding(
-                      // Room for the expand button in the corner.
-                      padding: const EdgeInsets.only(right: 36),
-                      child: Row(
-                        children: [
-                          _SkyIcon(top.sky.icon, size: 26),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Text(
-                              top.sky.word.toUpperCase(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 1.6, color: AppColors.text),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    LayoutBuilder(
-                      builder: (context, box) {
-                        final scale = MediaQuery.textScalerOf(context).scale(1);
-                        final topTemp = _Readout(
-                          label: 'TOP ${u.elevation(now.place.topElevationM)} ${u.heightUnit}',
-                          value: u.temp(top.tempC),
-                          sub: 'feels ${u.temp(top.feelsLikeC)}',
-                        );
-                        final baseTemp = _Readout(
-                          label: 'BASE ${u.elevation(now.place.baseElevationM)} ${u.heightUnit}',
-                          value: u.temp(base.tempC),
-                          sub: 'feels ${u.temp(base.feelsLikeC)}',
-                        );
-                        final snowColor = (fresh ?? 0) >= 1 ? AppColors.accent : AppColors.text;
-                        Widget row(List<Widget> cells) => Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (int i = 0; i < cells.length; i++) ...[
-                                  if (i > 0) const SizedBox(width: 10),
-                                  Expanded(child: cells[i]),
-                                ],
-                              ],
-                            );
-                        if (box.maxWidth >= 255 * scale) {
-                          final three = row([
-                            topTemp,
-                            baseTemp,
-                            _Readout(
-                              label: 'SNOW 24 H',
-                              value: u.snow(fresh),
-                              unit: u.snowUnit,
-                              color: snowColor,
-                              // "next" as in the label: the 24 hours to come.
-                              sub: next == null ? '' : 'next: ${u.snow(next)} ${u.snowUnit}',
-                            ),
-                          ]);
-                          // The three need about 300 to sit comfortably. A bit
-                          // less: shrink them together so they stay in line.
-                          final comfortable = 300 * scale;
-                          if (box.maxWidth >= comfortable) return three;
-                          return FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: comfortable, child: three));
-                        }
-                        // Narrow phone or large text: a 2 x 2 grid keeps the
-                        // numbers big instead of squeezing three across.
-                        return Column(
+                    _SkyIcon(top.sky.icon, size: Sizes.icon),
+                    const SizedBox(width: Space.sm + 2),
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          text: top.sky.word,
                           children: [
-                            row([topTemp, baseTemp]),
-                            const SizedBox(height: 8),
-                            row([
-                              _Readout(label: 'SNOW 24 H', value: u.snow(fresh), unit: u.snowUnit, color: snowColor),
-                              _Readout(label: 'NEXT 24 H', value: u.snow(next), unit: u.snowUnit),
-                            ]),
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 18,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        // In pieces, so a narrow phone can break the line between them.
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.air, size: 20, color: windColor == AppColors.text ? AppColors.textDim : windColor),
-                                const SizedBox(width: 6),
-                                Text('${u.wind(top.windKmh)} ${u.windUnit}', style: _valueStyle.copyWith(color: windColor)),
-                              ],
-                            ),
-                            if (top.windDirDeg != null)
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _WindArrow(top.windDirDeg!, size: 16),
-                                  const SizedBox(width: 2),
-                                  Text(u.compass(top.windDirDeg), style: _valueStyle),
-                                ],
+                            if (note != null)
+                              TextSpan(
+                                // Breaks before the dot, never after it.
+                                text: ' ·\u00A0$note',
+                                style: TextStyle(color: top.seeing == Seeing.poor ? AppColors.warning : AppColors.textDim),
                               ),
-                            if (top.gustKmh != null) Text('gusts ${u.wind(top.gustKmh)}', style: _subStyle),
                           ],
                         ),
-                        if (now.day.sunset != null)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.wb_twilight, size: 20, color: AppColors.textDim),
-                              const SizedBox(width: 6),
-                              Text(u.clock(forecast.localTime(now.day.sunset!)), style: _valueStyle),
-                              if (now.dayIsTomorrow) ...[
-                                const SizedBox(width: 6),
-                                const Text('tomorrow', style: _subStyle),
-                              ],
-                            ],
-                          ),
-                      ],
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.heading,
+                      ),
                     ),
+                    if (now.day.sunset != null) ...[
+                      const SizedBox(width: Space.sm),
+                      ReadoutScale(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.wb_twilight, size: 18, color: AppColors.textDim),
+                            const SizedBox(width: 6),
+                            Text(u.clock(forecast.localTime(now.day.sunset!)), style: AppType.mono.copyWith(color: AppColors.text)),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-              ),
+                const SizedBox(height: Space.sm + 2),
+                LayoutBuilder(
+                  builder: (context, box) {
+                    // Three across need about 100 each; a narrow phone or
+                    // large text gets pairs instead of squeezed numbers.
+                    final across = box.maxWidth >= 300 * ReadoutScale.of(context) ? 3 : 2;
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (int i = 0; i < stats.length; i += across) ...[
+                          if (i > 0) const SizedBox(height: Space.sm + 2),
+                          StatStrip(framed: false, stats: stats.sublist(i, i + across)),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         ),
-        Positioned(
-          top: 0,
-          right: 2,
-          child: Semantics(
-            container: true,
-            button: true,
-            expanded: expanded,
-            label: expanded ? 'Hide the hourly forecast and details' : 'Show the hourly forecast and details',
-            excludeSemantics: true,
-            onTap: onToggle,
-            child: InkResponse(
-              onTap: onToggle,
-              radius: 24,
-              child: SizedBox(
-                width: 48,
-                height: 48,
-                child: Icon(expanded ? Icons.expand_less : Icons.expand_more, color: AppColors.textDim, size: 28),
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
-/// Small caps label, big number, one line of small print.
-class _Readout extends StatelessWidget {
-  final String label;
-  final String value;
-  final String? unit;
-  final String? sub;
-  final Color color;
+/// The card's title line, as on the run card: tick, name, a short read-out.
+class _Header extends StatelessWidget {
+  /// The elevations the forecast is for ("1450–3200 M").
+  final String range;
 
-  const _Readout({required this.label, required this.value, this.unit, this.sub, this.color = AppColors.text});
+  /// Takes the place of [range] when there is something to flag.
+  final Widget? pill;
+  final bool expanded;
+  const _Header({required this.range, required this.pill, required this.expanded});
 
   @override
   Widget build(BuildContext context) {
-    Widget fit(Widget child) => FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: child);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        fit(Text(label, maxLines: 1, style: _labelStyle)),
-        fit(Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(value, maxLines: 1, style: _bigStyle.copyWith(color: color)),
-            if (unit != null) ...[
-              const SizedBox(width: 4),
-              Text(unit!, style: _subStyle.copyWith(fontSize: 15)),
+    final pill = this.pill;
+    return ReadoutScale(
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // The title is never cut short for the sake of the range.
+          final showRange = pill == null && box.maxWidth >= (156 + range.length * 9) * ReadoutScale.of(context);
+          return Row(
+            children: [
+              Container(width: 3, height: 14, color: AppColors.accent),
+              const SizedBox(width: Space.sm),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text('CONDITIONS',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppType.overline.copyWith(fontSize: 13, letterSpacing: 1.8)),
+                    ),
+                    if (pill != null) ...[
+                      const SizedBox(width: Space.sm),
+                      pill,
+                    ],
+                  ],
+                ),
+              ),
+              if (showRange) ...[
+                const SizedBox(width: Space.sm),
+                Text(range, maxLines: 1, style: AppType.monoLabel.copyWith(letterSpacing: 1.5)),
+              ],
+              const SizedBox(width: Space.xs),
+              Icon(expanded ? Icons.expand_less : Icons.expand_more, size: Sizes.icon, color: AppColors.textDim),
             ],
-          ],
-        )),
-        if (sub != null) fit(Text(sub!, maxLines: 1, style: _subStyle)),
-      ],
+          );
+        },
+      ),
     );
   }
 }
@@ -478,13 +414,14 @@ class _Readout extends StatelessWidget {
 class _WindArrow extends StatelessWidget {
   final double fromDeg;
   final double size;
-  const _WindArrow(this.fromDeg, {required this.size});
+  final Color color;
+  const _WindArrow(this.fromDeg, {required this.size, required this.color});
 
   @override
   Widget build(BuildContext context) {
     return Transform.rotate(
       angle: (fromDeg + 180) * math.pi / 180,
-      child: Icon(Icons.navigation, size: size, color: AppColors.textDim),
+      child: Icon(Icons.navigation, size: size, color: color),
     );
   }
 }
@@ -494,14 +431,14 @@ class _SkyIcon extends StatelessWidget {
   final double size;
   const _SkyIcon(this.icon, {required this.size});
 
+  // The one colour here that is not a role: the sun is yellow.
   static const _sun = Color(0xFFFFC53D);
-  static const _moon = Color(0xFFC9D4E0);
 
   @override
   Widget build(BuildContext context) {
     final (IconData data, Color color) = switch (icon) {
       WeatherIcon.clearDay => (Icons.wb_sunny, _sun),
-      WeatherIcon.clearNight => (Icons.nightlight_round, _moon),
+      WeatherIcon.clearNight => (Icons.nightlight_round, AppColors.textDim),
       WeatherIcon.partlyCloudyDay || WeatherIcon.partlyCloudyNight || WeatherIcon.cloudy => (Icons.cloud, AppColors.text),
       WeatherIcon.fog => (Icons.foggy, AppColors.textDim),
       WeatherIcon.drizzle => (Icons.grain, AppColors.accent),
@@ -526,7 +463,7 @@ class _SkyIcon extends StatelessWidget {
           Positioned(
             right: -size * 0.08,
             top: -size * 0.08,
-            child: Icon(night ? Icons.nightlight_round : Icons.wb_sunny, size: size * 0.62, color: night ? _moon : _sun),
+            child: Icon(night ? Icons.nightlight_round : Icons.wb_sunny, size: size * 0.62, color: night ? AppColors.textDim : _sun),
           ),
           Positioned(left: -size * 0.04, bottom: -size * 0.1, child: Icon(Icons.cloud, size: size * 0.86, color: AppColors.text)),
         ],
@@ -547,18 +484,20 @@ class _HourStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final u = units;
     final top = now.stripTop, base = now.stripBase;
-    final scale = MediaQuery.textScalerOf(context).scale(1);
     final title = '${now.dayIsTomorrow ? 'TOMORROW' : 'TODAY'} HOUR BY HOUR';
     if (top.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Text('$title: not in this forecast', style: _labelStyle),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Text('$title: not in this forecast', style: AppType.label),
       );
     }
+    // Fixed row heights, so the strip follows the capped read-out scale.
+    final scale = ReadoutScale.of(context);
     final rowHeight = 22.0 * scale;
+    final legendStyle = AppType.monoLabel.copyWith(letterSpacing: 1);
     Widget legend(String text) => SizedBox(
           height: rowHeight,
-          child: Align(alignment: Alignment.centerLeft, child: Text(text, maxLines: 1, style: _labelStyle.copyWith(fontSize: 10.5, letterSpacing: 1))),
+          child: Align(alignment: Alignment.centerLeft, child: Text(text, maxLines: 1, style: legendStyle)),
         );
     Widget cell(Widget child) => Container(
           height: rowHeight,
@@ -568,75 +507,71 @@ class _HourStrip extends StatelessWidget {
         );
     // A dry day does not need an empty snow row.
     final anySnow = top.any((h) => (h.snowfallCm ?? 0) >= 0.05);
-    const mono = TextStyle(
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
-      fontFamily: monoFamily,
-      fontFamilyFallback: monoFallback,
-      fontFeatures: _features,
-      color: AppColors.text,
-    );
     final nowLocal = forecast.localTime(now.top.time);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(container: true, header: true, child: Text(title, style: _labelStyle)),
-          const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ExcludeSemantics(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(height: rowHeight * 2 + 2),
-                    legend('TOP'),
-                    legend('BASE'),
-                    legend(u.windUnit.toUpperCase()),
-                    if (anySnow) legend(u.snowUnit.toUpperCase()),
-                  ],
+    return ReadoutScale(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 6, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(container: true, header: true, child: Text(title, style: AppType.label)),
+            const SizedBox(height: Space.sm),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ExcludeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(height: rowHeight * 2 + Space.xxs),
+                      legend('TOP'),
+                      legend('BASE'),
+                      legend(u.windUnit.toUpperCase()),
+                      if (anySnow) legend(u.snowUnit.toUpperCase()),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    // All ten hours side by side when they fit; otherwise the
-                    // strip scrolls instead of shrinking into unreadable type.
-                    final least = 28.0 * scale;
-                    var width = box.maxWidth / top.length;
-                    if (width < least) {
-                      // Half a column showing at the edge says "there is more".
-                      final whole = (box.maxWidth / least).floor();
-                      width = box.maxWidth / math.max(1.5, whole - 0.5);
-                    }
-                    return SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (int i = 0; i < top.length; i++)
-                            _hour(u, top[i], i < base.length ? base[i] : null, width, cell, mono,
-                                snowRow: anySnow,
-                                current: !now.dayIsTomorrow && forecast.localTime(top[i].time).hour == nowLocal.hour),
-                        ],
-                      ),
-                    );
-                  },
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      // All ten hours side by side when they fit; otherwise the
+                      // strip scrolls instead of shrinking into unreadable type.
+                      final least = 28.0 * scale;
+                      var width = box.maxWidth / top.length;
+                      if (width < least) {
+                        // Half a column showing at the edge says "there is more".
+                        final whole = (box.maxWidth / least).floor();
+                        width = box.maxWidth / math.max(1.5, whole - 0.5);
+                      }
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (int i = 0; i < top.length; i++)
+                              _hour(u, top[i], i < base.length ? base[i] : null, width, cell,
+                                  snowRow: anySnow,
+                                  current: !now.dayIsTomorrow && forecast.localTime(top[i].time).hour == nowLocal.hour),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _hour(WeatherUnits u, HourConditions top, HourConditions? base, double width, Widget Function(Widget) cell, TextStyle mono,
+  Widget _hour(WeatherUnits u, HourConditions top, HourConditions? base, double width, Widget Function(Widget) cell,
       {required bool snowRow, required bool current}) {
     final hour = forecast.localTime(top.time).hour;
     final snow = top.snowfallCm ?? 0;
+    final mono = AppType.mono.copyWith(fontSize: 13, color: AppColors.text);
     final label = [
       '$hour o\'clock',
       top.sky.word,
@@ -654,15 +589,16 @@ class _HourStrip extends StatelessWidget {
           // Drawn over the column so the marked hour keeps the same text size.
           foregroundDecoration: current
               ? BoxDecoration(
-                  color: AppColors.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.accent.withValues(alpha: 0.55)),
+                  color: AppColors.tintFill(AppColors.accent),
+                  borderRadius: BorderRadius.circular(Radii.sm),
+                  border: Border.all(color: AppColors.tintEdge(AppColors.accent)),
                 )
               : null,
-          padding: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(vertical: Space.xxs),
           child: Column(
             children: [
-              cell(Text(hour.toString().padLeft(2, '0'), style: mono.copyWith(color: current ? AppColors.accent : AppColors.textDim, fontWeight: FontWeight.w700))),
+              cell(Text(hour.toString().padLeft(2, '0'),
+                  style: mono.copyWith(color: current ? AppColors.accent : AppColors.textDim, fontWeight: FontWeight.w700))),
               cell(_SkyIcon(top.sky.icon, size: 18)),
               cell(Text(u.temp(top.tempC), style: mono.copyWith(fontWeight: FontWeight.w800))),
               cell(Text(base == null ? '' : u.temp(base.tempC), style: mono.copyWith(color: AppColors.textDim))),
@@ -679,121 +615,117 @@ class _HourStrip extends StatelessWidget {
 
 // --- expanded: details -------------------------------------------------------
 
+/// One line of the details: what it is, its value, and how to say the value
+/// where it is full of symbols.
+class _Detail {
+  final Widget icon;
+  final String label;
+  final String value;
+  final Color color;
+  final String? spoken;
+  const _Detail(this.icon, this.label, this.value, {this.color = AppColors.text, this.spoken});
+}
+
 class _Details extends StatelessWidget {
   final MountainConditions now;
   final MountainForecast forecast;
   final WeatherUnits units;
   const _Details({required this.now, required this.forecast, required this.units});
 
+  static Widget _icon(IconData data) => Icon(data, size: 18, color: AppColors.textDim);
+
   @override
   Widget build(BuildContext context) {
     final u = units;
     final top = now.top, base = now.base;
     final seeing = top.seeing;
+    // Hard spaces: on a narrow phone the gusts move to a second line whole.
+    String wind(HourConditions h) => '${u.wind(h.windKmh)}\u00A0${u.windUnit}\u00A0${u.compass(h.windDirDeg)}'
+        '${h.gustKmh == null ? '' : ' ·\u00A0gusts\u00A0${u.wind(h.gustKmh)}'}';
+    String spokenWind(HourConditions h) =>
+        '${u.spokenWind(h.windKmh, h.windDirDeg)}${h.gustKmh == null ? '' : ', gusts ${u.wind(h.gustKmh)}'}';
     String pair(double? a, double? b) => 'top ${u.snow(a)} / base ${u.snow(b)} ${u.snowUnit}';
     String spokenPair(double? a, double? b) => 'top ${u.spokenSnow(a)}, base ${u.spokenSnow(b)}';
-    // Icon, label, value and, where the value is full of symbols, how to say it.
-    final rows = <(IconData, String, String, Color, String?)>[
-      (
-        Icons.visibility,
+    final rows = <_Detail>[
+      _Detail(
+        _icon(Icons.visibility),
         'Visibility',
         '${u.seeing(seeing)}${top.visibilityM == null ? '' : ' · ${u.visibility(top.visibilityM)}'}',
-        seeing == Seeing.poor ? AppColors.warning : AppColors.text,
-        null
+        color: seeing == Seeing.poor ? AppColors.warning : AppColors.text,
       ),
-      if (base.sky.word != top.sky.word) (Icons.landscape, 'At the base', base.sky.word, AppColors.text, null),
-      (
-        Icons.cloud_queue,
+      if (base.sky.word != top.sky.word) _Detail(_icon(Icons.landscape), 'At the base', base.sky.word),
+      _Detail(
+        _icon(Icons.cloud_queue),
         'Cloud',
         '${u.percent(top.cloudPct)}${top.lowCloudPct == null ? '' : ' · low ${u.percent(top.lowCloudPct)}'}',
-        AppColors.text,
-        null
       ),
       if (now.freezingLevelM != null)
-        (
-          Icons.thermostat,
-          'Freezing level',
-          '${u.height(now.freezingLevelM)} ${u.heightUnit}',
-          AppColors.text,
-          u.spokenHeight(now.freezingLevelM)
-        ),
-      (
-        Icons.air,
-        'Base wind',
-        '${u.wind(base.windKmh)} ${u.windUnit} ${u.compass(base.windDirDeg)}${base.gustKmh == null ? '' : ' · gusts ${u.wind(base.gustKmh)}'}',
-        _windColor(base.windKmh, base.gustKmh),
-        '${u.spokenWind(base.windKmh, base.windDirDeg)}${base.gustKmh == null ? '' : ', gusts ${u.wind(base.gustKmh)}'}'
+        _Detail(_icon(Icons.thermostat), 'Freezing level', '${u.height(now.freezingLevelM)} ${u.heightUnit}',
+            spoken: u.spokenHeight(now.freezingLevelM)),
+      _Detail(
+        top.windDirDeg == null ? _icon(Icons.air) : _WindArrow(top.windDirDeg!, size: 18, color: AppColors.textDim),
+        'Top wind',
+        wind(top),
+        color: _windColor(top.windKmh, top.gustKmh),
+        spoken: spokenWind(top),
       ),
+      _Detail(
+        base.windDirDeg == null ? _icon(Icons.air) : _WindArrow(base.windDirDeg!, size: 18, color: AppColors.textDim),
+        'Base wind',
+        wind(base),
+        color: _windColor(base.windKmh, base.gustKmh),
+        spoken: spokenWind(base),
+      ),
+      _Detail(_icon(Icons.device_thermostat), 'Base feels like', u.temp(base.feelsLikeC), spoken: u.spokenTemp(base.feelsLikeC)),
       if (now.freshSnowTopCm != null && now.freshSnowBaseCm != null)
-        (
-          Icons.ac_unit,
-          'Snow, last 24 h',
-          pair(now.freshSnowTopCm, now.freshSnowBaseCm),
-          AppColors.text,
-          spokenPair(now.freshSnowTopCm, now.freshSnowBaseCm)
-        ),
+        _Detail(_icon(Icons.ac_unit), 'Snow, last 24 h', pair(now.freshSnowTopCm, now.freshSnowBaseCm),
+            spoken: spokenPair(now.freshSnowTopCm, now.freshSnowBaseCm)),
       if (now.expectedSnowTopCm != null && now.expectedSnowBaseCm != null)
-        (
-          Icons.ac_unit,
-          'Snow, next 24 h',
-          pair(now.expectedSnowTopCm, now.expectedSnowBaseCm),
-          AppColors.text,
-          spokenPair(now.expectedSnowTopCm, now.expectedSnowBaseCm)
-        ),
-      if ((now.snowDepthM ?? 0) > 0) (Icons.height, 'Snow depth (model)', u.snowDepth(now.snowDepthM), AppColors.text, null),
+        _Detail(_icon(Icons.ac_unit), 'Snow, next 24 h', pair(now.expectedSnowTopCm, now.expectedSnowBaseCm),
+            spoken: spokenPair(now.expectedSnowTopCm, now.expectedSnowBaseCm)),
+      if ((now.snowDepthM ?? 0) > 0) _Detail(_icon(Icons.height), 'Snow depth (model)', u.snowDepth(now.snowDepthM)),
       if (now.day.sunrise != null && now.day.sunset != null)
-        (
-          Icons.wb_twilight,
+        _Detail(
+          _icon(Icons.wb_twilight),
           now.dayIsTomorrow ? 'Sun tomorrow' : 'Sun',
           '${u.clock(forecast.localTime(now.day.sunrise!))} to ${u.clock(forecast.localTime(now.day.sunset!))}',
-          AppColors.text,
-          null
         ),
       if (now.day.uvIndexMax != null)
-        (
-          Icons.wb_sunny_outlined,
-          now.dayIsTomorrow ? 'UV index tomorrow' : 'UV index',
-          'up to ${u.uv(now.day.uvIndexMax)}',
-          AppColors.text,
-          null
-        ),
+        _Detail(_icon(Icons.wb_sunny_outlined), now.dayIsTomorrow ? 'UV index tomorrow' : 'UV index', 'up to ${u.uv(now.day.uvIndexMax)}'),
+      _Detail(
+        _icon(Icons.info_outline),
+        'Forecast for',
+        '${u.elevation(now.place.baseElevationM)} and ${u.elevation(now.place.topElevationM)} ${u.heightUnit}',
+        spoken: '${u.elevation(now.place.baseElevationM)} and ${u.elevation(now.place.topElevationM)} ${u.imperial ? 'feet' : 'metres'}',
+      ),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(14, Space.sm, 14, Space.sm),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          for (final (icon, label, value, color, spoken) in rows)
+          for (final row in rows)
             Semantics(
               container: true,
-              label: '$label: ${spoken ?? value}',
+              label: '${row.label}: ${row.spoken ?? row.value}',
               excludeSemantics: true,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 5),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(icon, size: 18, color: AppColors.textDim),
-                    const SizedBox(width: 10),
+                    Padding(padding: const EdgeInsets.only(top: 1), child: row.icon),
+                    const SizedBox(width: Space.sm + 2),
                     Expanded(
                       // A value too long for the line moves below its label
                       // in one piece.
                       child: Wrap(
                         alignment: WrapAlignment.spaceBetween,
-                        spacing: 12,
-                        runSpacing: 2,
+                        spacing: Space.md,
+                        runSpacing: Space.xxs,
                         children: [
-                          Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textDim)),
-                          Text(
-                            value,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              fontFamily: monoFamily,
-                              fontFamilyFallback: monoFallback,
-                              fontFeatures: _features,
-                              color: color,
-                            ),
-                          ),
+                          Text(row.label, style: AppType.caption.copyWith(fontWeight: FontWeight.w600)),
+                          Text(row.value, style: AppType.mono.copyWith(color: row.color)),
                         ],
                       ),
                     ),
@@ -816,39 +748,27 @@ class _Footer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final age = service.age ?? Duration.zero;
-    final offline = service.problem != null;
-    final stale = service.isStale;
+    final stale = service.isStale && !service.busy;
     final String text;
     if (service.busy) {
       text = 'Updating…';
-    } else if (stale && offline) {
+    } else if (stale && service.problem != null) {
       text = 'Offline · updated ${formatAgo(age.inMilliseconds)}';
     } else {
       text = 'Updated ${formatAgo(age.inMilliseconds)}';
     }
-    final color = stale && !service.busy ? AppColors.warning : AppColors.textDim;
-    final small = _subStyle.copyWith(fontSize: 11);
+    final small = AppType.mono.copyWith(fontSize: 12);
     return MergeSemantics(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 7, 16, 9),
+        padding: const EdgeInsets.fromLTRB(14, Space.sm, 14, Space.sm + 2),
         // Side by side; one under the other when the phone is narrow.
         child: Wrap(
           alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 2,
+          spacing: Space.md,
+          runSpacing: Space.xxs,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (stale && !service.busy) ...[
-                  Icon(offline ? Icons.cloud_off : Icons.history, size: 15, color: color),
-                  const SizedBox(width: 6),
-                ],
-                Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: small.copyWith(color: color))),
-              ],
-            ),
-            Text(WeatherService.attribution, maxLines: 1, overflow: TextOverflow.ellipsis, style: small),
+            Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: small.copyWith(color: stale ? AppColors.warning : null)),
+            Text(WeatherService.attribution, maxLines: 2, overflow: TextOverflow.ellipsis, style: small),
           ],
         ),
       ),
@@ -858,117 +778,75 @@ class _Footer extends StatelessWidget {
 
 // --- states without a forecast -----------------------------------------------
 
-class _LoadingPanel extends StatelessWidget {
-  const _LoadingPanel();
+class _Loading extends StatelessWidget {
+  const _Loading({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       container: true,
       liveRegion: true,
-      child: const _Panel(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 18, 16, 18),
-          child: Row(
-            children: [
-              // A still icon on purpose: a spinner would keep the screen
-              // repainting for something that takes a second or two.
-              Icon(Icons.hourglass_top, size: 24, color: AppColors.textDim),
-              SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Getting the mountain forecast…',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text),
-                ),
-              ),
-            ],
-          ),
+      child: const SurfaceCard(
+        // A still icon on purpose: a spinner would keep the screen repainting
+        // for something that takes a second or two.
+        child: EmptyState(
+          compact: true,
+          icon: Icons.hourglass_top,
+          title: 'Getting the mountain forecast…',
+          message: 'Temperature, wind and snow for the top and the base.',
         ),
       ),
     );
   }
 }
 
-class _EmptyPanel extends StatelessWidget {
+class _Empty extends StatelessWidget {
   final WeatherProblem? problem;
   final VoidCallback? onRetry;
-  const _EmptyPanel({required this.problem, required this.onRetry});
+  const _Empty({super.key, required this.problem, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
-    final (String title, String text) = switch (problem) {
-      WeatherProblem.offline || null => ('No mountain forecast yet', 'No connection. It loads by itself when there is signal.'),
-      WeatherProblem.rateLimited ||
-      WeatherProblem.unavailable =>
-        ('No mountain forecast yet', 'The weather service is not answering. It is tried again later.'),
+    final message = switch (problem) {
+      WeatherProblem.offline || null => 'No connection. It loads by itself when there is signal.',
+      WeatherProblem.rateLimited || WeatherProblem.unavailable => 'The weather service is not answering. It is tried again later.',
     };
-    return _Panel(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 6, 10),
-        child: Row(
-          children: [
-            const Icon(Icons.cloud_off, size: 26, color: AppColors.textDim),
-            const SizedBox(width: 12),
-            Expanded(
-              child: MergeSemantics(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text)),
-                    const SizedBox(height: 2),
-                    Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textDim)),
-                  ],
-                ),
-              ),
+    return SurfaceCard(
+      onTap: onRetry,
+      child: Row(
+        children: [
+          Expanded(
+            child: EmptyState(
+              compact: true,
+              icon: Icons.cloud_off,
+              color: AppColors.idle,
+              title: 'No mountain forecast yet',
+              message: message,
             ),
-            if (onRetry != null)
-              TextButton(
-                style: TextButton.styleFrom(minimumSize: const Size(64, 48), foregroundColor: AppColors.accent),
-                onPressed: onRetry,
-                child: const Text('RETRY', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2)),
-              )
-            else
-              const SizedBox(width: 10),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(width: Space.sm),
+            Text('RETRY', style: AppType.label.copyWith(color: AppColors.accent)),
           ],
-        ),
+        ],
       ),
     );
   }
 }
 
-/// One quiet line when the owner has switched the weather off.
-class _OffRow extends StatelessWidget {
+/// One row when the owner has switched the weather off.
+class _Off extends StatelessWidget {
   final VoidCallback? onOpenSettings;
-  const _OffRow({this.onOpenSettings});
+  const _Off({super.key, this.onOpenSettings});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 48),
-      padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.hairline),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.cloud_off, size: 20, color: AppColors.textDim),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Text(
-              'Mountain weather is off',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textDim),
-            ),
-          ),
-          if (onOpenSettings != null)
-            TextButton(
-              style: TextButton.styleFrom(minimumSize: const Size(64, 48), foregroundColor: AppColors.accent),
-              onPressed: onOpenSettings,
-              child: const Text('SETTINGS', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2)),
-            ),
-        ],
-      ),
+    return ListRow(
+      card: true,
+      leading: const Icon(Icons.cloud_off),
+      title: 'Mountain weather is off',
+      subtitle: onOpenSettings == null ? null : 'Switch it on in Settings.',
+      onTap: onOpenSettings,
     );
   }
 }
