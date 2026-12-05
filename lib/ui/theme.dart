@@ -17,7 +17,18 @@ class AppColors {
   static const idle = Color(0xFFA9B4C0);
   static const warning = Color(0xFFFFB020);
   static const liftLine = Color(0xFF8E99A6);
+
+  /// Hairline panel border: a faint cool edge on near-black surfaces.
+  static const hairline = Color(0xFF2A3440);
+
+  /// Lighter edge used as a soft inner highlight on instrument panels.
+  static const highlight = Color(0x33FFFFFF);
 }
+
+/// Built-in monospace family (Droid Sans Mono on Android, Menlo on iOS) for
+/// small instrument read-outs. No bundled font file needed.
+const String monoFamily = 'monospace';
+const List<String> monoFallback = ['Menlo', 'Courier'];
 
 ThemeData buildTheme() {
   final scheme = ColorScheme.fromSeed(

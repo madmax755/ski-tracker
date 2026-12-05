@@ -16,7 +16,11 @@ class StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.hairline),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -35,7 +39,7 @@ class StatTile extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
+                    letterSpacing: 1.2,
                     color: AppColors.textDim,
                   ),
                 ),
@@ -56,13 +60,20 @@ class StatTile extends StatelessWidget {
                     fontSize: 38,
                     height: 1.1,
                     fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
                     color: color ?? AppColors.text,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
                 if (unit != null) ...[
                   const SizedBox(width: 5),
-                  Text(unit!, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textDim)),
+                  Text(unit!,
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: monoFamily,
+                          fontFamilyFallback: monoFallback,
+                          color: AppColors.textDim)),
                 ],
               ],
             ),

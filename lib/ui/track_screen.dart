@@ -122,14 +122,10 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
               if (status != null && !status.allGood) _warningBanner(status),
               if (tracking.gpsProblem != null) _banner(Icons.gps_off, tracking.gpsProblem!, AppColors.stop),
               _liveCard(tracking, recording, activity),
-              const SizedBox(height: 12),
-              _startStopButton(recording),
               const SizedBox(height: 16),
-              const Padding(
-                padding: EdgeInsets.only(left: 4, bottom: 8),
-                child: Text('TODAY',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: AppColors.textDim)),
-              ),
+              _RecordButton(recording: recording, onPressed: _busy ? null : (recording ? _stop : _start)),
+              const SizedBox(height: 20),
+              const _SectionHeader('TODAY'),
               StatGrid(tiles: [
                 StatTile(label: 'Runs', value: '${stats.runCount}', icon: Icons.downhill_skiing, color: AppColors.skiing),
                 StatTile(label: 'Top speed', value: formatKmh(stats.topSpeed), unit: 'km/h', icon: Icons.speed),
@@ -167,78 +163,146 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
       final alt = tracking.lastFix?.alt;
       gps = 'GPS ±${acc?.round() ?? '?'} m${alt != null ? ' · ${formatMetres(alt)} m' : ''}';
     }
+    final waiting = gpsColor == AppColors.warning;
+    final gpsIcon = recording && !waiting ? Icons.gps_fixed : Icons.gps_not_fixed;
     return Container(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: color, width: 3),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.surfaceHigh, AppColors.surface],
+        ),
+        border: Border.all(color: recording ? color.withValues(alpha: 0.7) : AppColors.hairline, width: 1.5),
+        boxShadow: [if (recording) BoxShadow(color: color.withValues(alpha: 0.22), blurRadius: 28, spreadRadius: 1)],
       ),
-      child: Column(
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(recording ? activityIcon(activity) : Icons.stop_circle_outlined, color: color, size: 34),
-                const SizedBox(width: 10),
-                Text(
-                  recording ? activityLabel(activity) : 'READY',
-                  style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: color),
-                ),
-              ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(21),
+        child: Stack(
+          children: [
+            // Glass-panel inner highlight along the top edge.
+            const Positioned(
+              left: 24,
+              right: 24,
+              top: 0,
+              height: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.transparent, AppColors.highlight, Colors.transparent])),
+              ),
             ),
-          ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  formatKmh(tracking.currentSpeed),
-                  style: const TextStyle(
-                    fontSize: 104,
-                    height: 1.1,
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.text,
-                    fontFeatures: [FontFeature.tabularFigures()],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: _statusChip(
+                          recording ? activityLabel(activity) : 'READY',
+                          recording ? activityIcon(activity) : Icons.radio_button_unchecked,
+                          color,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text('SPEED', style: _monoLabel),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                const Text('km/h', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: AppColors.textDim)),
-              ],
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          formatKmh(tracking.currentSpeed),
+                          style: const TextStyle(
+                            fontSize: 112,
+                            height: 1.08,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -3,
+                            color: AppColors.text,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'km/h',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            fontFamily: monoFamily,
+                            fontFamilyFallback: monoFallback,
+                            color: AppColors.textDim,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(gpsIcon, size: 18, color: waiting ? AppColors.warning : AppColors.textDim),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          gps,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            fontFamily: monoFamily,
+                            fontFamilyFallback: monoFallback,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: gpsColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          Text(gps, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: gpsColor)),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  Widget _startStopButton(bool recording) {
-    final color = recording ? AppColors.stop : AppColors.start;
-    return SizedBox(
-      height: 92,
-      child: FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: color,
-          foregroundColor: recording ? Colors.white : Colors.black,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        ),
-        onPressed: _busy ? null : (recording ? _stop : _start),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(recording ? Icons.stop_rounded : Icons.play_arrow_rounded, size: 52),
-              const SizedBox(width: 8),
-              Text(recording ? 'STOP' : 'START',
-                  style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900, letterSpacing: 2)),
-            ],
-          ),
+  static const _monoLabel = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 2,
+    fontFamily: monoFamily,
+    fontFamilyFallback: monoFallback,
+    color: AppColors.textDim,
+  );
+
+  /// Activity badge: READY / SKIING / ON A LIFT / IDLE.
+  Widget _statusChip(String label, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 6, 14, 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.8), width: 1.2),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 2, color: color),
+            ),
+          ],
         ),
       ),
     );
@@ -265,20 +329,147 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
   Widget _banner(IconData icon, String text, Color color) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
+      constraints: const BoxConstraints(minHeight: 60),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color, width: 1.5),
+        border: Border.all(color: color.withValues(alpha: 0.9), width: 1.2),
       ),
       child: Row(
         children: [
           Icon(icon, color: color, size: 26),
-          const SizedBox(width: 10),
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text))),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text),
+            ),
+          ),
           const Icon(Icons.chevron_right, color: AppColors.textDim),
         ],
       ),
+    );
+  }
+}
+
+/// "TODAY" style section label followed by a hairline rule.
+class _SectionHeader extends StatelessWidget {
+  final String text;
+  const _SectionHeader(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 10),
+      child: Row(
+        children: [
+          Container(width: 3, height: 14, color: AppColors.accent),
+          const SizedBox(width: 8),
+          Text(
+            text,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: 2.4, color: AppColors.text),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(child: Divider(height: 1, thickness: 1, color: AppColors.hairline)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Big glove-friendly START / STOP button. While recording it pulses a soft
+/// red glow ring; the animation only ticks while recording.
+class _RecordButton extends StatefulWidget {
+  final bool recording;
+  final VoidCallback? onPressed;
+  const _RecordButton({required this.recording, required this.onPressed});
+
+  @override
+  State<_RecordButton> createState() => _RecordButtonState();
+}
+
+class _RecordButtonState extends State<_RecordButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_RecordButton old) {
+    super.didUpdateWidget(old);
+    if (old.recording != widget.recording) _sync();
+  }
+
+  void _sync() {
+    if (widget.recording) {
+      _pulse.repeat(reverse: true);
+    } else {
+      _pulse
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final recording = widget.recording;
+    final color = recording ? AppColors.stop : AppColors.start;
+    final button = SizedBox(
+      height: 96,
+      child: FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: color,
+          foregroundColor: recording ? Colors.white : Colors.black,
+          disabledBackgroundColor: color.withValues(alpha: 0.45),
+          disabledForegroundColor: (recording ? Colors.white : Colors.black).withValues(alpha: 0.7),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          elevation: 0,
+        ),
+        onPressed: widget.onPressed,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(recording ? Icons.stop_rounded : Icons.play_arrow_rounded, size: 52),
+              const SizedBox(width: 8),
+              Text(recording ? 'STOP' : 'START', style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900, letterSpacing: 4)),
+            ],
+          ),
+        ),
+      ),
+    );
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) {
+        final t = Curves.easeInOut.transform(_pulse.value);
+        return Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: recording ? color.withValues(alpha: 0.35 + 0.55 * t) : color.withValues(alpha: 0.35), width: 2),
+            boxShadow: [
+              BoxShadow(
+                color: color.withValues(alpha: recording ? 0.18 + 0.32 * t : 0.14),
+                blurRadius: recording ? 14 + 18 * t : 18,
+                spreadRadius: recording ? 1 + 3 * t : 0,
+              ),
+            ],
+          ),
+          child: child,
+        );
+      },
+      child: button,
     );
   }
 }
