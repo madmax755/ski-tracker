@@ -9,6 +9,7 @@ import '../core/pistes.dart';
 import '../core/track_point.dart';
 import '../data/database.dart';
 import '../data/settings.dart';
+import 'diagnostics.dart';
 import 'recorder.dart';
 import 'recorder_link.dart';
 
@@ -48,10 +49,13 @@ class TrackingService extends ChangeNotifier {
 
   /// Null in widget tests: nothing can be recorded then.
   final RecorderLink? link;
+  final Diagnostics? diagnostics;
 
-  TrackingService(this.db, this.settings, {this.classifier = const MotionClassifier(), this.link}) {
+  TrackingService(this.db, this.settings, {this.classifier = const MotionClassifier(), this.link, this.diagnostics}) {
     link?.onEvent = _onEvent;
   }
+
+  void _log(String kind, String message) => diagnostics?.log(kind, message);
 
   /// A recording older than this is not resumed after a restart.
   static const Duration resumeWindow = Duration(hours: 6);
@@ -67,6 +71,7 @@ class TrackingService extends ChangeNotifier {
   bool _uiVisible = true;
   DateTime _lastAnalysisAt = DateTime.fromMillisecondsSinceEpoch(0);
   Completer<int>? _startWaiter;
+  String? _serviceStartError;
 
   /// The live recording, classified incrementally.
   IncrementalAnalyzer _analyzer = IncrementalAnalyzer();
@@ -139,12 +144,16 @@ class TrackingService extends ChangeNotifier {
     final active = await db.activeSession();
     final running = await link.isRunning();
     if (active == null) {
-      if (running) await link.stop();
+      if (running) {
+        _log(DiagKind.request, 'A recorder is running but no recording is open: stopping it');
+        await link.stop();
+      }
       return;
     }
     if (running) {
       // The usual case after the app was swiped away: the service kept
       // recording, the UI just has to catch up.
+      _log(DiagKind.request, 'App opened while recording #${active.id} is running: following it');
       await _attach(active.id);
       return;
     }
@@ -153,10 +162,26 @@ class TrackingService extends ChangeNotifier {
     final age = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(last));
     _starting = true;
     try {
-      if (age <= resumeWindow && await _permissionProblem(request: false) == null && await link.start() == null) {
+      final found = 'Recording #${active.id} was left open with no recorder running '
+          '(the app was killed, crashed or the phone restarted); last data ${formatSpan(age.inMilliseconds)} ago';
+      String? obstacle;
+      if (age > resumeWindow) {
+        obstacle = 'too old to continue';
+      } else {
+        final problem = await _permissionProblem(request: false);
+        if (problem != null) {
+          obstacle = 'location not available (${problem.name})';
+        } else {
+          final error = await link.start();
+          if (error != null) obstacle = 'the recorder did not start ($error)';
+        }
+      }
+      if (obstacle == null) {
+        _log(DiagKind.request, '$found: continuing it');
         resumedAfterRestart = true;
         await _attach(active.id);
       } else {
+        _log(DiagKind.request, '$found: closing it, $obstacle');
         await db.endSession(active.id, last);
       }
     } finally {
@@ -211,8 +236,13 @@ class TrackingService extends ChangeNotifier {
     final link = this.link;
     if (_recording || link == null) return null;
     final problem = await _permissionProblem(request: true);
-    if (problem != null) return problem;
+    if (problem != null) {
+      _log(DiagKind.request, 'START pressed, but recording cannot start: ${problem.name}');
+      return problem;
+    }
+    _log(DiagKind.request, 'START pressed');
     resumedAfterRestart = false;
+    _serviceStartError = null;
     final waiter = _startWaiter = Completer<int>();
     final error = await link.start();
     int? sid;
@@ -226,7 +256,10 @@ class TrackingService extends ChangeNotifier {
     }
     _startWaiter = null;
     if (sid == null) {
-      gpsProblem = error == null ? 'The recording service did not start' : 'Could not start recording: $error';
+      gpsProblem = error != null
+          ? 'Could not start recording: $error'
+          : _serviceStartError ?? 'The recording service did not start';
+      _log(DiagKind.error, 'Recording did not start: $gpsProblem');
       await link.stop();
       notifyListeners();
       return StartFailure.serviceFailed;
@@ -252,13 +285,18 @@ class TrackingService extends ChangeNotifier {
           if (!waiter.isCompleted) waiter.complete(sid);
         } else if (!_starting && (!_recording || _sessionId != sid)) {
           // Android restarted the service by itself.
+          _log(DiagKind.request, 'The recorder reports recording #$sid although the app did not start it: following it');
           unawaited(_attach(sid));
         }
       case RecorderEvents.stopped:
         // STOP on the notification, or our own stop() in progress.
-        if (_recording && !_stopping) unawaited(_finishStopped());
+        if (_recording && !_stopping) {
+          _log(DiagKind.request, 'The recorder stopped without STOP being pressed in the app: closing the day');
+          unawaited(_finishStopped());
+        }
       case RecorderEvents.problem:
         gpsProblem = e['msg'] as String?;
+        if (_startWaiter != null) _serviceStartError = gpsProblem;
         notifyListeners();
       case RecorderEvents.share:
         sharePending = (e['pending'] as num?)?.toInt() ?? 0;
@@ -344,7 +382,10 @@ class TrackingService extends ChangeNotifier {
       // The recorder is gone although the recording was never stopped
       // (the system killed the service): bring it back.
       if ((await db.activeSession())?.id == _sessionId && _sessionId != null) {
-        await link.start();
+        final error = await link.start();
+        _log(DiagKind.request,
+            'App came to the front and found the recorder gone while recording #$_sessionId is open: '
+            '${error == null ? 'started it again' : 'could not start it again ($error)'}');
       } else if (_recording && !_stopping) {
         await _finishStopped();
         return;
@@ -368,10 +409,12 @@ class TrackingService extends ChangeNotifier {
   Future<void> stop() async {
     if (!_recording || _stopping) return;
     _stopping = true;
+    _log(DiagKind.request, 'STOP pressed');
     try {
       await link?.stop();
-    } catch (_) {
+    } catch (e) {
       // The session is closed below whatever happened to the recorder.
+      _log(DiagKind.error, 'The recorder did not stop cleanly: $e');
     }
     await _finishStopped();
   }
@@ -388,6 +431,7 @@ class TrackingService extends ChangeNotifier {
         final active = await db.activeSession();
         if (active != null && active.id == sid) {
           // The recorder could not close it.
+          _log(DiagKind.request, 'Recording #$sid was still open after the recorder stopped: closed by the app');
           await db.endSession(active.id, DateTime.now().millisecondsSinceEpoch);
         }
         _analyzer = IncrementalAnalyzer(classifier: classifier);

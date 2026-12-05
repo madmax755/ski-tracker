@@ -8,11 +8,15 @@ import '../core/friends/api.dart';
 import '../core/friends/friend_sync.dart';
 import '../core/friends/models.dart';
 import '../core/friends/position_queue.dart';
+import '../core/geo.dart';
+import '../core/geoid.dart';
 import '../core/incremental_analyzer.dart';
 import '../core/motion_classifier.dart';
 import '../core/track_point.dart';
 import '../data/database.dart';
 import '../data/settings.dart';
+import 'barometer.dart';
+import 'diagnostics.dart';
 
 /// A location as delivered by the platform, before any filtering.
 class RawFix {
@@ -83,6 +87,7 @@ abstract class RecorderEvents {
         'spd': pt.speed,
         'acc': pt.accuracy,
         'hdg': pt.heading,
+        'prs': pt.pressure,
         'stored': stored,
       };
 
@@ -94,6 +99,7 @@ abstract class RecorderEvents {
         speed: (e['spd'] as num).toDouble(),
         accuracy: (e['acc'] as num).toDouble(),
         heading: (e['hdg'] as num).toDouble(),
+        pressure: (e['prs'] as num?)?.toDouble() ?? -1,
       );
 }
 
@@ -114,17 +120,36 @@ class Recorder {
   final Directory supportDir;
   final FriendsApi Function() apiFactory;
 
+  /// The barometer, or null to record without pressure.
+  final PressureSource? pressureSource;
+  final Diagnostics? diagnostics;
+
+  /// Given where the platform reports height above the ellipsoid (Android):
+  /// the altitude correction then comes from the position. Null where the
+  /// platform already reports height above sea level (iOS).
+  final GeoidModel? geoid;
+
   Recorder({
     required this.db,
     required this.settings,
     required this.source,
     required this.emit,
     required this.supportDir,
+    this.pressureSource,
+    this.diagnostics,
+    this.geoid,
     FriendsApi Function()? apiFactory,
   }) : apiFactory = apiFactory ?? (() => HttpFriendsApi(userAgent: 'SkiTracker/1.0 (com.maxkendall.skitracker)'));
 
   /// Fixes with a worse reported accuracy are not stored.
   static const double maxAccuracyM = 40;
+
+  /// A pause between two stored fixes longer than this goes into the
+  /// diagnostics log.
+  static const int gapLogMs = 60000;
+
+  /// How often a line with the recording's counters is logged.
+  static const Duration statusInterval = Duration(minutes: 10);
 
   final IncrementalAnalyzer analyzer = IncrementalAnalyzer();
   FriendSyncEngine? _sharer;
@@ -139,6 +164,27 @@ class Recorder {
   String? _lastShareStatus;
   int dbErrors = 0;
 
+  /// Metres subtracted from the platform's altitude. One value for the whole
+  /// recording (a step in altitude would look like a climb or a drop), chosen
+  /// at its first fix.
+  double? _altOffset;
+
+  // For the diagnostics log: totals of this recorder, and what happened since
+  // the last stored fix (to explain a gap when the next one is stored).
+  BarometerSampler? _barometer;
+  TrackPoint? _lastStored;
+  int _storedHere = 0;
+  int _withPressure = 0;
+  final _Rejects _rejected = _Rejects();
+  _Rejects _rejectedSinceStored = _Rejects();
+  int _ticksSinceStored = 0;
+  int _restartsSinceStored = 0;
+  DateTime _startedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastStatusAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime? _lastFixSeenAt;
+  double _lastFixAccuracy = -1;
+  int? _batteryLoggedBelow;
+
   bool get isRunning => _running;
   int? get sessionId => _sessionId;
 
@@ -150,18 +196,35 @@ class Recorder {
     return analyzer.analysis.liveActivity(DateTime.now().millisecondsSinceEpoch);
   }
 
+  void _log(String kind, String message, {Duration? atMostEvery}) =>
+      diagnostics?.log(kind, message, atMostEvery: atMostEvery);
+
   /// Begin (or, after the process was killed, continue) the recording.
-  Future<void> start() async {
+  /// [by] says who asked, for the diagnostics log.
+  Future<void> start({String by = 'the app'}) async {
     if (_running) return;
     final active = await db.activeSession();
     final sid = active?.id ?? await db.createSession(DateTime.now().millisecondsSinceEpoch);
     _sessionId = sid;
+    _altOffset = null;
     if (active != null) {
       // Resuming: what was already recorded stays part of this recording.
       final existing = await db.pointsForSession(sid);
       analyzer.addAll(existing);
       _stored = existing.length;
-      if (existing.isNotEmpty) _lastStoredT = existing.last.t;
+      if (existing.isNotEmpty) {
+        _lastStoredT = existing.last.t;
+        _lastStored = existing.last;
+      }
+      // Keep correcting altitude the way this recording started. A recording
+      // begun by a build that did not write its offset down used the setting.
+      _altOffset = active.altOffset ?? (existing.isEmpty ? null : settings.geoidOffsetM);
+      final ago = existing.isEmpty
+          ? ''
+          : ', the last one ${formatSpan(DateTime.now().millisecondsSinceEpoch - existing.last.t)} ago';
+      _log(DiagKind.recResume, 'Recording #$sid continued by $by: ${existing.length} points so far$ago');
+    } else {
+      _log(DiagKind.recStart, 'Recording #$sid started by $by');
     }
     try {
       final today = dayKey(DateTime.now());
@@ -176,6 +239,8 @@ class Recorder {
     analyzer.update();
     await _setUpSharing(fresh: active == null);
     _running = true;
+    _startedAt = _lastStatusAt = DateTime.now();
+    _startBarometer();
     _subscribe();
     emit({RecorderEvents.type: RecorderEvents.started, 'session': sid});
   }
@@ -206,15 +271,45 @@ class Recorder {
     _reportShareStatus();
   }
 
+  /// Pressure is recorded when the phone has a barometer. Without one, or if
+  /// anything about it fails, the recording is exactly what it was before.
+  void _startBarometer() {
+    final source = pressureSource;
+    if (source == null) return;
+    try {
+      _barometer = BarometerSampler(
+        source,
+        onStatus: (status) => _log(DiagKind.barometer, 'Barometer $status'),
+      )..start();
+    } catch (e) {
+      _barometer = null;
+      _log(DiagKind.barometer, 'Barometer could not be started: $e');
+    }
+  }
+
+  double _pressureFor(int fixT) {
+    try {
+      return _barometer?.pressureFor(fixT) ?? -1;
+    } catch (_) {
+      return -1;
+    }
+  }
+
   void _subscribe() {
     _sub?.cancel();
     _sub = source().listen(
       _onFix,
       onError: (Object e) {
         emit({RecorderEvents.type: RecorderEvents.problem, 'msg': gpsProblemText(e)});
+        _log(DiagKind.gpsError, 'Location stream failed: $e', atMostEvery: const Duration(minutes: 5));
         _scheduleRestart();
       },
-      onDone: _scheduleRestart,
+      onDone: () {
+        if (_running) {
+          _log(DiagKind.gpsError, 'Location stream ended by itself', atMostEvery: const Duration(minutes: 5));
+        }
+        _scheduleRestart();
+      },
       cancelOnError: false,
     );
   }
@@ -224,39 +319,61 @@ class Recorder {
     if (!_running) return;
     _restartTimer?.cancel();
     _restartTimer = Timer(const Duration(seconds: 10), () {
-      if (_running) _subscribe();
+      if (!_running) return;
+      _restartsSinceStored++;
+      _log(DiagKind.gpsRestart, 'Location stream started again', atMostEvery: const Duration(minutes: 5));
+      _subscribe();
     });
   }
 
   void _onFix(RawFix f) {
     if (!_running) return;
-    if (!f.lat.isFinite || !f.lon.isFinite || !f.alt.isFinite) return;
+    if (!f.lat.isFinite || !f.lon.isFinite || !f.alt.isFinite) {
+      _reject((r) => r.invalid++);
+      return;
+    }
+    _lastFixSeenAt = DateTime.now();
+    _lastFixAccuracy = f.accuracy;
     final speed = (f.speed.isFinite && f.speed >= 0) ? f.speed : -1.0;
     final pt = TrackPoint(
       t: f.t,
       lat: f.lat,
       lon: f.lon,
-      alt: f.alt - settings.geoidOffsetM,
+      alt: f.alt - (_altOffset ??= _chooseAltOffset(f.lat, f.lon)),
       speed: speed,
       accuracy: f.accuracy,
       heading: (f.heading.isFinite && f.heading >= 0 && speed > 0.5) ? f.heading : -1,
+      pressure: _pressureFor(f.t),
     );
     final now = DateTime.now().millisecondsSinceEpoch;
-    final usable = f.accuracy <= maxAccuracyM &&
-        pt.t > _lastStoredT &&
-        // A fix replayed from long ago (cached by the OS) must not enter the track.
-        now - pt.t <= 120000;
-    if (!usable) {
+    final accurate = f.accuracy <= maxAccuracyM;
+    final inOrder = pt.t > _lastStoredT;
+    // A fix replayed from long ago (cached by the OS) must not enter the track.
+    final recent = now - pt.t <= 120000;
+    if (!(accurate && inOrder && recent)) {
+      _reject((r) {
+        if (!accurate) {
+          r.inaccurate++;
+          if (f.accuracy.isFinite && (r.bestAccuracy < 0 || f.accuracy < r.bestAccuracy)) r.bestAccuracy = f.accuracy;
+        } else if (!recent) {
+          r.stale++;
+        } else {
+          r.outOfOrder++;
+        }
+      });
       emit(RecorderEvents.fixEvent(pt, stored: false, count: _stored));
       return;
     }
+    _noteStored(pt);
     _lastStoredT = pt.t;
     final sid = _sessionId;
     if (sid != null) {
       // Persist first, without waiting: sqflite queues the write natively.
-      db.insertPoint(sid, pt).catchError((Object _) {
+      db.insertPoint(sid, pt).catchError((Object e) {
         dbErrors++;
         emit({RecorderEvents.type: RecorderEvents.problem, 'msg': 'Storage problem: $dbErrors points could not be saved'});
+        _log(DiagKind.dbError, 'A point could not be saved ($dbErrors so far): $e',
+            atMostEvery: const Duration(minutes: 2));
       });
     }
     _stored++;
@@ -281,6 +398,101 @@ class Recorder {
     }
   }
 
+  /// The altitude correction for a recording that starts at [lat], [lon]:
+  /// the value typed into Settings if there is one, else the geoid height
+  /// there, else the platform default.
+  double _chooseAltOffset(double lat, double lon) {
+    double offset = settings.geoidOffsetM;
+    String how = settings.geoidOffsetIsManual ? 'fixed value from Settings' : 'default for this platform';
+    final model = geoid;
+    if (!settings.geoidOffsetIsManual && model != null) {
+      try {
+        // Whole decimetres: the model is not better than that anyway.
+        offset = (model.undulation(lat, lon) * 10).round() / 10;
+        how = 'automatic: sea level is that far above the GPS ellipsoid here';
+      } catch (e) {
+        how = 'default, the geoid model failed: $e';
+      }
+    }
+    final sid = _sessionId;
+    if (sid != null) {
+      try {
+        unawaited(db.setSessionAltOffset(sid, offset).catchError((Object e) {
+          _log(DiagKind.dbError, 'The altitude correction of recording #$sid could not be saved: $e');
+        }));
+      } catch (_) {
+        // Only a note for later; the points themselves are what matters.
+      }
+    }
+    _log(DiagKind.altitude, 'Altitude correction for recording #$sid: ${offset.toStringAsFixed(1)} m ($how)');
+    return offset;
+  }
+
+  void _reject(void Function(_Rejects r) count) {
+    count(_rejected);
+    count(_rejectedSinceStored);
+  }
+
+  /// Bookkeeping for the diagnostics log when [pt] is about to be stored: a
+  /// long pause since the previous stored fix is written down together with
+  /// everything that can explain it. Rejected fixes are only ever counted.
+  void _noteStored(TrackPoint pt) {
+    final prev = _lastStored;
+    if (prev != null && pt.t - prev.t > gapLogMs) {
+      final moved = haversine(prev.lat, prev.lon, pt.lat, pt.lon);
+      final b = StringBuffer('No stored fix for ${formatSpan(pt.t - prev.t)}, moved ${moved.round()} m');
+      if (_storedHere == 0) {
+        b.write('; the recorder was restarted in between');
+      } else {
+        final r = _rejectedSinceStored;
+        b.write('; meanwhile ${r.total} fixes rejected');
+        if (r.total > 0) b.write(' (${r.describe()})');
+        // The recorder is ticked every 5 s. Far less running time than the
+        // pause means the whole process was frozen or asleep.
+        b.write(', recorder ran about ${formatSpan(_ticksSinceStored * 5000)} of it');
+        if (_restartsSinceStored > 0) b.write(', location stream restarted $_restartsSinceStored times');
+      }
+      _log(DiagKind.gap, b.toString());
+    }
+    _lastStored = pt;
+    _storedHere++;
+    if (pt.pressure >= 0) _withPressure++;
+    _rejectedSinceStored = _Rejects();
+    _ticksSinceStored = 0;
+    _restartsSinceStored = 0;
+  }
+
+  String _statusText({int? batteryPercent}) {
+    final seen = _lastFixSeenAt;
+    final b = StringBuffer('$_stored points in the recording, $_storedHere stored by this recorder'
+        ' ($_withPressure with pressure), ${_rejected.total} rejected');
+    if (_rejected.total > 0) b.write(' (${_rejected.describe()})');
+    if (seen == null) {
+      b.write(', no fix received yet');
+    } else {
+      b.write(', last fix ${formatSpan(DateTime.now().difference(seen).inMilliseconds)} ago');
+      if (_lastFixAccuracy >= 0) b.write(' at ${_lastFixAccuracy.round()} m accuracy');
+    }
+    if (batteryPercent != null) b.write(', battery $batteryPercent %');
+    if (dbErrors > 0) b.write(', $dbErrors POINTS COULD NOT BE SAVED');
+    return b.toString();
+  }
+
+  void _logBattery(int percent) {
+    for (final threshold in const [5, 10, 20]) {
+      if (percent <= threshold) {
+        final logged = _batteryLoggedBelow;
+        if (logged == null || threshold < logged) {
+          _batteryLoggedBelow = threshold;
+          _log(DiagKind.battery, 'Battery low: $percent %');
+        }
+        return;
+      }
+    }
+    // Charged again: a later drop is news once more.
+    if (percent > 25) _batteryLoggedBelow = null;
+  }
+
   void _analyseIfStale(Duration maxAge) {
     if (analyzer.isDirty && DateTime.now().difference(_lastAnalysisAt) >= maxAge) {
       analyzer.update();
@@ -292,6 +504,13 @@ class Recorder {
   /// periodic refresh of the classification (for [todayStats]).
   Future<void> tick({int? batteryPercent}) async {
     if (!_running) return;
+    _ticksSinceStored++;
+    if (batteryPercent != null) _logBattery(batteryPercent);
+    final now = DateTime.now();
+    if (now.difference(_lastStatusAt) >= statusInterval || now.isBefore(_lastStatusAt)) {
+      _lastStatusAt = now;
+      _log(DiagKind.recStatus, _statusText(batteryPercent: batteryPercent));
+    }
     _analyseIfStale(const Duration(seconds: 30));
     final engine = _sharer;
     if (engine != null && engine.inGroup) {
@@ -323,15 +542,22 @@ class Recorder {
   ///
   /// With [endSession] false only this recorder goes away (its service is being
   /// torn down by the system): the session stays open in the database and the
-  /// next [start] continues it.
-  Future<void> stop({bool endSession = true}) async {
+  /// next [start] continues it. [by] says who asked, for the diagnostics log.
+  Future<void> stop({bool endSession = true, String by = 'the app'}) async {
     if (!_running) return;
     _running = false;
     _restartTimer?.cancel();
     await _sub?.cancel();
     _sub = null;
+    final barometer = _barometer;
+    _barometer = null;
+    unawaited(barometer?.stop());
     final sid = _sessionId;
     _sessionId = null;
+    _log(
+        DiagKind.recStop,
+        'Recording #$sid ${endSession ? 'ended' : 'left open'} by $by after '
+        '${formatSpan(DateTime.now().difference(_startedAt).inMilliseconds)}: ${_statusText()}');
     if (!endSession) {
       _sharer?.dispose();
       _sharer = null;
@@ -340,8 +566,9 @@ class Recorder {
     if (sid != null) {
       try {
         await db.endSession(sid, DateTime.now().millisecondsSinceEpoch);
-      } catch (_) {
+      } catch (e) {
         dbErrors++;
+        _log(DiagKind.dbError, 'Recording #$sid could not be closed: $e');
       }
     }
     final engine = _sharer;
@@ -355,4 +582,24 @@ class Recorder {
     }
     emit({RecorderEvents.type: RecorderEvents.stopped});
   }
+}
+
+/// Fixes that were not stored, by reason.
+class _Rejects {
+  int inaccurate = 0;
+  int stale = 0;
+  int outOfOrder = 0;
+  int invalid = 0;
+
+  /// Best accuracy among the fixes rejected as too inaccurate (m), or -1.
+  double bestAccuracy = -1;
+
+  int get total => inaccurate + stale + outOfOrder + invalid;
+
+  String describe() => [
+        if (inaccurate > 0) '$inaccurate too inaccurate${bestAccuracy >= 0 ? ', best ${bestAccuracy.round()} m' : ''}',
+        if (stale > 0) '$stale too old',
+        if (outOfOrder > 0) '$outOfOrder out of order',
+        if (invalid > 0) '$invalid without a position',
+      ].join('; ');
 }
