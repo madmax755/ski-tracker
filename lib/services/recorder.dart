@@ -254,6 +254,8 @@ class Recorder {
     engine.pollEnabled = false;
     engine.sharingEnabled = settings.sharingEnabled;
     engine.currentState = () => activityToWire(activity);
+    // Our day so far rides along with each position, for the group leaderboard.
+    engine.currentStats = () => SharedDayStats.fromDayStats(todayStats, day: dayKey(DateTime.now()));
     await engine.init(settings.group);
     // Whatever an earlier recording could not send is history by now.
     if (fresh) await engine.queue.clear();
