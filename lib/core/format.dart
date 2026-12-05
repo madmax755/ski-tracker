@@ -9,6 +9,16 @@ String formatDuration(int ms) {
   return '${ms ~/ 1000}s';
 }
 
+/// "4:12" or "1:02:10": a stopwatch read-out for a run or lift.
+String formatClock(int ms) {
+  if (ms < 0) ms = 0;
+  final s = ms ~/ 1000;
+  final h = s ~/ 3600;
+  final m = (s % 3600) ~/ 60;
+  final sec = (s % 60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
+}
+
 double msToKmh(double ms) => ms * 3.6;
 
 String formatKmh(double metresPerSecond) => msToKmh(metresPerSecond).toStringAsFixed(1);
