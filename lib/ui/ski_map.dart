@@ -107,6 +107,14 @@ class SkiMap extends StatelessWidget {
   final void Function(GroupMember member)? onFriendTap;
   final VoidCallback? onUserGesture;
 
+  /// A run or lift (one of the [analyses]' segments) to emphasise: it is drawn
+  /// on top, the rest of the track is dimmed, and the camera fits it when it
+  /// changes. Null: the whole track is drawn normally.
+  final Segment? highlight;
+
+  /// The user tapped a run or lift of the track.
+  final void Function(Segment segment)? onSegmentTap;
+
   const SkiMap({
     super.key,
     required this.controller,
@@ -118,6 +126,8 @@ class SkiMap extends StatelessWidget {
     this.showLegend = false,
     this.onFriendTap,
     this.onUserGesture,
+    this.highlight,
+    this.onSegmentTap,
   });
 
   @override
