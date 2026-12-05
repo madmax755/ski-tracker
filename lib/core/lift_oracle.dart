@@ -55,7 +55,8 @@ class _Hit {
 /// A ride is a run of fixes within [maxLateralM] of one lift line that moves
 /// steadily along it for at least [minAlongM] and [minShare] of its length,
 /// climbs at least [minGainM] and does so at lift speed. Gaps of up to
-/// [maxGapMs] are bridged (cabins lose the sky).
+/// [maxGapMs] are bridged (cabins lose the sky), and so is a hole of up to
+/// [maxHoleMs] with no fixes at all.
 List<LiftRide> findLiftRides(
   List<TrackPoint> pts,
   List<MapWay> ways, {
@@ -65,6 +66,7 @@ List<LiftRide> findLiftRides(
   double minShare = 0.25,
   double minGainM = 15,
   int maxGapMs = 180000,
+  int maxHoleMs = 1800000,
 }) {
   final lifts = [
     for (final w in ways)
@@ -125,20 +127,22 @@ List<LiftRide> findLiftRides(
     final length = cum[w].last;
     void close(int a, int b, int dir) {
       // Leave out the queue and the stand-around at the top: move each end
-      // inwards until the rider really travels along the line (15 m in the
-      // following / preceding 20 s; the slowest drag lifts do 30 m).
-      double ahead(int k, int step) {
+      // inwards until the rider really travels along the line, at 0.75 m/s
+      // or more over the following / preceding 20 s (the slowest drag lifts
+      // do twice that).
+      double rate(int k, int step) {
         int j = k;
         while (j + step >= a && j + step <= b && (pts[list[j].i].t - pts[list[k].i].t).abs() < 20000) {
           j += step;
         }
-        return (list[j].s - list[k].s) * dir * step;
+        final dt = (pts[list[j].i].t - pts[list[k].i].t).abs() / 1000.0;
+        return dt > 0 ? (list[j].s - list[k].s) * dir * step / dt : 0;
       }
 
-      while (a < b && ahead(a, 1) < 15) {
+      while (a < b && rate(a, 1) < 0.75) {
         a++;
       }
-      while (b > a && ahead(b, -1) < 15) {
+      while (b > a && rate(b, -1) < 0.75) {
         b--;
       }
       if (b <= a) return;
@@ -171,7 +175,12 @@ List<LiftRide> findLiftRides(
     double base = list[0].s, far = list[0].s;
     for (int k = 1; k < list.length; k++) {
       final s = list[k].s;
-      if (pts[list[k].i].t - pts[list[k - 1].i].t > maxGapMs) {
+      // A hole in the recording itself (two consecutive fixes far apart in
+      // time, as when a watch pauses on lifts) is bridged however long it
+      // is: nothing was recorded elsewhere in between.
+      final gap = pts[list[k].i].t - pts[list[k - 1].i].t;
+      final hole = list[k].i == list[k - 1].i + 1 && gap <= maxHoleMs;
+      if (gap > maxGapMs && !hole) {
         if (dir != 0) close(a, k - 1, dir);
         a = k;
         dir = 0;
@@ -232,8 +241,11 @@ enum LiftVerdict {
   /// One detected lift for one mapped ride.
   matched,
 
-  /// The ride was not detected as a lift at all.
+  /// No lift was detected anywhere on the ride.
   missed,
+
+  /// A lift was detected for less than half of the ride.
+  partial,
 
   /// The ride is covered by two or more detected lifts.
   split,
@@ -297,8 +309,10 @@ LiftComparison compareLifts(TrackAnalysis analysis, List<LiftRide> rides) {
     final total = hit.fold(0, (n, s) => n + overlapMs(s, r));
     final covered = r.durationMs > 0 ? total / r.durationMs : 0.0;
     final LiftVerdict v;
-    if (hit.isEmpty || covered < 0.5) {
+    if (hit.isEmpty) {
       v = LiftVerdict.missed;
+    } else if (covered < 0.5) {
+      v = LiftVerdict.partial;
     } else if (hit.length > 1) {
       v = LiftVerdict.split;
     } else if (ridesPerLift[hit.single]! > 1) {

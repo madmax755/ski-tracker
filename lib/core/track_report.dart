@@ -168,17 +168,18 @@ class TrackReport {
     final unconfirmed = [for (final c in checks) ...c.unconfirmed];
     int count(LiftVerdict v) => all.where((c) => c.verdict == v).length;
     b.writeln('lift lines on the map: ${all.length} rides; ${count(LiftVerdict.matched)} detected, '
-        '${count(LiftVerdict.missed)} missed, ${count(LiftVerdict.split)} split, ${count(LiftVerdict.merged)} merged; '
+        '${count(LiftVerdict.missed)} missed, ${count(LiftVerdict.partial)} partly, ${count(LiftVerdict.split)} split, '
+        '${count(LiftVerdict.merged)} merged; '
         '${unconfirmed.length} detected lifts with no lift line under them');
     for (final c in all) {
       if (c.verdict == LiftVerdict.matched) continue;
       final r = c.ride;
-      b.writeln('  ${c.verdict.name.toUpperCase().padRight(6)}  ${clock(r.startTime)}-${clock(r.endTime)}  ${r.label}'
+      b.writeln('  ${c.verdict.name.toUpperCase().padRight(7)}  ${clock(r.startTime)}-${clock(r.endTime)}  ${r.label}'
           '  +${r.gainM.round()} m over ${r.alongM.round()} m'
           '${c.detected.isEmpty ? '' : '  (detected: ${c.detected.map((s) => '${clock(s.startTime)}-${clock(s.endTime)}').join(', ')})'}');
     }
     for (final s in unconfirmed) {
-      b.writeln('  NOLINE  ${clock(s.startTime)}-${clock(s.endTime)}  +${s.verticalGainM.round()} m in ${_span(s.durationMs)}');
+      b.writeln('  NO LINE  ${clock(s.startTime)}-${clock(s.endTime)}  +${s.verticalGainM.round()} m in ${_span(s.durationMs)}');
     }
     return b.toString();
   }

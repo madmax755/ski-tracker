@@ -210,7 +210,7 @@ void main() {
       expect(checks.unconfirmed, isEmpty);
       expect(checks.clean, isTrue);
       expect(report.lifts.map((l) => l.name), ['Lift 1', 'Lift 2', 'Lift 3', 'Lift 4']);
-      expect(report.format(), contains('lift lines on the map: 4 rides; 4 detected, 0 missed, 0 split, 0 merged; 0 detected'));
+      expect(report.format(), contains('lift lines on the map: 4 rides; 4 detected, 0 missed, 0 partly, 0 split, 0 merged; 0 detected'));
       expect((report.toJson()['mapLifts'] as List).length, 4);
       // Rides start and end with the detected lift, give or take the station.
       for (final c in checks.checks) {
@@ -283,9 +283,10 @@ void main() {
       expect(split.checks.map((c) => c.verdict), [LiftVerdict.split, LiftVerdict.matched]);
       final merged = compareLifts(withLifts([lift(r0.startTime, r1.endTime)]), rides.sublist(0, 2));
       expect(merged.checks.map((c) => c.verdict), [LiftVerdict.merged, LiftVerdict.merged]);
-      // A lift that covers only a sliver of the ride does not count as detected.
-      final sliver = compareLifts(withLifts([lift(r0.startTime, r0.startTime + r0.durationMs ~/ 5)]), [r0]);
-      expect(sliver.checks.single.verdict, LiftVerdict.missed);
+      // A lift that covers only a part of the ride does not count as detected.
+      final part = compareLifts(withLifts([lift(r0.startTime, r0.startTime + r0.durationMs ~/ 3)]), [r0]);
+      expect(part.checks.single.verdict, LiftVerdict.partial);
+      expect(part.checks.single.covered, closeTo(1 / 3, 0.01));
     });
 
     test('map files: Overpass JSON and the app\'s stored form are both read', () {
