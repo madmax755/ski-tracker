@@ -1,0 +1,45 @@
+/// Display formatting helpers (pure Dart).
+String formatDuration(int ms) {
+  if (ms < 0) ms = 0;
+  final totalMin = ms ~/ 60000;
+  final h = totalMin ~/ 60;
+  final m = totalMin % 60;
+  if (h > 0) return '${h}h ${m.toString().padLeft(2, '0')}m';
+  if (totalMin > 0) return '${m}m';
+  return '${ms ~/ 1000}s';
+}
+
+double msToKmh(double ms) => ms * 3.6;
+
+String formatKmh(double metresPerSecond) => msToKmh(metresPerSecond).toStringAsFixed(1);
+
+String formatKm(double metres) => (metres / 1000).toStringAsFixed(metres >= 100000 ? 0 : 1);
+
+String formatMetres(double metres) {
+  final v = metres.round();
+  final s = v.abs().toString();
+  final b = StringBuffer(v < 0 ? '-' : '');
+  for (int i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+/// "just now", "45 s ago", "2 min ago", "3 h ago", "2 d ago".
+String formatAgo(int ageMs) {
+  if (ageMs < 0) ageMs = 0;
+  final s = ageMs ~/ 1000;
+  if (s < 10) return 'just now';
+  if (s < 60) return '$s s ago';
+  final m = s ~/ 60;
+  if (m < 60) return '$m min ago';
+  final h = m ~/ 60;
+  if (h < 48) return '$h h ago';
+  return '${h ~/ 24} d ago';
+}
+
+/// Local calendar day as yyyymmdd.
+int dayKey(DateTime local) => local.year * 10000 + local.month * 100 + local.day;
+
+DateTime dayFromKey(int key) => DateTime(key ~/ 10000, (key ~/ 100) % 100, key % 100);

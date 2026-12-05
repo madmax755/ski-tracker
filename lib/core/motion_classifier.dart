@@ -1,0 +1,870 @@
+import 'dart:math' as math;
+
+import 'geo.dart';
+import 'track_point.dart';
+
+/// What the skier is doing.
+enum Activity { idle, skiing, lift }
+
+enum SegmentType { run, lift, idle }
+
+/// Tunables for [MotionClassifier]. Defaults are tuned for alpine resorts
+/// (lifts climbing at 0.4-3 m/s vertical, skiing at 2-30 m/s).
+class ClassifierConfig {
+  /// Fixes with a worse reported accuracy are ignored.
+  final double maxAccuracyM;
+
+  /// Implied speed between consecutive fixes above this is a GPS teleport.
+  final double maxPlausibleSpeed;
+
+  /// Half-width of the median window that removes altitude spikes.
+  final int altMedianHalfWindowMs;
+
+  /// A fix further than this from the window median (plus the window's trend)
+  /// is treated as an altitude spike.
+  final double altSpikeThresholdM;
+
+  /// Half-width of the smoothing window applied after de-spiking.
+  final int altMeanHalfWindowMs;
+
+  /// Half-width of the window used for the vertical-rate estimate.
+  final int vertRateHalfWindowMs;
+
+  /// Half-width of the window used for the horizontal-speed estimate.
+  final int speedHalfWindowMs;
+
+  /// Vertical rate (m/s) at which a climb starts being a lift candidate.
+  final double liftEnterVertRate;
+
+  /// Vertical rate (m/s) below which a lift candidate stops being extended.
+  final double liftExitVertRate;
+
+  /// How long the climb may stall before the lift candidate is closed.
+  final int liftExitHoldMs;
+
+  /// Two climbs separated by less than this (and no real descent) are one lift.
+  final int liftMergeGapMs;
+  final double liftMergeMaxDropM;
+
+  final double minLiftVerticalM;
+  final int minLiftDurationMs;
+  final double minLiftSpeed;
+  final double maxLiftSpeed;
+
+  /// Net displacement / path length; lifts are straight, hiking zig-zags are not.
+  final double minLiftStraightness;
+
+  /// Below this speed (m/s) between two fixes the skier is considered stopped.
+  final double idleSpeed;
+
+  /// Movement is judged on net displacement over this long either side.
+  final int idleWindowMs;
+
+  /// A longer pause in a climb still counts as one lift (the lift stopped) as
+  /// long as the rider did not move more than [liftStoppageMaxMoveM] meanwhile.
+  final int liftStoppageMergeGapMs;
+  final double liftStoppageMaxMoveM;
+
+  final double minRunVerticalM;
+  final double minRunDistanceM;
+
+  /// Altitude changes smaller than this are ignored when summing vertical.
+  final double verticalDeadbandM;
+
+  /// Live state falls back to idle when the last fix is older than this.
+  final int liveStaleMs;
+
+  const ClassifierConfig({
+    this.maxAccuracyM = 40,
+    this.maxPlausibleSpeed = 70,
+    this.altMedianHalfWindowMs = 6000,
+    this.altSpikeThresholdM = 15,
+    this.altMeanHalfWindowMs = 10000,
+    this.vertRateHalfWindowMs = 15000,
+    this.speedHalfWindowMs = 8000,
+    this.liftEnterVertRate = 0.35,
+    this.liftExitVertRate = 0.10,
+    this.liftExitHoldMs = 25000,
+    this.liftMergeGapMs = 90000,
+    this.liftMergeMaxDropM = 10,
+    this.minLiftVerticalM = 25,
+    this.minLiftDurationMs = 40000,
+    this.minLiftSpeed = 0.8,
+    this.maxLiftSpeed = 15,
+    this.minLiftStraightness = 0.7,
+    this.idleSpeed = 1.0,
+    this.idleWindowMs = 15000,
+    this.liftStoppageMergeGapMs = 300000,
+    this.liftStoppageMaxMoveM = 30,
+    this.minRunVerticalM = 30,
+    this.minRunDistanceM = 100,
+    this.verticalDeadbandM = 3,
+    this.liveStaleMs = 20000,
+  });
+}
+
+/// A classified stretch of the track. Indices refer to [TrackAnalysis.points].
+class Segment {
+  final SegmentType type;
+  final int startIndex;
+  final int endIndex;
+  final int startTime;
+  final int endTime;
+
+  /// Distance travelled while moving, metres (slope distance for runs).
+  final double distanceM;
+
+  /// Sum of descents (runs) in metres.
+  final double verticalDropM;
+
+  /// Net climb (lifts) in metres.
+  final double verticalGainM;
+  final double maxSpeed;
+
+  /// Time actually moving inside the segment.
+  final int movingMs;
+  final double startAlt;
+  final double endAlt;
+
+  /// Piste or lift name, filled in later from map data when available.
+  String? name;
+
+  /// Piste difficulty (novice/easy/intermediate/advanced/...) when known.
+  String? difficulty;
+
+  Segment({
+    required this.type,
+    required this.startIndex,
+    required this.endIndex,
+    required this.startTime,
+    required this.endTime,
+    this.distanceM = 0,
+    this.verticalDropM = 0,
+    this.verticalGainM = 0,
+    this.maxSpeed = 0,
+    this.movingMs = 0,
+    this.startAlt = 0,
+    this.endAlt = 0,
+    this.name,
+    this.difficulty,
+  });
+
+  int get durationMs => endTime - startTime;
+
+  /// Average speed while moving, m/s.
+  double get avgSpeed => movingMs > 0 ? distanceM / (movingMs / 1000.0) : 0;
+}
+
+/// Totals for a session or a whole day. All SI units (m, m/s, ms).
+class DayStats {
+  final double topSpeed;
+  final double verticalDescentM;
+  final double skiDistanceM;
+  final int runCount;
+  final int liftCount;
+  final int skiMs;
+  final int liftMs;
+  final int idleMs;
+  final double maxAltitudeM;
+  final double minAltitudeM;
+  final double liftVerticalM;
+  final double liftDistanceM;
+  final int firstTime;
+  final int lastTime;
+  final int pointCount;
+
+  const DayStats({
+    this.topSpeed = 0,
+    this.verticalDescentM = 0,
+    this.skiDistanceM = 0,
+    this.runCount = 0,
+    this.liftCount = 0,
+    this.skiMs = 0,
+    this.liftMs = 0,
+    this.idleMs = 0,
+    this.maxAltitudeM = 0,
+    this.minAltitudeM = 0,
+    this.liftVerticalM = 0,
+    this.liftDistanceM = 0,
+    this.firstTime = 0,
+    this.lastTime = 0,
+    this.pointCount = 0,
+  });
+
+  static const empty = DayStats();
+
+  int get totalMs => skiMs + liftMs + idleMs;
+  bool get isEmpty => pointCount == 0;
+
+  /// Combine the stats of several recordings made on the same day.
+  static DayStats combine(Iterable<DayStats> parts) {
+    final list = parts.where((s) => !s.isEmpty).toList();
+    if (list.isEmpty) return empty;
+    double sum(double Function(DayStats) f) => list.fold(0.0, (a, s) => a + f(s));
+    int sumI(int Function(DayStats) f) => list.fold(0, (a, s) => a + f(s));
+    return DayStats(
+      topSpeed: list.map((s) => s.topSpeed).reduce(math.max),
+      verticalDescentM: sum((s) => s.verticalDescentM),
+      skiDistanceM: sum((s) => s.skiDistanceM),
+      runCount: sumI((s) => s.runCount),
+      liftCount: sumI((s) => s.liftCount),
+      skiMs: sumI((s) => s.skiMs),
+      liftMs: sumI((s) => s.liftMs),
+      idleMs: sumI((s) => s.idleMs),
+      maxAltitudeM: list.map((s) => s.maxAltitudeM).reduce(math.max),
+      minAltitudeM: list.map((s) => s.minAltitudeM).reduce(math.min),
+      liftVerticalM: sum((s) => s.liftVerticalM),
+      liftDistanceM: sum((s) => s.liftDistanceM),
+      firstTime: list.map((s) => s.firstTime).reduce(math.min),
+      lastTime: list.map((s) => s.lastTime).reduce(math.max),
+      pointCount: sumI((s) => s.pointCount),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'topSpeed': topSpeed,
+        'verticalDescentM': verticalDescentM,
+        'skiDistanceM': skiDistanceM,
+        'runCount': runCount,
+        'liftCount': liftCount,
+        'skiMs': skiMs,
+        'liftMs': liftMs,
+        'idleMs': idleMs,
+        'maxAltitudeM': maxAltitudeM,
+        'minAltitudeM': minAltitudeM,
+        'liftVerticalM': liftVerticalM,
+        'liftDistanceM': liftDistanceM,
+        'firstTime': firstTime,
+        'lastTime': lastTime,
+        'pointCount': pointCount,
+      };
+
+  static DayStats fromJson(Map<String, dynamic> j) {
+    double d(String k) => (j[k] as num?)?.toDouble() ?? 0;
+    int i(String k) => (j[k] as num?)?.toInt() ?? 0;
+    return DayStats(
+      topSpeed: d('topSpeed'),
+      verticalDescentM: d('verticalDescentM'),
+      skiDistanceM: d('skiDistanceM'),
+      runCount: i('runCount'),
+      liftCount: i('liftCount'),
+      skiMs: i('skiMs'),
+      liftMs: i('liftMs'),
+      idleMs: i('idleMs'),
+      maxAltitudeM: d('maxAltitudeM'),
+      minAltitudeM: d('minAltitudeM'),
+      liftVerticalM: d('liftVerticalM'),
+      liftDistanceM: d('liftDistanceM'),
+      firstTime: i('firstTime'),
+      lastTime: i('lastTime'),
+      pointCount: i('pointCount'),
+    );
+  }
+}
+
+/// Result of classifying one continuous recording.
+class TrackAnalysis {
+  /// The fixes that survived cleaning (accuracy, ordering, teleports).
+  final List<TrackPoint> points;
+
+  /// Smoothed altitude per point (m).
+  final List<double> altitude;
+
+  /// De-spiked speed per point (m/s).
+  final List<double> speed;
+
+  /// Segments in time order, covering the whole recording without overlap.
+  final List<Segment> segments;
+  final DayStats stats;
+  final ClassifierConfig config;
+
+  /// Vertical rate (m/s) and horizontal speed (m/s) at the newest fix.
+  final double tailVertRate;
+  final double tailSpeed;
+
+  const TrackAnalysis({
+    required this.points,
+    required this.altitude,
+    required this.speed,
+    required this.segments,
+    required this.stats,
+    required this.config,
+    this.tailVertRate = 0,
+    this.tailSpeed = 0,
+  });
+
+  static const empty = TrackAnalysis(
+    points: [],
+    altitude: [],
+    speed: [],
+    segments: [],
+    stats: DayStats.empty,
+    config: ClassifierConfig(),
+  );
+
+  Iterable<Segment> get runs => segments.where((s) => s.type == SegmentType.run);
+  Iterable<Segment> get lifts => segments.where((s) => s.type == SegmentType.lift);
+
+  /// What the skier is doing right now, given the wall-clock time [nowMs].
+  ///
+  /// Uses the confirmed segments plus a provisional rule for the newest fixes,
+  /// because a lift is only confirmed after ~40 s and 25 m of climbing.
+  Activity liveActivity(int nowMs) {
+    if (points.isEmpty) return Activity.idle;
+    final last = points.last;
+    if (nowMs - last.t > config.liveStaleMs) return Activity.idle;
+    final seg = segments.isEmpty ? null : segments.last;
+    if (seg != null && seg.type == SegmentType.lift && seg.endIndex == points.length - 1) {
+      return Activity.lift;
+    }
+    if (tailVertRate >= config.liftEnterVertRate && tailSpeed >= config.minLiftSpeed) {
+      return Activity.lift;
+    }
+    if (tailSpeed >= 1.5) return Activity.skiing;
+    return Activity.idle;
+  }
+}
+
+/// Classifies a GPS recording into lifts, runs and idle time.
+///
+/// The approach, in order:
+///  1. Clean: drop inaccurate, out-of-order and teleporting fixes.
+///  2. Smooth altitude over time (median to kill spikes, then mean).
+///  3. Find lifts: sustained climbs (windowed vertical rate with hysteresis),
+///     merged across short stalls, then validated on vertical gain, duration,
+///     speed and straightness.
+///  4. Everything between two lifts is one potential run. It counts as a run when
+///     its summed descent and distance are meaningful; time spent stopped inside
+///     it (lunch, waiting, lift queue) is counted as idle, not skiing.
+class MotionClassifier {
+  final ClassifierConfig config;
+
+  const MotionClassifier([this.config = const ClassifierConfig()]);
+
+  /// Remove unusable fixes. Input must be in recording order.
+  List<TrackPoint> clean(List<TrackPoint> raw) {
+    final out = <TrackPoint>[];
+    int rejectedInARow = 0;
+    for (final p in raw) {
+      if (p.accuracy > config.maxAccuracyM) continue;
+      if (!p.lat.isFinite || !p.lon.isFinite || !p.alt.isFinite) continue;
+      if (out.isNotEmpty) {
+        final prev = out.last;
+        final dt = p.t - prev.t;
+        if (dt <= 0) continue;
+        final d = haversine(prev.lat, prev.lon, p.lat, p.lon);
+        // A jump needing an impossible speed is a bad fix. If several fixes in a
+        // row "teleport", the earlier accepted fix was the bad one: resync.
+        if (d / (dt / 1000.0) > config.maxPlausibleSpeed && d > 30 && rejectedInARow < 3) {
+          rejectedInARow++;
+          continue;
+        }
+      }
+      rejectedInARow = 0;
+      out.add(p);
+    }
+    return out;
+  }
+
+  TrackAnalysis analyze(List<TrackPoint> raw) {
+    final pts = clean(raw);
+    final n = pts.length;
+    if (n == 0) return TrackAnalysis.empty;
+    if (n == 1) {
+      return TrackAnalysis(
+        points: pts,
+        altitude: [pts[0].alt],
+        speed: [math.max(0.0, pts[0].speed)],
+        segments: const [],
+        stats: DayStats(
+          maxAltitudeM: pts[0].alt,
+          minAltitudeM: pts[0].alt,
+          firstTime: pts[0].t,
+          lastTime: pts[0].t,
+          pointCount: 1,
+        ),
+        config: config,
+      );
+    }
+
+    final alt = _smoothAltitude(pts);
+    // cum[i] = path length from the first fix to fix i.
+    final cum = List<double>.filled(n, 0);
+    for (int i = 1; i < n; i++) {
+      cum[i] = cum[i - 1] + haversine(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+    }
+    final hSpeed = List<double>.filled(n, 0);
+    final vRate = List<double>.filled(n, 0);
+    _windowRates(pts, alt, cum, hSpeed, vRate);
+    final speed = _robustSpeed(pts, cum, hSpeed);
+
+    final lifts = _findLifts(pts, alt, cum, hSpeed, vRate);
+    final segments = <Segment>[];
+
+    int cursor = 0;
+    for (final l in lifts) {
+      _classifyBetweenLifts(pts, alt, cum, speed, cursor, l.start, segments);
+      segments.add(_liftSegment(pts, alt, cum, speed, l.start, l.end));
+      cursor = l.end;
+    }
+    _classifyBetweenLifts(pts, alt, cum, speed, cursor, n - 1, segments);
+
+    return TrackAnalysis(
+      points: pts,
+      altitude: alt,
+      speed: speed,
+      segments: segments,
+      stats: _stats(pts, alt, segments),
+      config: config,
+      tailVertRate: _tailVertRate(pts, alt),
+      tailSpeed: _tailSpeed(pts, cum, speed),
+    );
+  }
+
+  // ---- smoothing -------------------------------------------------------
+
+  List<double> _smoothAltitude(List<TrackPoint> pts) {
+    final n = pts.length;
+    final med = List<double>.filled(n, 0);
+    final buf = <double>[];
+    int lo = 0, hi = 0;
+    for (int i = 0; i < n; i++) {
+      final t = pts[i].t;
+      while (pts[lo].t < t - config.altMedianHalfWindowMs) {
+        lo++;
+      }
+      if (hi < i) hi = i;
+      while (hi + 1 < n && pts[hi + 1].t <= t + config.altMedianHalfWindowMs) {
+        hi++;
+      }
+      int a = lo, b = hi;
+      // Sparse data: borrow the direct neighbours if they are reasonably close
+      // in time so a lone spike still gets out-voted.
+      if (b - a < 2) {
+        if (a > 0 && t - pts[a - 1].t <= 30000) a--;
+        if (b + 1 < n && pts[b + 1].t - t <= 30000) b++;
+      }
+      med[i] = _despiked(pts, a, b, i, buf);
+    }
+    // Local linear fit over the window, evaluated at the fix. Unlike a plain
+    // mean this is unbiased when the window is one-sided (fixes are dense while
+    // moving and sparse while stopped, e.g. at the end of a run).
+    final out = List<double>.filled(n, 0);
+    lo = 0;
+    hi = 0;
+    for (int i = 0; i < n; i++) {
+      final t = pts[i].t;
+      while (hi + 1 < n && pts[hi + 1].t <= t + config.altMeanHalfWindowMs) {
+        hi++;
+      }
+      while (pts[lo].t < t - config.altMeanHalfWindowMs) {
+        lo++;
+      }
+      final m = hi - lo + 1;
+      double sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (int k = lo; k <= hi; k++) {
+        final x = (pts[k].t - t) / 1000.0;
+        sx += x;
+        sy += med[k];
+        sxx += x * x;
+        sxy += x * med[k];
+      }
+      final den = m * sxx - sx * sx;
+      if (m < 4 || den.abs() < 1e-6) {
+        out[i] = sy / m;
+      } else {
+        final slope = (m * sxy - sx * sy) / den;
+        out[i] = (sy - slope * sx) / m; // intercept at x = 0, i.e. at this fix
+      }
+    }
+    return out;
+  }
+
+  /// Altitude of fix [i] unless it is a spike relative to the fixes [a]..[b]
+  /// around it, in which case the window median is used instead (a Hampel-style
+  /// filter). The tolerance grows with the trend across the window so the
+  /// genuine start and end of a steep descent are not clipped.
+  double _despiked(List<TrackPoint> pts, int a, int b, int i, List<double> buf) {
+    final m = b - a + 1;
+    final raw = pts[i].alt;
+    if (m < 3) return raw;
+    double median(int from, int to) {
+      buf.clear();
+      for (int k = from; k <= to; k++) {
+        buf.add(pts[k].alt);
+      }
+      buf.sort();
+      final c = buf.length;
+      return c.isOdd ? buf[c ~/ 2] : (buf[c ~/ 2 - 1] + buf[c ~/ 2]) / 2;
+    }
+
+    final mid = a + m ~/ 2;
+    final trend = m >= 4 ? (median(mid, b) - median(a, mid - 1)).abs() : 0.0;
+    final all = median(a, b);
+    return (raw - all).abs() > config.altSpikeThresholdM + trend ? all : raw;
+  }
+
+  /// Horizontal speed and vertical rate over a time window centred on each fix.
+  void _windowRates(List<TrackPoint> pts, List<double> alt, List<double> cum, List<double> hSpeed,
+      List<double> vRate) {
+    final n = pts.length;
+    int sLo = 0, sHi = 0, vLo = 0, vHi = 0;
+    for (int i = 0; i < n; i++) {
+      final t = pts[i].t;
+      while (pts[sLo].t < t - config.speedHalfWindowMs) {
+        sLo++;
+      }
+      if (sHi < i) sHi = i;
+      while (sHi + 1 < n && pts[sHi + 1].t <= t + config.speedHalfWindowMs) {
+        sHi++;
+      }
+      while (pts[vLo].t < t - config.vertRateHalfWindowMs) {
+        vLo++;
+      }
+      if (vHi < i) vHi = i;
+      while (vHi + 1 < n && pts[vHi + 1].t <= t + config.vertRateHalfWindowMs) {
+        vHi++;
+      }
+      int a = sLo, b = sHi;
+      if (a == b) {
+        // Isolated fix (gap on both sides): fall back to its direct neighbours.
+        if (a > 0) a--;
+        if (b + 1 < n) b++;
+      }
+      final dtS = (pts[b].t - pts[a].t) / 1000.0;
+      hSpeed[i] = dtS > 0 ? (cum[b] - cum[a]) / dtS : 0;
+
+      a = vLo;
+      b = vHi;
+      if (a == b) {
+        if (a > 0) a--;
+        if (b + 1 < n) b++;
+      }
+      final dtV = (pts[b].t - pts[a].t) / 1000.0;
+      vRate[i] = dtV > 0 ? (alt[b] - alt[a]) / dtV : 0;
+    }
+  }
+
+  /// Per-fix speed: receiver speed when present, otherwise derived from
+  /// positions; then a 5-sample median to remove single-fix spikes.
+  List<double> _robustSpeed(List<TrackPoint> pts, List<double> cum, List<double> hSpeed) {
+    final n = pts.length;
+    final rawV = List<double>.filled(n, 0);
+    for (int i = 0; i < n; i++) {
+      double v = pts[i].speed;
+      if (!(v >= 0) || !v.isFinite) {
+        if (i > 0 && pts[i].t - pts[i - 1].t <= 5000) {
+          v = (cum[i] - cum[i - 1]) / ((pts[i].t - pts[i - 1].t) / 1000.0);
+        } else {
+          v = hSpeed[i];
+        }
+      }
+      rawV[i] = v;
+    }
+    final out = List<double>.filled(n, 0);
+    final buf = <double>[];
+    for (int i = 0; i < n; i++) {
+      buf.clear();
+      for (int k = i - 2; k <= i + 2; k++) {
+        if (k < 0 || k >= n) continue;
+        if ((pts[k].t - pts[i].t).abs() <= 5000) buf.add(rawV[k]);
+      }
+      double v;
+      if (buf.length >= 3) {
+        buf.sort();
+        v = buf[buf.length ~/ 2];
+      } else {
+        // Not enough neighbours to vote: do not trust a lone reading far above
+        // what the positions say.
+        v = math.min(rawV[i], hSpeed[i] * 1.5 + 2);
+      }
+      out[i] = math.min(v, config.maxPlausibleSpeed);
+    }
+    return out;
+  }
+
+  double _tailVertRate(List<TrackPoint> pts, List<double> alt) {
+    final n = pts.length;
+    final tEnd = pts[n - 1].t;
+    int a = n - 1;
+    while (a > 0 && tEnd - pts[a - 1].t <= 20000) {
+      a--;
+    }
+    final dt = (tEnd - pts[a].t) / 1000.0;
+    if (dt < 8) return 0;
+    return (alt[n - 1] - alt[a]) / dt;
+  }
+
+  /// Speed at the newest fix from net displacement over the last few seconds
+  /// (jitter while standing still must not read as movement).
+  double _tailSpeed(List<TrackPoint> pts, List<double> cum, List<double> speed) {
+    final n = pts.length;
+    final tEnd = pts[n - 1].t;
+    int a = n - 1;
+    while (a > 0 && tEnd - pts[a - 1].t <= 8000) {
+      a--;
+    }
+    final dt = (tEnd - pts[a].t) / 1000.0;
+    if (a == n - 1 || dt < 3) return math.min(speed[n - 1], 1.0);
+    return haversine(pts[a].lat, pts[a].lon, pts[n - 1].lat, pts[n - 1].lon) / dt;
+  }
+
+  // ---- lifts -----------------------------------------------------------
+
+  List<_Range> _findLifts(List<TrackPoint> pts, List<double> alt, List<double> cum,
+      List<double> hSpeed, List<double> vRate) {
+    final n = pts.length;
+    final candidates = <_Range>[];
+    bool inLift = false;
+    int start = 0, lastUp = 0;
+    for (int i = 0; i < n; i++) {
+      if (!inLift) {
+        if (vRate[i] >= config.liftEnterVertRate && hSpeed[i] >= config.minLiftSpeed) {
+          inLift = true;
+          start = i;
+          lastUp = i;
+        }
+      } else {
+        if (vRate[i] >= config.liftExitVertRate && hSpeed[i] >= config.minLiftSpeed * 0.5) {
+          lastUp = i;
+        } else if (pts[i].t - pts[lastUp].t > config.liftExitHoldMs) {
+          candidates.add(_Range(start, lastUp));
+          inLift = false;
+        }
+      }
+    }
+    if (inLift) candidates.add(_Range(start, lastUp));
+
+    // Merge climbs split by a slow/flat stretch (mid-station, lift stoppage).
+    final merged = <_Range>[];
+    for (final c in candidates) {
+      if (merged.isNotEmpty) {
+        final prev = merged.last;
+        final gapMs = pts[c.start].t - pts[prev.end].t;
+        double minAlt = alt[prev.end];
+        for (int k = prev.end; k <= c.start; k++) {
+          if (alt[k] < minAlt) minAlt = alt[k];
+        }
+        final noDrop = alt[prev.end] - minAlt <= config.liftMergeMaxDropM;
+        final moved =
+            haversine(pts[prev.end].lat, pts[prev.end].lon, pts[c.start].lat, pts[c.start].lon);
+        final shortGap = gapMs <= config.liftMergeGapMs;
+        final stoppage =
+            gapMs <= config.liftStoppageMergeGapMs && moved <= config.liftStoppageMaxMoveM;
+        if (noDrop && (shortGap || stoppage)) {
+          merged[merged.length - 1] = _Range(prev.start, c.end);
+          continue;
+        }
+      }
+      merged.add(c);
+    }
+
+    final lifts = <_Range>[];
+    int floor = 0; // lifts may not overlap the previous one
+    for (final c in merged) {
+      // The windowed rate blurs the ends by a few seconds: snap the start to the
+      // lowest and the end to the highest nearby smoothed altitude.
+      // The search outwards stops at the first interval where the rider was
+      // not moving, so a lift never swallows the queue or the stop at the top.
+      int s = c.start;
+      for (int k = c.start - 1;
+          k >= floor && pts[c.start].t - pts[k].t <= 20000 && _moving(pts, cum, k);
+          k--) {
+        if (alt[k] < alt[s]) s = k;
+      }
+      for (int k = c.start; k < c.end && pts[k].t - pts[c.start].t <= 10000; k++) {
+        if (alt[k] < alt[s]) s = k;
+      }
+      int e = c.end;
+      for (int k = c.end + 1;
+          k < n && pts[k].t - pts[c.end].t <= 20000 && _moving(pts, cum, k - 1);
+          k++) {
+        if (alt[k] > alt[e]) e = k;
+      }
+      for (int k = c.end; k > s && pts[c.end].t - pts[k].t <= 10000; k--) {
+        if (alt[k] > alt[e]) e = k;
+      }
+      if (e <= s) continue;
+      final gain = alt[e] - alt[s];
+      final durMs = pts[e].t - pts[s].t;
+      final path = cum[e] - cum[s];
+      final net = haversine(pts[s].lat, pts[s].lon, pts[e].lat, pts[e].lon);
+      final avg = path / (durMs / 1000.0);
+      if (gain < config.minLiftVerticalM) continue;
+      if (durMs < config.minLiftDurationMs) continue;
+      if (avg < config.minLiftSpeed || avg > config.maxLiftSpeed) continue;
+      if (path > 0 && net / path < config.minLiftStraightness) continue;
+      lifts.add(_Range(s, e));
+      floor = e;
+    }
+    return lifts;
+  }
+
+  Segment _liftSegment(List<TrackPoint> pts, List<double> alt, List<double> cum, List<double> speed,
+      int s, int e) {
+    double maxV = 0;
+    for (int k = s; k <= e; k++) {
+      if (speed[k] > maxV) maxV = speed[k];
+    }
+    return Segment(
+      type: SegmentType.lift,
+      startIndex: s,
+      endIndex: e,
+      startTime: pts[s].t,
+      endTime: pts[e].t,
+      distanceM: cum[e] - cum[s],
+      verticalGainM: alt[e] - alt[s],
+      maxSpeed: maxV,
+      movingMs: pts[e].t - pts[s].t,
+      startAlt: alt[s],
+      endAlt: alt[e],
+    );
+  }
+
+  // ---- runs and idle ---------------------------------------------------
+
+  /// Classify the fixes [a]..[b] (inclusive) that lie between two lifts.
+  void _classifyBetweenLifts(List<TrackPoint> pts, List<double> alt, List<double> cum,
+      List<double> speed, int a, int b, List<Segment> out) {
+    if (b <= a) return;
+    int firstMoving = -1, lastMoving = -1;
+    for (int k = a; k < b; k++) {
+      if (_moving(pts, cum, k)) {
+        if (firstMoving < 0) firstMoving = k;
+        lastMoving = k;
+      }
+    }
+    Segment idle(int s, int e) => Segment(
+          type: SegmentType.idle,
+          startIndex: s,
+          endIndex: e,
+          startTime: pts[s].t,
+          endTime: pts[e].t,
+          startAlt: alt[s],
+          endAlt: alt[e],
+        );
+    if (firstMoving < 0) {
+      out.add(idle(a, b));
+      return;
+    }
+    final s = firstMoving;
+    final e = lastMoving + 1;
+    double dist = 0, drop = 0, maxV = 0;
+    int movingMs = 0;
+    double ref = alt[s];
+    bool wasMoving = true;
+    for (int k = s; k < e; k++) {
+      final moving = _moving(pts, cum, k);
+      if (moving) {
+        // After a stop the altitude estimate may have wandered: start afresh so
+        // GPS drift during lunch is not counted as descent.
+        if (!wasMoving) ref = alt[k];
+        final dh = cum[k + 1] - cum[k];
+        final dv = alt[k + 1] - alt[k];
+        dist += math.sqrt(dh * dh + dv * dv);
+        movingMs += pts[k + 1].t - pts[k].t;
+        if (speed[k] > maxV) maxV = speed[k];
+        if (speed[k + 1] > maxV) maxV = speed[k + 1];
+        final d = alt[k + 1] - ref;
+        if (d <= -config.verticalDeadbandM) {
+          drop += -d;
+          ref = alt[k + 1];
+        } else if (d >= config.verticalDeadbandM) {
+          ref = alt[k + 1];
+        }
+      }
+      wasMoving = moving;
+    }
+    if (drop < config.minRunVerticalM || dist < config.minRunDistanceM) {
+      out.add(idle(a, b));
+      return;
+    }
+    if (s > a) out.add(idle(a, s));
+    out.add(Segment(
+      type: SegmentType.run,
+      startIndex: s,
+      endIndex: e,
+      startTime: pts[s].t,
+      endTime: pts[e].t,
+      distanceM: dist,
+      verticalDropM: drop,
+      maxSpeed: maxV,
+      movingMs: movingMs,
+      startAlt: alt[s],
+      endAlt: alt[e],
+    ));
+    if (e < b) out.add(idle(e, b));
+  }
+
+  /// Whether the skier was moving between fix [k] and fix [k]+1.
+  ///
+  /// Judged on net displacement over a window around the interval, so GPS
+  /// jitter while standing still (which produces fixes that hop a few metres
+  /// back and forth) does not count as movement.
+  bool _moving(List<TrackPoint> pts, List<double> cum, int k) {
+    final dt = (pts[k + 1].t - pts[k].t) / 1000.0;
+    if (dt <= 0) return false;
+    if ((cum[k + 1] - cum[k]) / dt < config.idleSpeed) return false;
+    int a = k, b = k + 1;
+    while (a > 0 && pts[k].t - pts[a - 1].t <= config.idleWindowMs) {
+      a--;
+    }
+    while (b + 1 < pts.length && pts[b + 1].t - pts[k + 1].t <= config.idleWindowMs) {
+      b++;
+    }
+    final wdt = (pts[b].t - pts[a].t) / 1000.0;
+    final net = haversine(pts[a].lat, pts[a].lon, pts[b].lat, pts[b].lon);
+    return net / wdt >= config.idleSpeed;
+  }
+
+  DayStats _stats(List<TrackPoint> pts, List<double> alt, List<Segment> segments) {
+    double top = 0, vert = 0, dist = 0, liftVert = 0, liftDist = 0;
+    int runs = 0, lifts = 0, skiMs = 0, liftMs = 0;
+    for (final s in segments) {
+      switch (s.type) {
+        case SegmentType.run:
+          runs++;
+          vert += s.verticalDropM;
+          dist += s.distanceM;
+          skiMs += s.movingMs;
+          if (s.maxSpeed > top) top = s.maxSpeed;
+        case SegmentType.lift:
+          lifts++;
+          liftMs += s.durationMs;
+          liftVert += s.verticalGainM;
+          liftDist += s.distanceM;
+        case SegmentType.idle:
+          break;
+      }
+    }
+    double maxAlt = alt[0], minAlt = alt[0];
+    for (final a in alt) {
+      if (a > maxAlt) maxAlt = a;
+      if (a < minAlt) minAlt = a;
+    }
+    final total = pts.last.t - pts.first.t;
+    return DayStats(
+      topSpeed: top,
+      verticalDescentM: vert,
+      skiDistanceM: dist,
+      runCount: runs,
+      liftCount: lifts,
+      skiMs: skiMs,
+      liftMs: liftMs,
+      idleMs: math.max(0, total - skiMs - liftMs),
+      maxAltitudeM: maxAlt,
+      minAltitudeM: minAlt,
+      liftVerticalM: liftVert,
+      liftDistanceM: liftDist,
+      firstTime: pts.first.t,
+      lastTime: pts.last.t,
+      pointCount: pts.length,
+    );
+  }
+}
+
+class _Range {
+  final int start;
+  final int end;
+  const _Range(this.start, this.end);
+}
