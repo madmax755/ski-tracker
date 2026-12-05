@@ -41,6 +41,20 @@ void main() {
       });
     }
 
+    test('run and lift counts are stable across 40 different noise seeds', () {
+      final wrong = <String>[];
+      for (int seed = 100; seed < 140; seed++) {
+        final day = SyntheticDayGenerator.fullDay(seed: seed);
+        final s = classifier.analyze(day.points).stats;
+        final vertErr = (s.verticalDescentM - day.truth.verticalDescentM).abs() / day.truth.verticalDescentM;
+        if (s.runCount != 4 || s.liftCount != 4 || vertErr > 0.05 || (s.topSpeed - 24).abs() > 1.5) {
+          wrong.add('seed $seed: runs ${s.runCount}, lifts ${s.liftCount}, '
+              'vertical ${s.verticalDescentM.round()}, top ${s.topSpeed.toStringAsFixed(1)}');
+        }
+      }
+      expect(wrong, isEmpty);
+    });
+
     test('per-run breakdown matches the scenario', () {
       final day = SyntheticDayGenerator.fullDay(seed: 5);
       final a = classifier.analyze(day.points);

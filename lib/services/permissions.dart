@@ -89,6 +89,15 @@ class Permissions {
     } catch (_) {}
   }
 
+  /// Ask for the notification permission if it has never been decided; never
+  /// bounces the user to the settings page (used right before recording starts).
+  static Future<void> askNotificationsOnce() async {
+    if (!Platform.isAndroid) return;
+    try {
+      if (await ph.Permission.notification.isDenied) await ph.Permission.notification.request();
+    } catch (_) {}
+  }
+
   /// Shows Android's "let this app ignore battery optimisation?" dialog.
   static Future<void> requestBatteryExemption() async {
     if (!Platform.isAndroid) return;

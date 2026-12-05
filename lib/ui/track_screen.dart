@@ -63,7 +63,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     final app = App.instance;
     try {
       // Android 13+: without this the "recording" notification is hidden.
-      await Permissions.requestNotifications();
+      await Permissions.askNotificationsOnce();
       final failure = await app.tracking.start();
       if (!mounted) return;
       switch (failure) {

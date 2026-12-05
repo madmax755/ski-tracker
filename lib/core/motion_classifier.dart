@@ -546,7 +546,8 @@ class MotionClassifier {
   }
 
   /// Per-fix speed: receiver speed when present, otherwise derived from
-  /// positions; then a 5-sample median to remove single-fix spikes.
+  /// positions; then a 5-sample median to remove single-fix spikes, capped by
+  /// the speed implied by the positions around it.
   List<double> _robustSpeed(List<TrackPoint> pts, List<double> cum, List<double> hSpeed) {
     final n = pts.length;
     final rawV = List<double>.filled(n, 0);
@@ -569,15 +570,15 @@ class MotionClassifier {
         if (k < 0 || k >= n) continue;
         if ((pts[k].t - pts[i].t).abs() <= 5000) buf.add(rawV[k]);
       }
-      double v;
+      // Whatever the receiver claims, it cannot be far above what the positions
+      // over the surrounding seconds say (catches bursts of bad speed readings).
+      final cap = hSpeed[i] * 1.6 + 3;
+      double v = rawV[i];
       if (buf.length >= 3) {
         buf.sort();
         v = buf[buf.length ~/ 2];
-      } else {
-        // Not enough neighbours to vote: do not trust a lone reading far above
-        // what the positions say.
-        v = math.min(rawV[i], hSpeed[i] * 1.5 + 2);
       }
+      if (v > cap) v = cap;
       out[i] = math.min(v, config.maxPlausibleSpeed);
     }
     return out;

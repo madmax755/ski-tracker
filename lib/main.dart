@@ -119,6 +119,29 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final tracking = App.instance.tracking;
+    return ListenableBuilder(
+      listenable: tracking,
+      builder: (context, child) => PopScope(
+        // On Android, Back on the first screen would close the activity and
+        // with it the recording. While recording, Back does nothing.
+        canPop: !tracking.isRecording,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(const SnackBar(
+                content: Text('Still recording. Use the Home button to leave the app; press STOP to end the day.'),
+              ));
+          }
+        },
+        child: child!,
+      ),
+      child: _shell(),
+    );
+  }
+
+  Widget _shell() {
     return Scaffold(
       body: IndexedStack(
         index: _index,

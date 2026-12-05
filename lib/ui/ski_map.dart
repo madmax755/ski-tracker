@@ -24,19 +24,29 @@ class FriendMarkerData {
 
 /// Build the polylines for classified recordings: runs coloured by speed,
 /// lifts dashed grey.
-List<Polyline> trackPolylines(List<TrackAnalysis> analyses) {
+List<Polyline> trackPolylines(List<TrackAnalysis> analyses) => [
+  for (final a in analyses) ...(_polylineCache[a] ??= _polylinesFor(a)),
+];
+
+/// An analysis is immutable, so its polylines are built once and reused across
+/// the frequent rebuilds while recording.
+final Expando<List<Polyline>> _polylineCache = Expando();
+
+List<Polyline> _polylinesFor(TrackAnalysis a) {
   final out = <Polyline>[];
   const buckets = 16;
-  for (final a in analyses) {
+  {
     for (final seg in a.segments) {
       if (seg.endIndex <= seg.startIndex) continue;
       if (seg.type == SegmentType.lift) {
-        out.add(Polyline(
-          points: [for (int i = seg.startIndex; i <= seg.endIndex; i++) LatLng(a.points[i].lat, a.points[i].lon)],
-          strokeWidth: 3.5,
-          color: AppColors.liftLine,
-          pattern: StrokePattern.dashed(segments: const [10, 8]),
-        ));
+        out.add(
+          Polyline(
+            points: [for (int i = seg.startIndex; i <= seg.endIndex; i++) LatLng(a.points[i].lat, a.points[i].lon)],
+            strokeWidth: 3.5,
+            color: AppColors.liftLine,
+            pattern: StrokePattern.dashed(segments: const [10, 8]),
+          ),
+        );
       } else if (seg.type == SegmentType.run) {
         // Consecutive points in the same speed bucket share one polyline.
         int bucketOf(int i) => ((a.speed[i] / speedScaleMax).clamp(0.0, 1.0) * (buckets - 1)).round();
@@ -45,13 +55,15 @@ List<Polyline> trackPolylines(List<TrackAnalysis> analyses) {
         for (int i = seg.startIndex + 1; i <= seg.endIndex; i++) {
           final b = bucketOf(i);
           if (b != bucket || i == seg.endIndex) {
-            out.add(Polyline(
-              points: [for (int k = start; k <= i; k++) LatLng(a.points[k].lat, a.points[k].lon)],
-              strokeWidth: 4.5,
-              color: speedColor(bucket / (buckets - 1) * speedScaleMax),
-              borderStrokeWidth: 1,
-              borderColor: Colors.black.withValues(alpha: 0.55),
-            ));
+            out.add(
+              Polyline(
+                points: [for (int k = start; k <= i; k++) LatLng(a.points[k].lat, a.points[k].lon)],
+                strokeWidth: 4.5,
+                color: speedColor(bucket / (buckets - 1) * speedScaleMax),
+                borderStrokeWidth: 1,
+                borderColor: Colors.black.withValues(alpha: 0.55),
+              ),
+            );
             start = i;
             bucket = b;
           }
@@ -273,32 +285,34 @@ class _WayLabels extends StatelessWidget {
       if (lat < bounds.south || lat > bounds.north || lon < bounds.west || lon > bounds.east) continue;
       if (!seen.add('${w.kind.index}:${w.name}')) continue;
       final isLift = w.kind == MapWayKind.lift;
-      markers.add(Marker(
-        point: LatLng(lat, lon),
-        width: 130,
-        height: 20,
-        child: IgnorePointer(
-          child: Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Text(
-                w.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: isLift ? AppColors.lift : difficultyColor(w.detail),
+      markers.add(
+        Marker(
+          point: LatLng(lat, lon),
+          width: 130,
+          height: 20,
+          child: IgnorePointer(
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  w.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isLift ? AppColors.lift : difficultyColor(w.detail),
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ));
+      );
       if (markers.length >= 40) break;
     }
     return MarkerLayer(markers: markers);

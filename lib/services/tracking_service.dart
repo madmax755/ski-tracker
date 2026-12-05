@@ -58,6 +58,7 @@ class TrackingService extends ChangeNotifier {
   Timer? _restartTimer;
   bool _analysisDirty = false;
   DateTime _lastAnalysisAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Duration _analysisInterval = const Duration(seconds: 3);
 
   /// Points of the live recording that fall on [_today].
   final List<TrackPoint> _livePoints = [];
@@ -275,6 +276,8 @@ class TrackingService extends ChangeNotifier {
       return;
     }
     if (_livePoints.isNotEmpty && t <= _livePoints.last.t) return;
+    // A fix replayed from long ago (cached by the OS) must not enter the track.
+    if (DateTime.now().millisecondsSinceEpoch - t > 120000) return;
 
     final sid = _sessionId;
     if (sid != null) {
@@ -295,22 +298,28 @@ class TrackingService extends ChangeNotifier {
     _analysisDirty = true;
     if (!_fixes.isClosed) _fixes.add(pt);
     // Re-analysing ~20k points takes a few ms; still, no need to do it per fix.
-    if (DateTime.now().difference(_lastAnalysisAt) >= const Duration(seconds: 3)) {
+    if (DateTime.now().difference(_lastAnalysisAt) >= _analysisInterval) {
       _reanalyse();
     }
     notifyListeners();
   }
 
   void _onUiTick() {
-    if (_analysisDirty) _reanalyse();
+    if (_analysisDirty && DateTime.now().difference(_lastAnalysisAt) >= _analysisInterval) _reanalyse();
     notifyListeners();
   }
 
   void _reanalyse() {
+    final sw = Stopwatch()..start();
     _live = classifier.analyze(_livePoints);
     _pisteIndex?.label(_live);
     _analysisDirty = false;
     _lastAnalysisAt = DateTime.now();
+    // The whole recording is re-classified each time (simple and always
+    // consistent with history). Keep that under ~3% of CPU time as the day
+    // grows: at least 3 s apart, at most 30 s.
+    final ms = (sw.elapsedMilliseconds * 30).clamp(3000, 30000);
+    _analysisInterval = Duration(milliseconds: ms);
   }
 
   /// Stop the recording and cache the day's summary.
