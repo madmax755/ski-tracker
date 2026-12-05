@@ -153,7 +153,16 @@ test('day stats are forgotten with the position, and when the member leaves', as
   ctx.app.purge();
   const list = await g.members();
   assert.deepEqual(list.json.members.map((m) => [m.position, m.stats]), [[null, null], [null, null]]);
-  assert.equal(JSON.stringify(ctx.app.store.serialise()).includes('20270115'), false);
+  assert.equal(ctx.app.store.serialise().includes('20270115'), false);
+
+  // A fix that was already old when it arrived (a backlog) expires sooner than 2 h after
+  // the post. The summary goes with it then, although it arrived later than the fix.
+  await g.as(g.created, 'POST', '/positions', { positions: [pos(ctx.clock.now - 110 * MIN)], stats: stats() });
+  assert.ok((await g.members()).json.members[0].position);
+  ctx.clock.now += 11 * MIN;
+  ctx.app.purge();
+  const max = (await g.members()).json.members[0];
+  assert.deepEqual([max.position, max.stats], [null, null]);
 
   await g.as(g.joined, 'POST', '/positions', { positions: [pos(ctx.clock.now)], stats: stats() });
   assert.equal((await g.as(g.joined, 'DELETE', '')).status, 200);
