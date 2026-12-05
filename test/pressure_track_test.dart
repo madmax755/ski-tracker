@@ -30,10 +30,38 @@ void main() {
   test('fixes delivered late in a batch get the readings from when they were taken', () {
     final t = filled(60);
     // Normal delivery first: fixes arrive 400 ms after their own time.
-    expect(t.pressureFor(fixT: start + 20000, arrivalMs: start + 20400), closeTo(at(20), 1e-9));
+    for (int s = 18; s <= 20; s++) {
+      expect(t.pressureFor(fixT: start + s * 1000, arrivalMs: start + s * 1000 + 400), closeTo(at(s), 1e-9));
+    }
     // Then the OS holds fixes back and hands over 30 s worth at once.
     for (int s = 31; s <= 60; s++) {
       expect(t.pressureFor(fixT: start + s * 1000, arrivalMs: start + 60400), closeTo(at(s), 1e-9), reason: 'fix $s');
+    }
+  });
+
+  test('a batch after a long silence is still paired by fix time', () {
+    final t = PressureTrack();
+    for (int s = 0; s <= 30; s++) {
+      t.addReading(start + s * 1000, at(s));
+      t.pressureFor(fixT: start + s * 1000, arrivalMs: start + s * 1000 + 400);
+    }
+    // Ten minutes without fixes (readings carry on), then two minutes' worth at once.
+    for (int s = 31; s <= 750; s++) {
+      t.addReading(start + s * 1000, at(s));
+    }
+    for (int s = 630; s <= 750; s++) {
+      expect(t.pressureFor(fixT: start + s * 1000, arrivalMs: start + 750400), closeTo(at(s), 1e-9), reason: 'fix $s');
+    }
+  });
+
+  test('one fix with a wild timestamp does not shift the pairing of the others', () {
+    final t = PressureTrack();
+    for (int s = 0; s <= 260; s++) {
+      t.addReading(start + s * 1000, at(s));
+      // Fix 200 claims to be from 40 s in the future.
+      final fixT = s == 200 ? start + 240000 : start + s * 1000;
+      final p = t.pressureFor(fixT: fixT, arrivalMs: start + s * 1000 + 400);
+      expect(p, closeTo(at(s), 1e-9), reason: 'fix $s');
     }
   });
 

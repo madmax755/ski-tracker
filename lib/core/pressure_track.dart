@@ -24,8 +24,10 @@ class PressureTrack {
   final List<int> _times = [];
   final List<double> _values = [];
 
-  // Smallest (arrival - fix time) seen in the current and the previous window.
-  int? _lagNow;
+  // The two smallest (arrival - fix time) of the current window, and the
+  // usual one of the window before.
+  int? _lagLowest;
+  int? _lagSecond;
   int? _lagBefore;
   int _lagWindowStart = 0;
 
@@ -58,15 +60,32 @@ class PressureTrack {
   /// no reading is close enough.
   double pressureFor({required int fixT, required int arrivalMs}) {
     final lag = arrivalMs - fixT;
-    if (arrivalMs - _lagWindowStart > _lagWindowMs) {
-      _lagBefore = _lagNow;
-      _lagNow = null;
+    if (arrivalMs - _lagWindowStart > _lagWindowMs || arrivalMs < _lagWindowStart) {
+      _lagBefore = _lagSecond ?? _lagLowest;
+      _lagLowest = null;
+      _lagSecond = null;
       _lagWindowStart = arrivalMs;
     }
-    if (_lagNow == null || lag < _lagNow!) _lagNow = lag;
-    final usual = (_lagBefore != null && _lagBefore! < _lagNow!) ? _lagBefore! : _lagNow!;
+    // The usual lag is the second smallest seen, so that one fix with a wild
+    // timestamp cannot shift the pairing of all the others.
+    final lowest = _lagLowest;
+    final second = _lagSecond;
+    if (lowest == null) {
+      _lagLowest = lag;
+    } else if (lag < lowest) {
+      _lagSecond = lowest;
+      _lagLowest = lag;
+    } else if (second == null || lag < second) {
+      _lagSecond = lag;
+    }
+    final now = _lagSecond ?? _lagLowest!;
+    final before = _lagBefore;
+    // Until one window has passed there is nothing to compare with, and the
+    // smallest has to do: a late batch right at the start must not pass for
+    // prompt delivery.
+    final usual = before == null ? _lagLowest! : (before < now ? before : now);
     // How much later than usual this fix arrived is how old it really is.
-    final late = lag - usual;
+    final late = lag > usual ? lag - usual : 0;
     return _nearest(arrivalMs - late);
   }
 
@@ -98,7 +117,8 @@ class PressureTrack {
   void clear() {
     _times.clear();
     _values.clear();
-    _lagNow = null;
+    _lagLowest = null;
+    _lagSecond = null;
     _lagBefore = null;
     _lagWindowStart = 0;
   }
