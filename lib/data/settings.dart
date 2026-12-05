@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/friends/models.dart';
 
-const defaultServerUrl = 'https://ski.maxkendall.com';
+const defaultServerUrl = 'https://ski-tracker.maxkendall.com';
 const defaultBaseTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const pisteTileUrl = 'https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png';
 
@@ -29,6 +29,19 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
+    _read();
+  }
+
+  /// Re-read values written by another isolate (the Android recording service
+  /// and the UI each have their own copy of the preferences).
+  Future<void> reload() async {
+    await _prefs.reload();
+    _read();
+    notifyListeners();
+  }
+
+  void _read() {
+    group = null;
     displayName = _prefs.getString('displayName') ?? '';
     serverUrl = _prefs.getString('serverUrl') ?? defaultServerUrl;
     sharingEnabled = _prefs.getBool('sharingEnabled') ?? true;

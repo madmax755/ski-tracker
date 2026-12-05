@@ -129,7 +129,7 @@ Drives N fake phones through create → join → post → poll and asserts that 
 with the correct state, position and last-seen:
 
 ```sh
-node server/tools/simulate.js https://ski.maxkendall.com               # 2 clients
+node server/tools/simulate.js https://ski-tracker.maxkendall.com               # 2 clients
 node server/tools/simulate.js http://127.0.0.1:3077 --clients 4 --rounds 10 --interval 5
 ```
 
@@ -139,7 +139,7 @@ It creates one group per run (counts against the 10 creates/hour limit) and leav
 ## Deploy
 
 The service runs as `ski-tracker.service` from `/opt/ski-tracker-server` with
-`EnvironmentFile=/etc/ski-tracker.env`, behind nginx at `https://ski.maxkendall.com`.
+`EnvironmentFile=/etc/ski-tracker.env`, behind nginx at `https://ski-tracker.maxkendall.com`.
 
 Update:
 
@@ -161,8 +161,8 @@ First-time setup, for reference:
 HOST=127.0.0.1
 PORT=3077
 DATA_DIR=/var/lib/ski-tracker
-TRUST_PROXY=1
 ```
+(`TRUST_PROXY` is left at its default of `1`, which is right behind nginx.)
 
 `/etc/systemd/system/ski-tracker.service`
 ```ini
@@ -187,15 +187,39 @@ PrivateTmp=true
 WantedBy=multi-user.target
 ```
 
-nginx (inside the `server` block for `ski.maxkendall.com`):
+nginx for `ski-tracker.maxkendall.com`: requests are limited to 10 per second per client IP with a
+burst of 20, and bodies to 1 MB.
 ```nginx
+# http block
+limit_req_zone $binary_remote_addr zone=skitracker:10m rate=10r/s;
+
+# server block for ski-tracker.maxkendall.com
 location / {
+    limit_req zone=skitracker burst=20 nodelay;
+    limit_req_status 429;
+    client_max_body_size 1m;
     proxy_pass http://127.0.0.1:3077;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
-    client_max_body_size 64k;
 }
 ```
+
+### What one phone sends
+
+The app stays far below that limit by construction (`lib/core/friends/friend_sync.dart`):
+
+| Traffic | Rate |
+| --- | --- |
+| Position post while recording | 1 every 20 s (every 60 s under 20 % battery) |
+| Member list while the map or Friends tab is open | 1 every 20 s |
+| Retries after a failure | exponential backoff: 5 s, 10 s, … capped at 5 min |
+| After being offline | the backlog goes out as **one** request with the newest 5 positions (about 1 kB); the rest is dropped on the phone |
+
+On top of that each of the two senders (recorder, screens) has a hard floor of 3 s between any two
+requests, so a phone cannot exceed about 0.7 requests/s even in the worst case and normally sends
+about 0.1/s. A 429 from nginx (which has no JSON body) is treated like any other failure: back off
+and retry. Several phones behind one NAT (chalet Wi-Fi) share the per-IP budget: 20 phones are still
+only about 2 requests/s.
 
 `X-Real-IP` must be set by nginx (it overwrites any client-supplied value), since rate limiting keys on it.

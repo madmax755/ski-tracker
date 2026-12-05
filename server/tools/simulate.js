@@ -5,7 +5,7 @@
 //
 //   node server/tools/simulate.js [baseUrl] [--clients N] [--rounds R] [--interval SECONDS] [--keep]
 //
-//   baseUrl     default http://127.0.0.1:3077 (e.g. https://ski.maxkendall.com)
+//   baseUrl     default http://127.0.0.1:3077 (e.g. https://ski-tracker.maxkendall.com)
 //   --clients   number of simulated phones (default 2)
 //   --rounds    position rounds per client (default 6)
 //   --interval  seconds between rounds (default 2)

@@ -26,7 +26,12 @@ class SyncConfig {
   /// Queued positions older than this are not worth sending (except the newest).
   final Duration maxQueuedAge;
 
+  /// Hard floor between any two requests to the server, whatever triggered
+  /// them. Keeps a phone orders of magnitude below the server's rate limit.
+  final Duration minRequestGap;
+
   const SyncConfig({
+    this.minRequestGap = const Duration(seconds: 3),
     this.shareInterval = const Duration(seconds: 20),
     this.lowBatteryShareInterval = const Duration(seconds: 60),
     this.lowBatteryPercent = 20,
@@ -73,6 +78,10 @@ class FriendSyncEngine {
 
   /// True while the map or friends screen is on screen.
   bool visible = false;
+
+  /// False for an engine that only uploads (the recorder's): it never fetches
+  /// the member list, the screens' own engine does that while they are open.
+  bool pollEnabled = true;
 
   /// Latest battery level in percent, if known.
   int? batteryPercent;
@@ -194,7 +203,7 @@ class FriendSyncEngine {
       await _flush();
       return;
     }
-    if ((visible || tracking) && (_lastPollAt == null || now.difference(_lastPollAt!) >= config.pollInterval)) {
+    if (pollEnabled && (visible || tracking) && (_lastPollAt == null || now.difference(_lastPollAt!) >= config.pollInterval)) {
       await _poll();
     }
   }
@@ -212,9 +221,25 @@ class FriendSyncEngine {
 
   bool _inBackoff() => nextAttemptAt != null && _now().isBefore(nextAttemptAt!);
 
+  DateTime? _lastRequestAt;
+
+  /// True (and the request is counted) unless one went out too recently.
+  bool _mayRequestNow() {
+    final now = _now();
+    final last = _lastRequestAt;
+    if (last != null && now.difference(last) < config.minRequestGap) return false;
+    _lastRequestAt = now;
+    return true;
+  }
+
+  /// True when the next fix handed to [onPosition] would be queued for sending.
+  bool get shareDue =>
+      shouldShare && (_lastEnqueueAt == null || _now().difference(_lastEnqueueAt!) >= currentShareInterval);
+
   Future<void> _flush() async {
     final c = _credentials;
     if (c == null || _busy || _inBackoff() || queue.isEmpty) return;
+    if (!_mayRequestNow()) return; // the next tick sends it
     _busy = true;
     try {
       await queue.dropOlderThan(_now().subtract(config.maxQueuedAge).millisecondsSinceEpoch);
@@ -242,6 +267,7 @@ class FriendSyncEngine {
   Future<void> _poll() async {
     final c = _credentials;
     if (c == null || _busy || _inBackoff()) return;
+    if (!_mayRequestNow()) return;
     _busy = true;
     _lastPollAt = _now();
     try {

@@ -261,12 +261,16 @@ void main() {
       }
       expect(delays, [5, 10, 20, 40, 80, 160, 300, 300, 300]);
 
-      // syncNow ignores the backoff.
+      // syncNow ignores the backoff, but not the floor between two requests.
       final before = api.attempts;
+      await e.syncNow();
+      expect(api.attempts, before);
+      advance(const Duration(seconds: 3));
       await e.syncNow();
       expect(api.attempts, before + 1);
 
       api.offline = false;
+      advance(const Duration(seconds: 3));
       await e.syncNow();
       expect(e.consecutiveFailures, 0);
       expect(e.nextAttemptAt, isNull);
@@ -399,8 +403,49 @@ void main() {
   });
 
   test('server URL normalisation', () {
-    expect(normaliseServerUrl(' ski.maxkendall.com/ '), 'https://ski.maxkendall.com');
+    expect(normaliseServerUrl(' ski-tracker.maxkendall.com/ '), 'https://ski-tracker.maxkendall.com');
     expect(normaliseServerUrl('http://127.0.0.1:3077//'), 'http://127.0.0.1:3077');
-    expect(normaliseServerUrl('https://ski.maxkendall.com'), 'https://ski.maxkendall.com');
+    expect(normaliseServerUrl('https://ski-tracker.maxkendall.com'), 'https://ski-tracker.maxkendall.com');
+  });
+
+  test('request rate stays tiny: never two requests within 3 s, even flushing after an hour offline', () async {
+    final times = <DateTime>[];
+    final e = await engine();
+    e.visible = true; // worst case: sharing and the member list on screen
+    Future<void> second() async {
+      final before = api.attempts;
+      await e.onPosition(fix()); // a fix every second
+      if (now.second % 5 == 0) await e.tick();
+      if (api.attempts > before) {
+        expect(api.attempts, before + 1, reason: 'more than one request in one second');
+        times.add(now);
+      }
+      advance(const Duration(seconds: 1));
+    }
+
+    for (int i = 0; i < 300; i++) {
+      await second();
+    }
+    api.offline = true;
+    for (int i = 0; i < 3600; i++) {
+      await second();
+    }
+    final offlineAttempts = times.length;
+    api.offline = false;
+    final back = now;
+    for (int i = 0; i < 600; i++) {
+      await second();
+    }
+    for (int i = 1; i < times.length; i++) {
+      expect(times[i].difference(times[i - 1]), greaterThanOrEqualTo(const Duration(seconds: 3)));
+    }
+    // Coming back online: the backlog goes out as one small request, then the
+    // normal rhythm (one every 20 s) resumes.
+    final after = times.where((t) => !t.isBefore(back)).length;
+    expect(after, lessThanOrEqualTo(600 ~/ 20 + 2));
+    expect(api.posts.every((p) => p.length <= 5), isTrue);
+    expect(e.pendingCount, lessThanOrEqualTo(1));
+    // Offline for an hour costs a handful of attempts thanks to the backoff.
+    expect(offlineAttempts, lessThan(300 ~/ 20 + 40));
   });
 }

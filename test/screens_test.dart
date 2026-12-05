@@ -114,7 +114,7 @@ void main() {
       await makeApp(tester);
       await pump(tester, const SettingsScreen(), size);
       expect(tester.takeException(), isNull);
-      expect(find.text('https://ski.maxkendall.com', skipOffstage: false), findsOneWidget);
+      expect(find.text('https://ski-tracker.maxkendall.com', skipOffstage: false), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Download Three Valleys for offline'), 100);
       expect(tester.takeException(), isNull);
 
