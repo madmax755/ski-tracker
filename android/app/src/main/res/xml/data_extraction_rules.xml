@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later. Cloud backup: everything except the offline map tiles
+     in files/tiles, which alone exceed the 25 MB an app may back up (and then
+     nothing is saved at all, recorded days included). A direct phone-to-phone
+     transfer has no such limit, so there the tiles go along. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="tiles" />
+    </cloud-backup>
+</data-extraction-rules>
