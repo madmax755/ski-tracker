@@ -16,10 +16,19 @@ class ApiException implements Exception {
   const ApiException(this.status, this.code, this.message);
 
   /// Worth retrying later: no connectivity, server trouble or rate limiting.
-  bool get isTransient => status == null || status! >= 500 || status == 429 || status == 408;
+  bool get isTransient =>
+      code != 'unsupported' && code != 'no_group' && (status == null || status! >= 500 || status == 429 || status == 408);
 
   /// The server no longer knows this member (purged after 3 idle days, or left).
   bool get isMemberGone => status == 403 && code == 'member_gone';
+
+  /// The server has no such route: it is older than this app. Only meaningful
+  /// for the calls of [FriendsApiV2]; it is a permanent answer, not worth a retry.
+  bool get isUnsupported =>
+      code == 'unsupported' ||
+      (status == 404 && (code == 'not_found' || code == 'http_404')) ||
+      (status == 405 && (code == 'method_not_allowed' || code == 'http_405')) ||
+      status == 501;
 
   @override
   String toString() => status == null ? message : '$message (HTTP $status)';
@@ -36,6 +45,45 @@ abstract class FriendsApi {
   Future<void> leave(GroupCredentials c);
 }
 
+/// What the server learned after the first release: trails, day stats, the
+/// meet-up point and quick statuses.
+///
+/// It is a separate interface so that [FriendsApi] (and every test double
+/// written against it) stays as it was. The sync engine uses these calls when
+/// its api implements this, and quietly does without when it does not.
+///
+/// Against an older server the first two behave exactly like their [FriendsApi]
+/// versions (the extra arguments are ignored there); the others throw an
+/// [ApiException] with [ApiException.isUnsupported] set.
+abstract class FriendsApiV2 implements FriendsApi {
+  /// [stats]: our day so far, stored by the server for the group leaderboard.
+  @override
+  Future<MembersSnapshot> postPositions(GroupCredentials c, List<SharedPosition> positions, {SharedDayStats? stats});
+
+  /// With [trail] every member carries its recent track. [trailSince] (the
+  /// [MembersSnapshot.serverTime] of the previous answer that had trails)
+  /// limits that to the points the server received since.
+  @override
+  Future<MembersSnapshot> getMembers(GroupCredentials c, {bool trail = false, int? trailSince});
+
+  /// Set the group's meeting point (replacing any other). [time]: epoch ms.
+  Future<MembersSnapshot> setMeetup(
+    GroupCredentials c, {
+    required double lat,
+    required double lon,
+    String? label,
+    int? time,
+  });
+
+  Future<MembersSnapshot> clearMeetup(GroupCredentials c);
+
+  /// Put up a short status for the group. The server drops it after
+  /// [ttlMinutes] (default 30, at most 240).
+  Future<MembersSnapshot> setStatus(GroupCredentials c, String text, {int? ttlMinutes});
+
+  Future<MembersSnapshot> clearStatus(GroupCredentials c);
+}
+
 String normaliseServerUrl(String url) {
   var u = url.trim();
   if (u.isEmpty) return u;
@@ -46,7 +94,7 @@ String normaliseServerUrl(String url) {
   return u;
 }
 
-class HttpFriendsApi implements FriendsApi {
+class HttpFriendsApi implements FriendsApiV2 {
   final http.Client _client;
   final Duration timeout;
   final String userAgent;
@@ -131,34 +179,62 @@ class HttpFriendsApi implements FriendsApi {
     return _creds(base, j);
   }
 
-  @override
-  Future<MembersSnapshot> postPositions(GroupCredentials c, List<SharedPosition> positions) async {
-    final j = await _send(
-      'POST',
-      '${_groupUrl(c)}/members/${Uri.encodeComponent(c.memberId)}/positions',
-      body: {'positions': [for (final p in positions) p.toJson()]},
-      groupToken: c.groupToken,
-      memberSecret: c.memberSecret,
-    );
+  String _memberUrl(GroupCredentials c) => '${_groupUrl(c)}/members/${Uri.encodeComponent(c.memberId)}';
+
+  /// A request made as this member; every such answer is a member list.
+  Future<MembersSnapshot> _asMember(String method, GroupCredentials c, String tail, [Map<String, dynamic>? body]) async {
+    final j = await _send(method, '${_memberUrl(c)}$tail',
+        body: body, groupToken: c.groupToken, memberSecret: c.memberSecret);
     return MembersSnapshot.fromJson(j);
   }
 
   @override
-  Future<MembersSnapshot> getMembers(GroupCredentials c) async {
-    final j = await _send('GET', '${_groupUrl(c)}/members', groupToken: c.groupToken);
+  Future<MembersSnapshot> postPositions(GroupCredentials c, List<SharedPosition> positions, {SharedDayStats? stats}) =>
+      _asMember('POST', c, '/positions', {
+        'positions': [for (final p in positions) p.toJson()],
+        if (stats != null) 'stats': stats.toJson(),
+      });
+
+  @override
+  Future<MembersSnapshot> getMembers(GroupCredentials c, {bool trail = false, int? trailSince}) async {
+    final query = !trail ? '' : (trailSince == null ? '?trail=1' : '?trail=1&trailSince=$trailSince');
+    final j = await _send('GET', '${_groupUrl(c)}/members$query', groupToken: c.groupToken);
     return MembersSnapshot.fromJson(j);
   }
+
+  @override
+  Future<MembersSnapshot> setMeetup(
+    GroupCredentials c, {
+    required double lat,
+    required double lon,
+    String? label,
+    int? time,
+  }) =>
+      _asMember('PUT', c, '/meetup', {
+        'lat': lat,
+        'lon': lon,
+        if (label != null && label.trim().isNotEmpty) 'label': label.trim(),
+        'time': ?time,
+      });
+
+  @override
+  Future<MembersSnapshot> clearMeetup(GroupCredentials c) => _asMember('DELETE', c, '/meetup');
+
+  @override
+  Future<MembersSnapshot> setStatus(GroupCredentials c, String text, {int? ttlMinutes}) =>
+      _asMember('PUT', c, '/status', {'text': text, 'ttlMin': ?ttlMinutes});
+
+  @override
+  Future<MembersSnapshot> clearStatus(GroupCredentials c) => _asMember('DELETE', c, '/status');
 
   @override
   Future<void> rename(GroupCredentials c, String name) async {
-    await _send('PATCH', '${_groupUrl(c)}/members/${Uri.encodeComponent(c.memberId)}',
-        body: {'name': name}, groupToken: c.groupToken, memberSecret: c.memberSecret);
+    await _send('PATCH', _memberUrl(c), body: {'name': name}, groupToken: c.groupToken, memberSecret: c.memberSecret);
   }
 
   @override
   Future<void> leave(GroupCredentials c) async {
-    await _send('DELETE', '${_groupUrl(c)}/members/${Uri.encodeComponent(c.memberId)}',
-        groupToken: c.groupToken, memberSecret: c.memberSecret);
+    await _send('DELETE', _memberUrl(c), groupToken: c.groupToken, memberSecret: c.memberSecret);
   }
 
   void close() => _client.close();

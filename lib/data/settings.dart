@@ -12,6 +12,7 @@ const pisteTileUrl = 'https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png';
 
 /// Android reports height above the WGS84 ellipsoid, which in the French Alps
 /// is about 51 m more than height above sea level. iOS already reports MSL.
+/// Only used when the geoid model cannot be read and no value was typed in.
 const defaultAndroidGeoidOffsetM = 51.0;
 
 /// User settings, persisted with shared_preferences.
@@ -22,7 +23,14 @@ class AppSettings extends ChangeNotifier {
   String serverUrl = defaultServerUrl;
   bool sharingEnabled = true;
   GroupCredentials? group;
+
+  /// Metres subtracted from the platform's altitude when [geoidOffsetIsManual],
+  /// or when the correction cannot be worked out from the position.
   double geoidOffsetM = 0;
+
+  /// Whether the user typed [geoidOffsetM] in. If not, the recorder works the
+  /// correction out by itself for where the recording starts.
+  bool geoidOffsetIsManual = false;
   String baseTileUrl = defaultBaseTileUrl;
   bool showPisteOverlay = true;
   bool setupSeen = false;
@@ -45,7 +53,9 @@ class AppSettings extends ChangeNotifier {
     displayName = _prefs.getString('displayName') ?? '';
     serverUrl = _prefs.getString('serverUrl') ?? defaultServerUrl;
     sharingEnabled = _prefs.getBool('sharingEnabled') ?? true;
-    geoidOffsetM = _prefs.getDouble('geoidOffsetM') ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
+    final typedOffset = _prefs.getDouble('geoidOffsetM');
+    geoidOffsetIsManual = typedOffset != null;
+    geoidOffsetM = typedOffset ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
     baseTileUrl = _prefs.getString('baseTileUrl') ?? defaultBaseTileUrl;
     showPisteOverlay = _prefs.getBool('showPisteOverlay') ?? true;
     setupSeen = _prefs.getBool('setupSeen') ?? false;
@@ -87,9 +97,14 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setGeoidOffset(double v) async {
-    geoidOffsetM = v;
-    await _prefs.setDouble('geoidOffsetM', v);
+  /// A fixed altitude correction, or null to go back to the automatic one.
+  Future<void> setGeoidOffset(double? v) async {
+    if (v == null) {
+      await _prefs.remove('geoidOffsetM');
+    } else {
+      await _prefs.setDouble('geoidOffsetM', v);
+    }
+    _read();
     notifyListeners();
   }
 

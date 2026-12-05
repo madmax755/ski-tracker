@@ -1,9 +1,13 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../core/tile_math.dart';
 import '../data/settings.dart';
 import '../services/app.dart';
+import '../services/export.dart';
 import '../services/tile_cache.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
@@ -18,6 +22,10 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   ({int files, int bytes})? _usage;
+
+  /// The data action in progress ('export' or 'diagnostics') and its progress text.
+  String? _busy;
+  String? _exportProgress;
 
   static const _minZoom = 11;
   static const _maxZoom = 16;
@@ -82,6 +90,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await _refreshUsage();
   }
 
+  Future<void> _share(ExportFile f, {required String mimeType, required String subject}) async {
+    final box = context.findRenderObject() as RenderBox?;
+    await SharePlus.instance.share(ShareParams(
+      files: [XFile(f.file.path, mimeType: mimeType, name: f.name)],
+      subject: subject,
+      // iPad needs an anchor for the share popover.
+      sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+    ));
+  }
+
+  Future<void> _exportAll() async {
+    if (_busy != null) return;
+    final app = App.instance;
+    setState(() {
+      _busy = 'export';
+      _exportProgress = 'Preparing…';
+    });
+    try {
+      final f = await writeExportArchive(
+        db: app.db,
+        dir: await getTemporaryDirectory(),
+        diagnostics: await appDiagnosticsText(app),
+        onProgress: (done, total) {
+          if (mounted) setState(() => _exportProgress = 'Writing day ${done < total ? done + 1 : total} of $total…');
+        },
+      );
+      if (!mounted) return;
+      if (f.days == 0) {
+        showSnack(context, 'No recorded days yet.');
+        return;
+      }
+      await _share(f, mimeType: 'application/zip', subject: 'Ski Tracker: ${f.days} recorded ${f.days == 1 ? 'day' : 'days'}');
+    } catch (e) {
+      if (mounted) showSnack(context, 'Could not export: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = null;
+          _exportProgress = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _shareDiagnostics() async {
+    if (_busy != null) return;
+    final app = App.instance;
+    setState(() => _busy = 'diagnostics');
+    try {
+      final f = await writeDiagnosticsFile(await getTemporaryDirectory(), await appDiagnosticsText(app));
+      if (!mounted) return;
+      await _share(f, mimeType: 'text/plain', subject: 'Ski Tracker diagnostics');
+    } catch (e) {
+      if (mounted) showSnack(context, 'Could not share diagnostics: $e');
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  static const _spinner = SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3));
+
   @override
   Widget build(BuildContext context) {
     final app = App.instance;
@@ -106,13 +175,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ListTile(
                 leading: const Icon(Icons.terrain),
                 title: const Text('Altitude correction'),
-                subtitle: Text('${s.geoidOffsetM.toStringAsFixed(0)} m subtracted from GPS altitude '
-                    '(Android reports ~51 m too high in the Alps; iPhone needs 0)'),
+                subtitle: Text(s.geoidOffsetIsManual
+                    ? 'Fixed: ${s.geoidOffsetM.toStringAsFixed(0)} m subtracted from GPS altitude. '
+                        'Clear the value to make it automatic again.'
+                    : defaultTargetPlatform == TargetPlatform.android
+                        ? 'Automatic: GPS height is converted to height above sea level for where you are '
+                            '(about 52 m less in the Alps). Tap to set a fixed value instead.'
+                        : 'Not needed: this phone already reports height above sea level. '
+                            'Tap to set a fixed value anyway.'),
                 onTap: () async {
                   final v = await promptText(context,
-                      title: 'Altitude correction (m)', initial: s.geoidOffsetM.toStringAsFixed(0), maxLength: 5);
-                  final d = v == null ? null : double.tryParse(v.replaceAll(',', '.'));
-                  if (d != null && d.abs() <= 200) await s.setGeoidOffset(d);
+                      title: 'Metres to subtract',
+                      initial: s.geoidOffsetIsManual ? s.geoidOffsetM.toStringAsFixed(0) : '',
+                      hint: 'Empty = automatic',
+                      maxLength: 5);
+                  if (v == null) return;
+                  final d = double.tryParse(v.replaceAll(',', '.'));
+                  if (v.isEmpty) {
+                    await s.setGeoidOffset(null);
+                  } else if (d != null && d.abs() <= 200) {
+                    await s.setGeoidOffset(d);
+                  } else {
+                    return;
+                  }
+                  // The recorder keeps one correction per recording.
+                  if (context.mounted && app.tracking.isRecording) {
+                    showSnack(context, 'Used from your next recording on.');
+                  }
                 },
               ),
               _header('Friends'),
@@ -222,6 +311,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: const Text('Delete offline map'),
                 enabled: !dl.isRunning && (usage?.files ?? 0) > 0,
                 onTap: _clearTiles,
+              ),
+              _header('Your data'),
+              ListTile(
+                leading: _busy == 'export' ? _spinner : const Icon(Icons.archive_outlined),
+                title: const Text('Export all days'),
+                subtitle: Text(_exportProgress ?? 'One zip file with a GPX track for every recorded day, to keep or send'),
+                onTap: _busy == null ? _exportAll : null,
+              ),
+              ListTile(
+                leading: _busy == 'diagnostics' ? _spinner : const Icon(Icons.bug_report_outlined),
+                title: const Text('Share diagnostics'),
+                subtitle: const Text('A text log of what the recorder did, to find out why a recording went wrong'),
+                onTap: _busy == null ? _shareDiagnostics : null,
               ),
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 16, 16, 0),

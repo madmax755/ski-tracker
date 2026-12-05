@@ -39,6 +39,33 @@ void main() {
     // ele must come before time (GPX schema order).
     final children = trkpts[0].childElements.map((e) => e.name.local).toList();
     expect(children, ['ele', 'time', 'extensions']);
+    // Accuracy sits next to the Garmin extension, in our own declared namespace.
+    expect(root.getAttribute('xmlns:skt'), gpxExtensionNamespace);
+    final ext = trkpts[0].findElements('extensions').single.childElements.toList();
+    expect(ext.map((e) => e.name.qualified), ['gpxtpx:TrackPointExtension', 'skt:accuracy']);
+    expect(ext[1].name.namespaceUri, gpxExtensionNamespace);
+    expect(ext[1].innerText, '5.0');
+    expect(doc.findAllElements('skt:pressure'), isEmpty);
+  });
+
+  test('accuracy and pressure are written only when known', () {
+    final t0 = DateTime.utc(2026, 12, 7, 9).millisecondsSinceEpoch;
+    final gpx = buildGpx([
+      GpxTrack('t', [
+        TrackPoint(t: t0, lat: 45.3, lon: 6.5, alt: 1800, pressure: 812.347),
+        TrackPoint(t: t0 + 1000, lat: 45.3, lon: 6.5, alt: 1800, accuracy: 3.26, pressure: 812.3),
+        TrackPoint(t: t0 + 2000, lat: 45.3, lon: 6.5, alt: double.nan, speed: double.nan, accuracy: 0),
+      ]),
+    ]);
+    final pts = XmlDocument.parse(gpx).findAllElements('trkpt').toList();
+    String kids(XmlElement e) => e.findElements('extensions').single.childElements.map((c) => c.name.qualified).join(',');
+    expect(kids(pts[0]), 'skt:pressure');
+    expect(pts[0].findAllElements('skt:pressure').single.innerText, '812.35');
+    expect(kids(pts[1]), 'skt:accuracy,skt:pressure');
+    expect(pts[1].findAllElements('skt:accuracy').single.innerText, '3.3');
+    // An unknown altitude is left out rather than written as "NaN".
+    expect(pts[2].childElements.map((e) => e.name.local), ['time', 'extensions']);
+    expect(kids(pts[2]), 'skt:accuracy');
   });
 
   test('one trk per recording; empty recordings are skipped', () {

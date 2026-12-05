@@ -7,6 +7,8 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import '../data/database.dart';
 import '../data/settings.dart';
 import 'android_recorder_task.dart';
+import 'barometer.dart';
+import 'diagnostics.dart';
 import 'location_sources.dart';
 import 'recorder.dart';
 
@@ -137,6 +139,8 @@ class LocalRecorderLink extends RecorderLink {
   final AppSettings settings;
   final Directory supportDir;
   final LocationSource source;
+  final PressureSource? pressureSource;
+  final Diagnostics? diagnostics;
   final Battery _battery = Battery();
 
   Recorder? _recorder;
@@ -144,8 +148,14 @@ class LocalRecorderLink extends RecorderLink {
   int _ticks = 0;
   int? _batteryPercent;
 
-  LocalRecorderLink({required this.db, required this.settings, required this.supportDir, LocationSource? source})
-      : source = source ?? appleLocationSource;
+  LocalRecorderLink({
+    required this.db,
+    required this.settings,
+    required this.supportDir,
+    LocationSource? source,
+    this.pressureSource = platformPressureSource,
+    this.diagnostics,
+  }) : source = source ?? appleLocationSource;
 
   @override
   Future<bool> isRunning() async => _recorder?.isRunning ?? false;
@@ -159,12 +169,15 @@ class LocalRecorderLink extends RecorderLink {
       source: source,
       emit: (e) => onEvent?.call(e),
       supportDir: supportDir,
+      pressureSource: pressureSource,
+      diagnostics: diagnostics,
     );
     _recorder = recorder;
     try {
       await recorder.start();
     } catch (e) {
       _recorder = null;
+      diagnostics?.log(DiagKind.error, 'The recorder failed to start: $e');
       return '$e';
     }
     _timer?.cancel();
@@ -189,7 +202,7 @@ class LocalRecorderLink extends RecorderLink {
     _timer = null;
     final recorder = _recorder;
     _recorder = null;
-    await recorder?.stop();
+    await recorder?.stop(by: 'STOP in the app');
   }
 
   @override

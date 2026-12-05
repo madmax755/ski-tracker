@@ -11,6 +11,10 @@
 //   --interval  seconds between rounds (default 2)
 //   --keep      do not leave the group at the end (it is purged by the server after 14 days)
 //
+// Besides positions it exercises whatever the server lists in "features": day stats,
+// incremental trails, the meet-up point, quick statuses and the invite page. Against a
+// server from before those existed it reports them as skipped and still passes.
+//
 // Exit code 0 = all assertions passed. Zero dependencies; needs Node 18+ (global fetch).
 
 const assert = require('node:assert/strict');
@@ -87,7 +91,7 @@ class Client {
     const text = await res.text();
     let json;
     try { json = JSON.parse(text); } catch (_) { json = null; }
-    return { status: res.status, json, text };
+    return { status: res.status, json, text, headers: res.headers };
   }
 
   adopt(json) {
@@ -99,12 +103,27 @@ class Client {
 
   async post(step, steps) {
     const p = { t: Date.now(), ...trackPoint(this.idx, step, steps), accuracy: 5, battery: 90 - step };
+    // The day so far, as the app attaches it. A server that does not know stats ignores it.
+    const now = new Date();
+    const stats = {
+      day: now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate(),
+      runs: step,
+      vertical: step * 400 + this.idx,
+      distance: step * 2500,
+      topSpeed: 14 + this.idx,
+    };
     const r = await this.request('POST', `/api/groups/${this.code}/members/${this.memberId}/positions`, {
-      body: { positions: [p] }, memberAuth: true,
+      body: { positions: [p], stats }, memberAuth: true,
     });
     assert.equal(r.status, 200, `${this.name}: position post failed: ${r.status} ${r.text}`);
     this.sent = p;
+    this.sentStats = stats;
     return r.json;
+  }
+
+  /** A write on this member's own sub-resource (meetup, status). */
+  write(method, what, body) {
+    return this.request(method, `/api/groups/${this.code}/members/${this.memberId}/${what}`, { body, memberAuth: true });
   }
 
   async members() {
@@ -162,6 +181,11 @@ async function main() {
   ok(forged.status === 403, "another member's secret was accepted");
   console.log('  auth checks ok');
 
+  // What this server can do beyond positions (an older one lists nothing).
+  const features = new Set((await clients[0].members()).features || []);
+  const skipped = [];
+  console.log(`  server features: ${features.size ? [...features].join(', ') : 'none listed (older server)'}`);
+
   for (let step = 0; step < opt.rounds; step++) {
     await Promise.all(clients.map((c) => c.post(step, opt.rounds)));
     // Every client polls and must see everybody with what they just sent.
@@ -181,6 +205,12 @@ async function main() {
         ok(m.battery === other.sent.battery, `${other.name} battery mismatch: ${m.battery}`);
         const age = list.serverTime - m.lastSeen;
         ok(age >= 0 && age < 15000, `${viewer.name} sees ${other.name} last-seen ${age} ms ago (expected fresh)`);
+        if (features.has('stats')) {
+          const want = other.sentStats;
+          ok(m.stats && m.stats.day === want.day && m.stats.runs === want.runs && m.stats.vertical === want.vertical
+            && m.stats.distance === want.distance && m.stats.topSpeed === want.topSpeed,
+          `${viewer.name} sees wrong day stats for ${other.name}: ${JSON.stringify(m.stats)}`);
+        }
       }
     }
     const s = clients[0].sent;
@@ -205,6 +235,73 @@ async function main() {
   const trail = withTrail.json.members.find((m) => m.id === clients[0].memberId).trail;
   ok(Array.isArray(trail) && trail.length >= 2, 'trail missing');
   ok(trail.every((p, i) => i === 0 || p.t >= trail[i - 1].t), 'trail is not time-ordered');
+
+  if (features.has('stats')) console.log('  day stats: everyone sees everyone\'s summary');
+  else skipped.push('day stats');
+
+  // Incremental trail: after one more post, "since my last answer" is exactly that one point.
+  if (features.has('trail')) {
+    await sleep(50);
+    await clients[0].post(opt.rounds - 1, opt.rounds);
+    const since = await clients[1].request('GET', `/api/groups/${clients[1].code}/members?trail=1&trailSince=${withTrail.json.serverTime}`);
+    const fresh = since.json.members.find((m) => m.id === clients[0].memberId).trail;
+    ok(fresh.length === 1 && fresh[0].t === clients[0].sent.t, `trailSince returned ${fresh.length} points, expected the 1 new one`);
+    const others = since.json.members.filter((m) => m.id !== clients[0].memberId);
+    ok(others.every((m) => Array.isArray(m.trail) && m.trail.length === 0), 'trailSince returned old points of members who sent nothing new');
+    console.log(`  incremental trail: 1 new point instead of ${trail.length + 1}`);
+  } else skipped.push('incremental trail');
+
+  // Meet-up point: one member sets it, everyone sees it, another member clears it.
+  if (features.has('meetup')) {
+    const setter = clients[1];
+    const meetTime = Date.now() + 30 * 60 * 1000;
+    const set = await setter.write('PUT', 'meetup', { lat: BOTTOM.lat, lon: BOTTOM.lon, label: '  Bottom of  the lift ', time: meetTime });
+    ok(set.status === 200, `set meet-up failed: ${set.status} ${set.text}`);
+    for (const viewer of clients) {
+      const m = (await viewer.members()).meetup;
+      ok(m && m.label === 'Bottom of the lift' && m.by === setter.memberId && m.byName === setter.name && m.time === meetTime,
+        `${viewer.name} sees wrong meet-up: ${JSON.stringify(m)}`);
+      ok(distanceM(m, BOTTOM) < 1, 'meet-up is not where it was put');
+      ok(m.expiresAt > m.at, 'meet-up has no expiry');
+    }
+    ok((await clients[0].write('PUT', 'meetup', { lat: 99, lon: 0 })).status === 400, 'meet-up with a bad latitude was accepted');
+    const cleared = await clients[0].write('DELETE', 'meetup');
+    ok(cleared.status === 200 && cleared.json.meetup === null, 'clearing the meet-up failed');
+    ok((await setter.members()).meetup === null, 'meet-up still there after clearing');
+    console.log('  meet-up point: set, seen by all, cleared by another member');
+  } else skipped.push('meet-up point');
+
+  // Quick status: visible to all on the member that set it, then cleared.
+  if (features.has('status')) {
+    const who = clients[0];
+    const set = await who.write('PUT', 'status', { text: 'Lunch at the bottom', ttlMin: 5 });
+    ok(set.status === 200, `set status failed: ${set.status} ${set.text}`);
+    for (const viewer of clients) {
+      const listNow = await viewer.members();
+      const m = listNow.members.find((x) => x.id === who.memberId);
+      ok(m.status && m.status.text === 'Lunch at the bottom', `${viewer.name} does not see the status`);
+      ok(Math.abs(m.status.expiresAt - m.status.at - 5 * 60 * 1000) < 1000, 'status lifetime is not the 5 minutes asked for');
+      ok(listNow.members.filter((x) => x.id !== who.memberId).every((x) => x.status === null), 'status leaked to another member');
+    }
+    const gone = await who.write('DELETE', 'status');
+    ok(gone.status === 200 && gone.json.members.find((x) => x.id === who.memberId).status === null, 'clearing the status failed');
+    console.log('  quick status: set, seen by all, cleared');
+  } else skipped.push('quick status');
+
+  // Invite page: shows the code, needs no login, tells nothing about the group, creates nobody.
+  if (features.has('invite')) {
+    const before = (await clients[0].members()).members.length;
+    const page = await probe.request('GET', `/j/${clients[0].code.toLowerCase().replace('-', '')}`, { auth: false });
+    ok(page.status === 200 && /^text\/html/.test(page.headers.get('content-type') || ''), `invite page failed: ${page.status}`);
+    ok(page.text.includes(clients[0].code.slice(0, 4)) && page.text.includes(clients[0].code.slice(5)), 'invite page does not show the code');
+    ok(!clients.some((c) => page.text.includes(c.name)) && !page.text.includes('Simulation'), 'invite page reveals group data');
+    ok(/default-src 'none'/.test(page.headers.get('content-security-policy') || ''), 'invite page has no content security policy');
+    ok(page.headers.get('referrer-policy') === 'no-referrer', 'invite page may leak the code through the referrer');
+    ok((await probe.request('GET', '/j/nope', { auth: false })).status === 404, 'a malformed invite link was accepted');
+    ok((await clients[0].members()).members.length === before, 'visiting the invite page changed the group');
+    console.log(`  invite page ok: ${opt.base}/j/${clients[0].code}`);
+  } else skipped.push('invite page');
+  if (skipped.length) console.log(`  skipped (not offered by this server): ${skipped.join(', ')}`);
 
   if (!opt.keep) {
     for (const c of clients) {
