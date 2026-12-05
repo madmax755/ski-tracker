@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
+import 'package:skitracker/core/geoid.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/data/database.dart';
@@ -22,7 +24,16 @@ class FakeDb implements AppDatabase {
   final Map<int, int?> ended = {};
   final Map<int, int> summaries = {};
   final List<EventRow> log = [];
+  final Map<int, double> altOffsets = {};
   bool failEvents = false;
+
+  bool failAltOffset = false;
+
+  @override
+  Future<void> setSessionAltOffset(int id, double metres) async {
+    if (failAltOffset) throw StateError('read-only');
+    altOffsets[id] = metres;
+  }
   int _nextId = 1;
 
   @override
@@ -47,7 +58,7 @@ class FakeDb implements AppDatabase {
   @override
   Future<SessionRow?> activeSession() async {
     for (final id in ended.keys.toList().reversed) {
-      if (ended[id] == null) return SessionRow(id, 0, null);
+      if (ended[id] == null) return SessionRow(id, 0, null, altOffset: altOffsets[id]);
     }
     return null;
   }
@@ -151,6 +162,7 @@ void main() {
   late StreamController<RawFix> gps;
   late StreamController<double> baro;
   PressureSource? pressureSource;
+  GeoidModel? geoid;
   late CountingApi api;
   late int t0;
 
@@ -173,6 +185,7 @@ void main() {
         apiFactory: () => api,
         pressureSource: pressureSource,
         diagnostics: Diagnostics(db, source: 'service'),
+        geoid: geoid,
       );
 
   Future<void> feed(Iterable<RawFix> fixes) async {
@@ -191,6 +204,7 @@ void main() {
     gps = StreamController<RawFix>.broadcast();
     baro = StreamController<double>.broadcast();
     pressureSource = null;
+    geoid = null;
     api = CountingApi();
     // Recent timestamps: the recorder refuses fixes replayed from long ago.
     t0 = DateTime.now().millisecondsSinceEpoch - 100000;
@@ -318,6 +332,101 @@ void main() {
     });
   });
 
+  group('Recorder altitude correction', () {
+    final model = GeoidModel.parse(ByteData.sublistView(File('assets/geoid/egm96_30min.bin').readAsBytesSync()));
+    // What the model says for where the test fixes are.
+    final here = (model.undulation(45.30, 6.54) * 10).round() / 10;
+
+    test('without a geoid model (iPhone) the platform altitude is stored as it is', () async {
+      final r = recorder((_) {});
+      await r.start();
+      await feed([fix(0), fix(1)]);
+      expect(db.points[r.sessionId!]!.map((p) => p.alt), [2500, 2497]);
+      expect(db.altOffsets[r.sessionId!], 0);
+      await r.stop();
+    });
+
+    test('with the model the geoid height at the first fix is subtracted for the whole recording', () async {
+      geoid = model;
+      expect(here, closeTo(52.5, 1));
+      final r = recorder((_) {});
+      await r.start();
+      await feed([for (int i = 0; i < 20; i++) fix(i)]);
+      final sid = r.sessionId!;
+      expect(db.points[sid]!.first.alt, closeTo(2500 - here, 1e-9));
+      expect(db.points[sid]!.last.alt, closeTo(2500 - 19 * 3 - here, 1e-9));
+      expect(db.altOffsets[sid], here);
+      expect(db.logged(DiagKind.altitude).single,
+          startsWith('Altitude correction for recording #$sid: ${here.toStringAsFixed(1)} m (automatic'));
+      await r.stop();
+    });
+
+    test('a value typed into Settings overrides the model, and clearing it brings the model back', () async {
+      geoid = model;
+      await settings.setGeoidOffset(40);
+      var r = recorder((_) {});
+      await r.start();
+      await feed([fix(0)]);
+      expect(db.points[r.sessionId!]!.single.alt, 2460);
+      expect(db.logged(DiagKind.altitude).single, contains('40.0 m (fixed value from Settings)'));
+      await r.stop();
+
+      await settings.setGeoidOffset(null);
+      expect(settings.geoidOffsetIsManual, isFalse);
+      r = recorder((_) {});
+      await r.start();
+      await feed([fix(1)]);
+      expect(db.points[r.sessionId!]!.single.alt, closeTo(2497 - here, 1e-9));
+      await r.stop();
+    });
+
+    test('a continued recording keeps the correction it started with', () async {
+      geoid = model;
+      var r = recorder((_) {});
+      await r.start();
+      await feed([fix(0)]);
+      final sid = r.sessionId!;
+      await r.stop(endSession: false);
+      // The setting changes while the recorder is away.
+      await settings.setGeoidOffset(10);
+      r = recorder((_) {});
+      await r.start();
+      await feed([fix(1)]);
+      expect(db.points[sid]!.map((p) => p.alt), [closeTo(2500 - here, 1e-9), closeTo(2497 - here, 1e-9)]);
+      expect(db.logged(DiagKind.altitude), hasLength(1));
+      await r.stop();
+    });
+
+    test('a recording begun by a build that did not note its correction continues with the setting', () async {
+      await settings.setGeoidOffset(51);
+      var r = recorder((_) {});
+      await r.start();
+      await feed([fix(0)]);
+      final sid = r.sessionId!;
+      await r.stop(endSession: false);
+      db.altOffsets.clear(); // as the old build left it
+      await settings.setGeoidOffset(null);
+      await settings.setGeoidOffset(51);
+      geoid = model;
+      r = recorder((_) {});
+      await r.start();
+      await feed([fix(1)]);
+      expect(db.points[sid]!.map((p) => p.alt), [2449, 2446]);
+      await r.stop();
+    });
+
+    test('the correction not being saved does not stop the recording', () async {
+      geoid = model;
+      db.failAltOffset = true;
+      final r = recorder((_) {});
+      await r.start();
+      await feed([fix(0), fix(1)]);
+      expect(db.points[r.sessionId!], hasLength(2));
+      expect(db.logged(DiagKind.dbError).single, contains('altitude correction'));
+      await r.stop();
+    });
+  });
+
   group('Recorder diagnostics', () {
     test('logs who started and stopped, and resumes are told apart from new recordings', () async {
       var r = recorder((_) {});
@@ -350,7 +459,7 @@ void main() {
       expect(gaps.single, contains('meanwhile 39 fixes rejected (38 too inaccurate, best 57 m; 1 out of order)'));
       expect(gaps.single, contains('recorder ran about 10 s of it'));
       // 41 rejected or ordinary fixes, one line.
-      expect(db.log.where((e) => e.kind != DiagKind.recStart), hasLength(1));
+      expect(db.log.map((e) => e.kind), [DiagKind.recStart, DiagKind.altitude, DiagKind.gap]);
       await r.stop();
       expect(db.logged(DiagKind.recStop).single, contains('4 stored by this recorder'));
       expect(db.logged(DiagKind.recStop).single, contains('39 rejected (38 too inaccurate, best 57 m; 1 out of order)'));

@@ -40,7 +40,8 @@ void _removeOld(Directory dir, String prefix) {
 Future<String> appDiagnosticsText(App app) async {
   final s = app.settings;
   final extra = <String>[
-    'Settings: altitude correction ${s.geoidOffsetM.toStringAsFixed(0)} m, '
+    'Settings: altitude correction '
+        '${s.geoidOffsetIsManual ? 'fixed at ${s.geoidOffsetM.toStringAsFixed(0)} m' : 'automatic'}, '
         'position sharing ${s.sharingEnabled ? 'on' : 'off'}, ${s.group == null ? 'not in a group' : 'in a group'}',
   ];
   try {

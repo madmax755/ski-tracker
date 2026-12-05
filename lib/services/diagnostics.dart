@@ -195,6 +195,8 @@ String formatDiagnosticsReport({
           ', last ${_clock(DateTime.fromMillisecondsSinceEpoch(last))}');
     }
     if (s.pointCount > 0) b.write(', ${(100 * s.withPressure / s.pointCount).round()} % with pressure');
+    final offset = s.altOffset;
+    if (offset != null) b.write(', altitude correction ${offset.toStringAsFixed(1)} m');
     b.writeln();
   }
   b

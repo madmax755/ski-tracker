@@ -40,7 +40,7 @@ class App {
     final settings = AppSettings();
     await settings.load();
     final db = AppDatabase();
-    await db.open();
+    await db.openRetrying();
     final diagnostics = Diagnostics(db, source: 'app');
     diagnostics.log(DiagKind.appStart, 'App opened');
     // Phone, permissions and battery settings as they are right now; several

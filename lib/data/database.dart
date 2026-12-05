@@ -12,7 +12,11 @@ class SessionRow {
   final int id;
   final int startedAt;
   final int? endedAt;
-  const SessionRow(this.id, this.startedAt, this.endedAt);
+
+  /// Metres subtracted from the platform's altitude for every point of this
+  /// recording; null if not decided yet or recorded before this was stored.
+  final double? altOffset;
+  const SessionRow(this.id, this.startedAt, this.endedAt, {this.altOffset});
   bool get isActive => endedAt == null;
 }
 
@@ -55,8 +59,10 @@ class SessionSummary {
   final int? firstTime;
   final int? lastTime;
   final int withPressure;
+  final double? altOffset;
   const SessionSummary(
-      this.id, this.startedAt, this.endedAt, this.pointCount, this.firstTime, this.lastTime, this.withPressure);
+      this.id, this.startedAt, this.endedAt, this.pointCount, this.firstTime, this.lastTime, this.withPressure,
+      {this.altOffset});
 }
 
 /// SQLite storage. Every GPS fix is written as soon as it arrives so a crash
@@ -64,7 +70,8 @@ class SessionSummary {
 class AppDatabase {
   /// 1: sessions, points, day_summaries.
   /// 2: points.pressure, day_summaries.analysis_version, events.
-  static const int schemaVersion = 2;
+  /// 3: sessions.alt_offset.
+  static const int schemaVersion = 3;
 
   /// The diagnostics log is cut back to this many lines.
   static const int maxEvents = 4000;
@@ -93,6 +100,21 @@ class AppDatabase {
         onUpgrade: (db, oldVersion, newVersion) => _upgrade(db, oldVersion),
       ),
     );
+  }
+
+  /// [open], tried again after a short wait if it fails: on Android the UI and
+  /// the recording service may both be opening (and upgrading) the file at
+  /// the same moment.
+  Future<void> openRetrying({int attempts = 3}) async {
+    for (int attempt = 1;; attempt++) {
+      try {
+        await open();
+        return;
+      } catch (_) {
+        if (attempt >= attempts) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+      }
+    }
   }
 
   Future<void> close() async {
@@ -157,6 +179,12 @@ class AppDatabase {
           msg TEXT NOT NULL
         )''');
     }
+    if (oldVersion < 3) {
+      if (!await _hasColumn(db, 'sessions', 'alt_offset')) {
+        // NULL for recordings made before the offset was written down.
+        await db.execute('ALTER TABLE sessions ADD COLUMN alt_offset REAL');
+      }
+    }
   }
 
   static Future<bool> _hasColumn(Database db, String table, String column) async {
@@ -178,8 +206,12 @@ class AppDatabase {
       await endSession(r['id'] as int, await lastPointTime(r['id'] as int) ?? r['started_at'] as int);
     }
     final r = rows.first;
-    return SessionRow(r['id'] as int, r['started_at'] as int, null);
+    return SessionRow(r['id'] as int, r['started_at'] as int, null, altOffset: (r['alt_offset'] as num?)?.toDouble());
   }
+
+  /// Write down what is subtracted from the platform's altitude in recording [id].
+  Future<void> setSessionAltOffset(int id, double metres) =>
+      db.update('sessions', {'alt_offset': metres}, where: 'id = ?', whereArgs: [id]);
 
   Future<int?> lastPointTime(int sessionId) async {
     final rows = await db.rawQuery('SELECT MAX(t) AS t FROM points WHERE session_id = ?', [sessionId]);
@@ -312,7 +344,7 @@ class AppDatabase {
   /// The newest [limit] recordings with their point counts, newest first.
   Future<List<SessionSummary>> sessionSummaries({int limit = 30}) async {
     final rows = await db.rawQuery('''
-      SELECT s.id AS id, s.started_at AS t0, s.ended_at AS t1,
+      SELECT s.id AS id, s.started_at AS t0, s.ended_at AS t1, s.alt_offset AS off,
              (SELECT COUNT(*) FROM points p WHERE p.session_id = s.id) AS n,
              (SELECT MIN(t) FROM points p WHERE p.session_id = s.id) AS first,
              (SELECT MAX(t) FROM points p WHERE p.session_id = s.id) AS last,
@@ -321,7 +353,8 @@ class AppDatabase {
     return [
       for (final r in rows)
         SessionSummary(r['id'] as int, r['t0'] as int, r['t1'] as int?, r['n'] as int, r['first'] as int?,
-            r['last'] as int?, r['np'] as int),
+            r['last'] as int?, r['np'] as int,
+            altOffset: (r['off'] as num?)?.toDouble()),
     ];
   }
 

@@ -9,6 +9,7 @@ import '../data/database.dart';
 import '../data/settings.dart';
 import 'barometer.dart';
 import 'diagnostics.dart';
+import 'geoid_asset.dart';
 import 'location_sources.dart';
 import 'recorder.dart';
 
@@ -55,7 +56,7 @@ class RecorderTaskHandler extends TaskHandler {
     final settings = AppSettings();
     await settings.load();
     final db = AppDatabase();
-    await _open(db);
+    await db.openRetrying();
     final diagnostics = _diagnostics = Diagnostics(db, source: 'service');
     final bySystem = starter == TaskStarter.system;
     final active = await db.activeSession();
@@ -84,23 +85,12 @@ class RecorderTaskHandler extends TaskHandler {
       supportDir: await getApplicationSupportDirectory(),
       pressureSource: platformPressureSource,
       diagnostics: diagnostics,
+      // Android reports height above the ellipsoid, not above sea level.
+      geoid: await loadGeoidModel(),
     );
     _recorder = recorder;
     await recorder.start(by: bySystem ? 'Android (service restart)' : 'the app');
     _showStats();
-  }
-
-  /// The UI isolate may be opening (and upgrading) the same file right now.
-  Future<void> _open(AppDatabase db) async {
-    for (int attempt = 1;; attempt++) {
-      try {
-        await db.open();
-        return;
-      } catch (_) {
-        if (attempt >= 3) rethrow;
-        await Future<void>.delayed(const Duration(milliseconds: 700));
-      }
-    }
   }
 
   @override

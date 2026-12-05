@@ -9,6 +9,7 @@ import '../core/friends/friend_sync.dart';
 import '../core/friends/models.dart';
 import '../core/friends/position_queue.dart';
 import '../core/geo.dart';
+import '../core/geoid.dart';
 import '../core/incremental_analyzer.dart';
 import '../core/motion_classifier.dart';
 import '../core/track_point.dart';
@@ -123,6 +124,11 @@ class Recorder {
   final PressureSource? pressureSource;
   final Diagnostics? diagnostics;
 
+  /// Given where the platform reports height above the ellipsoid (Android):
+  /// the altitude correction then comes from the position. Null where the
+  /// platform already reports height above sea level (iOS).
+  final GeoidModel? geoid;
+
   Recorder({
     required this.db,
     required this.settings,
@@ -131,6 +137,7 @@ class Recorder {
     required this.supportDir,
     this.pressureSource,
     this.diagnostics,
+    this.geoid,
     FriendsApi Function()? apiFactory,
   }) : apiFactory = apiFactory ?? (() => HttpFriendsApi(userAgent: 'SkiTracker/1.0 (com.maxkendall.skitracker)'));
 
@@ -156,6 +163,11 @@ class Recorder {
   DateTime _lastAnalysisAt = DateTime.fromMillisecondsSinceEpoch(0);
   String? _lastShareStatus;
   int dbErrors = 0;
+
+  /// Metres subtracted from the platform's altitude. One value for the whole
+  /// recording (a step in altitude would look like a climb or a drop), chosen
+  /// at its first fix.
+  double? _altOffset;
 
   // For the diagnostics log: totals of this recorder, and what happened since
   // the last stored fix (to explain a gap when the next one is stored).
@@ -194,6 +206,7 @@ class Recorder {
     final active = await db.activeSession();
     final sid = active?.id ?? await db.createSession(DateTime.now().millisecondsSinceEpoch);
     _sessionId = sid;
+    _altOffset = null;
     if (active != null) {
       // Resuming: what was already recorded stays part of this recording.
       final existing = await db.pointsForSession(sid);
@@ -203,6 +216,9 @@ class Recorder {
         _lastStoredT = existing.last.t;
         _lastStored = existing.last;
       }
+      // Keep correcting altitude the way this recording started. A recording
+      // begun by a build that did not write its offset down used the setting.
+      _altOffset = active.altOffset ?? (existing.isEmpty ? null : settings.geoidOffsetM);
       final ago = existing.isEmpty
           ? ''
           : ', the last one ${formatSpan(DateTime.now().millisecondsSinceEpoch - existing.last.t)} ago';
@@ -323,7 +339,7 @@ class Recorder {
       t: f.t,
       lat: f.lat,
       lon: f.lon,
-      alt: f.alt - settings.geoidOffsetM,
+      alt: f.alt - (_altOffset ??= _chooseAltOffset(f.lat, f.lon)),
       speed: speed,
       accuracy: f.accuracy,
       heading: (f.heading.isFinite && f.heading >= 0 && speed > 0.5) ? f.heading : -1,
@@ -380,6 +396,36 @@ class Recorder {
           .then((_) => _reportShareStatus())
           .catchError((Object _) {}));
     }
+  }
+
+  /// The altitude correction for a recording that starts at [lat], [lon]:
+  /// the value typed into Settings if there is one, else the geoid height
+  /// there, else the platform default.
+  double _chooseAltOffset(double lat, double lon) {
+    double offset = settings.geoidOffsetM;
+    String how = settings.geoidOffsetIsManual ? 'fixed value from Settings' : 'default for this platform';
+    final model = geoid;
+    if (!settings.geoidOffsetIsManual && model != null) {
+      try {
+        // Whole decimetres: the model is not better than that anyway.
+        offset = (model.undulation(lat, lon) * 10).round() / 10;
+        how = 'automatic: sea level is that far above the GPS ellipsoid here';
+      } catch (e) {
+        how = 'default, the geoid model failed: $e';
+      }
+    }
+    final sid = _sessionId;
+    if (sid != null) {
+      try {
+        unawaited(db.setSessionAltOffset(sid, offset).catchError((Object e) {
+          _log(DiagKind.dbError, 'The altitude correction of recording #$sid could not be saved: $e');
+        }));
+      } catch (_) {
+        // Only a note for later; the points themselves are what matters.
+      }
+    }
+    _log(DiagKind.altitude, 'Altitude correction for recording #$sid: ${offset.toStringAsFixed(1)} m ($how)');
+    return offset;
   }
 
   void _reject(void Function(_Rejects r) count) {

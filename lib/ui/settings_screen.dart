@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -174,13 +175,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ListTile(
                 leading: const Icon(Icons.terrain),
                 title: const Text('Altitude correction'),
-                subtitle: Text('${s.geoidOffsetM.toStringAsFixed(0)} m subtracted from GPS altitude '
-                    '(Android reports ~51 m too high in the Alps; iPhone needs 0)'),
+                subtitle: Text(s.geoidOffsetIsManual
+                    ? 'Fixed: ${s.geoidOffsetM.toStringAsFixed(0)} m subtracted from GPS altitude. '
+                        'Clear the value to make it automatic again.'
+                    : defaultTargetPlatform == TargetPlatform.android
+                        ? 'Automatic: GPS height is converted to height above sea level for where you are '
+                            '(about 52 m less in the Alps). Tap to set a fixed value instead.'
+                        : 'Not needed: this phone already reports height above sea level. '
+                            'Tap to set a fixed value anyway.'),
                 onTap: () async {
                   final v = await promptText(context,
-                      title: 'Altitude correction (m)', initial: s.geoidOffsetM.toStringAsFixed(0), maxLength: 5);
-                  final d = v == null ? null : double.tryParse(v.replaceAll(',', '.'));
-                  if (d != null && d.abs() <= 200) await s.setGeoidOffset(d);
+                      title: 'Metres to subtract',
+                      initial: s.geoidOffsetIsManual ? s.geoidOffsetM.toStringAsFixed(0) : '',
+                      hint: 'Empty = automatic',
+                      maxLength: 5);
+                  if (v == null) return;
+                  final d = double.tryParse(v.replaceAll(',', '.'));
+                  if (v.isEmpty) {
+                    await s.setGeoidOffset(null);
+                  } else if (d != null && d.abs() <= 200) {
+                    await s.setGeoidOffset(d);
+                  } else {
+                    return;
+                  }
+                  // The recorder keeps one correction per recording.
+                  if (context.mounted && app.tracking.isRecording) {
+                    showSnack(context, 'Used from your next recording on.');
+                  }
                 },
               ),
               _header('Friends'),

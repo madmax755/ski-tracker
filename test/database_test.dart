@@ -149,6 +149,11 @@ void main() {
       expect(await dump(db.db), before);
       expect(await columns(db.db, 'points'), contains('pressure'));
       expect(await columns(db.db, 'day_summaries'), contains('analysis_version'));
+      expect(await columns(db.db, 'sessions'), contains('alt_offset'));
+      // Old recordings do not claim an altitude correction they never noted.
+      expect(await db.db.rawQuery('SELECT COUNT(*) AS n FROM sessions WHERE alt_offset IS NOT NULL'), [
+        {'n': 0}
+      ]);
       expect(await db.events(), isEmpty);
       // Nothing recorded before the upgrade has a pressure.
       expect(await db.db.rawQuery('SELECT COUNT(*) AS n FROM points WHERE pressure <> -1'), [
@@ -177,6 +182,10 @@ void main() {
       // and takes new points, now with pressure.
       final active = await db.activeSession();
       expect(active!.id, 3);
+      expect(active.altOffset, isNull);
+      await db.setSessionAltOffset(3, 52.5);
+      expect((await db.activeSession())!.altOffset, 52.5);
+      expect((await db.sessionSummaries()).map((s) => s.altOffset), [52.5, null, null]);
       final last = (await db.lastPointTime(3))!;
       await db.insertPoint(
           3, TrackPoint(t: last + 1000, lat: 45.31, lon: 6.57, alt: 2700, speed: 9, accuracy: 5, heading: 90, pressure: 742.31));
@@ -229,6 +238,29 @@ void main() {
       expect((await db.events()).single.message, 'kept');
       final pressures = await db.db.rawQuery('SELECT t, pressure FROM points WHERE t IN (5, 6) ORDER BY t');
       expect(pressures.map((r) => r['pressure']), [800.0, -1.0]);
+      await db.close();
+    });
+
+    test('a database already at version 2 only gains what version 3 adds', () async {
+      await writeV1();
+      // Version 2 as an earlier build of this release created it.
+      final v2 = await factory.openDatabase(path);
+      await v2.execute('ALTER TABLE points ADD COLUMN pressure REAL NOT NULL DEFAULT -1');
+      await v2.execute('ALTER TABLE day_summaries ADD COLUMN analysis_version INTEGER NOT NULL DEFAULT 0');
+      await v2.execute(
+          'CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, src TEXT NOT NULL, kind TEXT NOT NULL, msg TEXT NOT NULL)');
+      await v2.insert('events', {'t': 1, 'src': 'app', 'kind': 'k', 'msg': 'from v2'});
+      await v2.update('points', {'pressure': 801.5}, where: 'id = 7');
+      await v2.setVersion(2);
+      final before = await v2.rawQuery('SELECT * FROM points ORDER BY id');
+      await v2.close();
+
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      expect(await db.db.getVersion(), 3);
+      expect(await db.db.rawQuery('SELECT * FROM points ORDER BY id'), before);
+      expect((await db.events()).single.message, 'from v2');
+      expect(await columns(db.db, 'sessions'), contains('alt_offset'));
       await db.close();
     });
 

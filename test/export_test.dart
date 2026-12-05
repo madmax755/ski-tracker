@@ -116,7 +116,7 @@ void main() {
     Diagnostics(db, source: 'service').log(DiagKind.recStart, 'Recording #1 started by the app');
     await Future<void>.delayed(const Duration(milliseconds: 50));
     final text = await buildDiagnosticsReport(db, extra: ['Settings: altitude correction 51 m']);
-    expect(text, contains('database v2'));
+    expect(text, contains('database v${AppDatabase.schemaVersion}'));
     expect(text, contains('Settings: altitude correction 51 m'));
     expect(text, contains('  #1  2026-12-03 09:00:00 to 2026-12-03 09:00:05  5 points, first 09:00:00, last 09:00:04, 100 % with pressure'));
     expect(text, contains('rec-start        Recording #1 started by the app'));
