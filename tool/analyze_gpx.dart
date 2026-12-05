@@ -126,8 +126,13 @@ Future<void> main(List<String> args) async {
       final mapFile = File(mapPath ?? _sibling(path, '.map.json'));
       if (fetch && !mapFile.existsSync()) {
         stderr.writeln('Fetching lift and piste lines from Overpass...');
-        mapFile.writeAsStringSync(await _fetchMap(gpx));
-        stderr.writeln('Saved ${mapFile.path}');
+        try {
+          mapFile.writeAsStringSync(await _fetchMap(gpx));
+          stderr.writeln('Saved ${mapFile.path}');
+        } on Exception catch (e) {
+          // The track is still worth seeing without names and the lift check.
+          stderr.writeln('No map data: $e');
+        }
       }
       if (mapPath != null || mapFile.existsSync()) map = readMapWays(mapFile.readAsStringSync());
       final expectFile = File(expectPath ?? _sibling(path, '.expect.json'));

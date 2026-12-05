@@ -33,8 +33,7 @@ there is one. Only add tracks you may redistribute.
   entry has an `at`, the list may be partial; otherwise it must be the complete day in order
   (plain names work too: `"liftList": ["Jardin Alpin", "Saulire"]`). `runList` works the same.
 - `maxTopSpeedKmh`: "I never went faster than this", when you do not know the real top speed.
-- `tolerance` shows the defaults. `"pending": true` reports mismatches without failing the test
-  (for a day the classifier is known to get wrong, until it is fixed).
+- `tolerance` shows the defaults. `"pending": true` reports mismatches without failing the test.
 - Names are only compared when map data is present: `dart run tool/analyze_gpx.dart <file> --fetch-map`
   saves `<name>.map.json` (lift and piste lines from OpenStreetMap). With it the report also checks
   every detected lift against the mapped lift lines; `"liftsMatchMap": true` makes that a requirement.
