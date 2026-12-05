@@ -17,6 +17,10 @@ class TrackPoint {
   /// Course over ground in degrees. Negative when unknown.
   final double heading;
 
+  /// Barometric pressure in hPa at the time of the fix. Negative when unknown
+  /// (no barometer, or recorded before pressure was captured).
+  final double pressure;
+
   const TrackPoint({
     required this.t,
     required this.lat,
@@ -25,6 +29,7 @@ class TrackPoint {
     this.speed = -1,
     this.accuracy = -1,
     this.heading = -1,
+    this.pressure = -1,
   });
 
   DateTime get time => DateTime.fromMillisecondsSinceEpoch(t, isUtc: true);
