@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../core/analysis_version.dart';
 import '../core/format.dart';
 import '../core/motion_classifier.dart';
 import '../core/track_point.dart';
@@ -20,7 +21,10 @@ class DayRow {
   final int pointCount;
   final int firstTime;
   final int lastTime;
-  final DayStats? stats; // cached summary, null if not computed for this point count
+
+  /// Cached summary; null if it was not computed for exactly these points
+  /// with the current classifier.
+  final DayStats? stats;
   const DayRow(this.day, this.pointCount, this.firstTime, this.lastTime, this.stats);
 }
 
@@ -31,53 +35,133 @@ class SessionTrack {
   const SessionTrack(this.sessionId, this.points);
 }
 
+/// One line of the diagnostics log.
+class EventRow {
+  final int t;
+
+  /// Which isolate wrote it: `app` (the UI) or `service` (the recorder).
+  final String source;
+  final String kind;
+  final String message;
+  const EventRow(this.t, this.source, this.kind, this.message);
+}
+
+/// A recording with what is stored for it (diagnostics report).
+class SessionSummary {
+  final int id;
+  final int startedAt;
+  final int? endedAt;
+  final int pointCount;
+  final int? firstTime;
+  final int? lastTime;
+  final int withPressure;
+  const SessionSummary(
+      this.id, this.startedAt, this.endedAt, this.pointCount, this.firstTime, this.lastTime, this.withPressure);
+}
+
 /// SQLite storage. Every GPS fix is written as soon as it arrives so a crash
 /// or the OS killing the app loses nothing.
 class AppDatabase {
+  /// 1: sessions, points, day_summaries.
+  /// 2: points.pressure, day_summaries.analysis_version, events.
+  static const int schemaVersion = 2;
+
+  /// The diagnostics log is cut back to this many lines.
+  static const int maxEvents = 4000;
+
   Database? _db;
 
   Database get db => _db ?? (throw StateError('database not open'));
 
-  Future<void> open() async {
+  /// [factory] and [path] are for tests; the app uses the platform database
+  /// in its default location.
+  Future<void> open({DatabaseFactory? factory, String? path}) async {
     if (_db != null) return;
-    final dir = await getDatabasesPath();
-    _db = await openDatabase(
-      p.join(dir, 'ski_tracker.db'),
-      version: 1,
-      onConfigure: (db) async {
-        // WAL keeps single-row inserts cheap and durable across a kill.
-        await db.rawQuery('PRAGMA journal_mode=WAL');
-      },
-      onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE sessions(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            started_at INTEGER NOT NULL,
-            ended_at INTEGER
-          )''');
-        await db.execute('''
-          CREATE TABLE points(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id INTEGER NOT NULL,
-            day INTEGER NOT NULL,
-            t INTEGER NOT NULL,
-            lat REAL NOT NULL,
-            lon REAL NOT NULL,
-            alt REAL NOT NULL,
-            speed REAL NOT NULL,
-            accuracy REAL NOT NULL,
-            heading REAL NOT NULL
-          )''');
-        await db.execute('CREATE INDEX idx_points_day ON points(day, session_id, t)');
-        await db.execute('CREATE INDEX idx_points_session ON points(session_id, t)');
-        await db.execute('''
-          CREATE TABLE day_summaries(
-            day INTEGER PRIMARY KEY,
-            point_count INTEGER NOT NULL,
-            stats TEXT NOT NULL
-          )''');
-      },
+    final f = factory ?? databaseFactory;
+    _db = await f.openDatabase(
+      path ?? p.join(await f.getDatabasesPath(), 'ski_tracker.db'),
+      options: OpenDatabaseOptions(
+        version: schemaVersion,
+        onConfigure: (db) async {
+          // WAL keeps single-row inserts cheap and durable across a kill.
+          await db.rawQuery('PRAGMA journal_mode=WAL');
+        },
+        onCreate: (db, version) async {
+          await _createV1(db);
+          await _upgrade(db, 1);
+        },
+        onUpgrade: (db, oldVersion, newVersion) => _upgrade(db, oldVersion),
+      ),
     );
+  }
+
+  Future<void> close() async {
+    final db = _db;
+    _db = null;
+    await db?.close();
+  }
+
+  static Future<void> _createV1(Database db) async {
+    await db.execute('''
+      CREATE TABLE sessions(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER
+      )''');
+    await db.execute('''
+      CREATE TABLE points(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL,
+        day INTEGER NOT NULL,
+        t INTEGER NOT NULL,
+        lat REAL NOT NULL,
+        lon REAL NOT NULL,
+        alt REAL NOT NULL,
+        speed REAL NOT NULL,
+        accuracy REAL NOT NULL,
+        heading REAL NOT NULL
+      )''');
+    await db.execute('CREATE INDEX idx_points_day ON points(day, session_id, t)');
+    await db.execute('CREATE INDEX idx_points_session ON points(session_id, t)');
+    await db.execute('''
+      CREATE TABLE day_summaries(
+        day INTEGER PRIMARY KEY,
+        point_count INTEGER NOT NULL,
+        stats TEXT NOT NULL
+      )''');
+  }
+
+  /// Bring a database from [oldVersion] to [schemaVersion].
+  ///
+  /// Only ever adds columns and tables: recorded days are never rewritten.
+  /// Each step first checks what is already there, so running it twice (an
+  /// older build was installed in between and reset the version number) is
+  /// harmless. sqflite runs this in one transaction; if it fails, the database
+  /// is left exactly as it was.
+  static Future<void> _upgrade(Database db, int oldVersion) async {
+    if (oldVersion < 2) {
+      if (!await _hasColumn(db, 'points', 'pressure')) {
+        // Barometric pressure in hPa; -1 for everything recorded before.
+        await db.execute('ALTER TABLE points ADD COLUMN pressure REAL NOT NULL DEFAULT -1');
+      }
+      if (!await _hasColumn(db, 'day_summaries', 'analysis_version')) {
+        // 0 never matches a real version, so existing summaries are recomputed once.
+        await db.execute('ALTER TABLE day_summaries ADD COLUMN analysis_version INTEGER NOT NULL DEFAULT 0');
+      }
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS events(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          t INTEGER NOT NULL,
+          src TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          msg TEXT NOT NULL
+        )''');
+    }
+  }
+
+  static Future<bool> _hasColumn(Database db, String table, String column) async {
+    final rows = await db.rawQuery('PRAGMA table_info($table)');
+    return rows.any((r) => r['name'] == column);
   }
 
   Future<int> createSession(int startedAt) => db.insert('sessions', {'started_at': startedAt});
@@ -113,8 +197,11 @@ class AppDatabase {
       'speed': pt.speed,
       'accuracy': pt.accuracy,
       'heading': pt.heading,
+      'pressure': pt.pressure,
     });
   }
+
+  static const _pointColumns = ['t', 'lat', 'lon', 'alt', 'speed', 'accuracy', 'heading', 'pressure'];
 
   static TrackPoint _point(Map<String, Object?> r) => TrackPoint(
         t: r['t'] as int,
@@ -124,15 +211,13 @@ class AppDatabase {
         speed: (r['speed'] as num).toDouble(),
         accuracy: (r['accuracy'] as num).toDouble(),
         heading: (r['heading'] as num).toDouble(),
+        pressure: (r['pressure'] as num?)?.toDouble() ?? -1,
       );
 
   /// All points recorded on [day], grouped by recording, in time order.
   Future<List<SessionTrack>> tracksForDay(int day) async {
     final rows = await db.query('points',
-        columns: ['session_id', 't', 'lat', 'lon', 'alt', 'speed', 'accuracy', 'heading'],
-        where: 'day = ?',
-        whereArgs: [day],
-        orderBy: 'session_id, t, id');
+        columns: ['session_id', ..._pointColumns], where: 'day = ?', whereArgs: [day], orderBy: 'session_id, t, id');
     final out = <SessionTrack>[];
     int? current;
     List<TrackPoint> list = [];
@@ -151,10 +236,7 @@ class AppDatabase {
   /// The points of one recording (those after [afterT]), in time order.
   Future<List<TrackPoint>> pointsForSession(int sessionId, {int afterT = -1}) async {
     final rows = await db.query('points',
-        columns: ['t', 'lat', 'lon', 'alt', 'speed', 'accuracy', 'heading'],
-        where: 'session_id = ? AND t > ?',
-        whereArgs: [sessionId, afterT],
-        orderBy: 't, id');
+        columns: _pointColumns, where: 'session_id = ? AND t > ?', whereArgs: [sessionId, afterT], orderBy: 't, id');
     return [for (final r in rows) _point(r)];
   }
 
@@ -162,7 +244,7 @@ class AppDatabase {
   Future<List<DayRow>> listDays() async {
     final rows = await db.rawQuery('''
       SELECT p.day AS day, COUNT(*) AS n, MIN(p.t) AS t0, MAX(p.t) AS t1,
-             s.point_count AS sn, s.stats AS stats
+             s.point_count AS sn, s.analysis_version AS sv, s.stats AS stats
       FROM points p LEFT JOIN day_summaries s ON s.day = p.day
       GROUP BY p.day ORDER BY p.day DESC''');
     return [
@@ -172,18 +254,32 @@ class AppDatabase {
           r['n'] as int,
           r['t0'] as int,
           r['t1'] as int,
-          (r['stats'] != null && r['sn'] == r['n'])
-              ? DayStats.fromJson(jsonDecode(r['stats'] as String) as Map<String, dynamic>)
-              : null,
+          (r['sn'] == r['n'] && r['sv'] == analysisVersion) ? _stats(r['stats']) : null,
         ),
     ];
   }
 
-  /// Cache the stats of [day]; [rawPointCount] (rows in `points`) is what
-  /// [listDays] compares against to know whether the cache is still current.
+  static DayStats? _stats(Object? json) {
+    if (json is! String) return null;
+    try {
+      return DayStats.fromJson(jsonDecode(json) as Map<String, dynamic>);
+    } catch (_) {
+      // Written by a build with other fields: recompute rather than fail.
+      return null;
+    }
+  }
+
+  /// Cache the stats of [day]. [listDays] trusts them only while the day still
+  /// has [rawPointCount] rows in `points` and the classifier is the one that
+  /// produced them ([analysisVersion]).
   Future<void> saveDaySummary(int day, int rawPointCount, DayStats stats) => db.insert(
         'day_summaries',
-        {'day': day, 'point_count': rawPointCount, 'stats': jsonEncode(stats.toJson())},
+        {
+          'day': day,
+          'point_count': rawPointCount,
+          'stats': jsonEncode(stats.toJson()),
+          'analysis_version': analysisVersion,
+        },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
 
@@ -194,5 +290,44 @@ class AppDatabase {
       await txn.rawDelete(
           'DELETE FROM sessions WHERE ended_at IS NOT NULL AND id NOT IN (SELECT DISTINCT session_id FROM points)');
     });
+  }
+
+  /// Append a line to the diagnostics log.
+  Future<void> insertEvent(int t, String source, String kind, String message) =>
+      db.insert('events', {'t': t, 'src': source, 'kind': kind, 'msg': message});
+
+  /// The newest [limit] lines of the diagnostics log, oldest first.
+  Future<List<EventRow>> events({int limit = maxEvents}) async {
+    final rows = await db.query('events', orderBy: 'id DESC', limit: limit);
+    return [
+      for (final r in rows.reversed)
+        EventRow(r['t'] as int, r['src'] as String, r['kind'] as String, r['msg'] as String),
+    ];
+  }
+
+  /// Keep only the newest [keep] lines of the diagnostics log.
+  Future<void> pruneEvents({int keep = maxEvents}) =>
+      db.rawDelete('DELETE FROM events WHERE id <= (SELECT MAX(id) FROM events) - ?', [keep]);
+
+  /// The newest [limit] recordings with their point counts, newest first.
+  Future<List<SessionSummary>> sessionSummaries({int limit = 30}) async {
+    final rows = await db.rawQuery('''
+      SELECT s.id AS id, s.started_at AS t0, s.ended_at AS t1,
+             (SELECT COUNT(*) FROM points p WHERE p.session_id = s.id) AS n,
+             (SELECT MIN(t) FROM points p WHERE p.session_id = s.id) AS first,
+             (SELECT MAX(t) FROM points p WHERE p.session_id = s.id) AS last,
+             (SELECT COUNT(*) FROM points p WHERE p.session_id = s.id AND p.pressure >= 0) AS np
+      FROM sessions s ORDER BY s.id DESC LIMIT ?''', [limit]);
+    return [
+      for (final r in rows)
+        SessionSummary(r['id'] as int, r['t0'] as int, r['t1'] as int?, r['n'] as int, r['first'] as int?,
+            r['last'] as int?, r['np'] as int),
+    ];
+  }
+
+  /// Days that have data, oldest first.
+  Future<List<int>> dayKeys() async {
+    final rows = await db.rawQuery('SELECT DISTINCT day FROM points ORDER BY day');
+    return [for (final r in rows) r['day'] as int];
   }
 }
