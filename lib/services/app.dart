@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -22,6 +23,12 @@ class App {
 
   App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes);
 
+  /// Assemble an app from parts without touching any plugin (widget tests).
+  @visibleForTesting
+  App.forTesting(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes) {
+    instance = this;
+  }
+
   static late App instance;
 
   static Future<App> create() async {
@@ -39,7 +46,7 @@ class App {
     // Piste names are a nicety: load them without holding up startup.
     pistes.addListener(() => tracking.pisteIndex = pistes.index);
     pistes.load();
-    await friends.init();
+    await friends.init(support);
     await tracking.init();
     return app;
   }

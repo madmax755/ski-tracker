@@ -185,8 +185,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Container(
-            decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
+          Material(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
             child: SwitchListTile(
               value: app.settings.sharingEnabled,
               onChanged: (v) => app.friends.setSharing(v),

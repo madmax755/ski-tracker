@@ -21,6 +21,7 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryScreenState extends State<HistoryScreen> {
   List<DayRow>? _days;
   final Map<int, DayStats> _computed = {};
+  String? _error;
 
   @override
   void initState() {
@@ -37,15 +38,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Future<void> _load() async {
     final app = App.instance;
-    final days = await app.db.listDays();
-    if (!mounted) return;
-    setState(() => _days = days);
-    // Fill in summaries that are missing or out of date, one day at a time.
-    for (final d in days) {
-      if (d.stats != null) continue;
-      final a = await app.tracking.analyseDay(d.day);
+    try {
+      final days = await app.db.listDays();
       if (!mounted) return;
-      setState(() => _computed[d.day] = a.stats);
+      setState(() {
+        _days = days;
+        _error = null;
+      });
+      // Fill in summaries that are missing or out of date, one day at a time.
+      for (final d in days) {
+        if (d.stats != null) continue;
+        final a = await app.tracking.analyseDay(d.day);
+        if (!mounted) return;
+        setState(() => _computed[d.day] = a.stats);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
     }
   }
 
@@ -54,7 +62,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final days = _days;
     return SafeArea(
       child: days == null
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: _error == null
+                  ? const CircularProgressIndicator()
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text('Could not read history:\n$_error',
+                          textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
+                    ),
+            )
           : days.isEmpty
               ? const Center(
                   child: Padding(

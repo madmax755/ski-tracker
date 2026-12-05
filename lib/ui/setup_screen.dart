@@ -133,13 +133,13 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
                 Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
                 Text(detail, style: const TextStyle(fontSize: 14, color: AppColors.textDim)),
+                if (!ok) ...[
+                  const SizedBox(height: 8),
+                  FilledButton(onPressed: onTap, child: Text(action)),
+                ],
               ],
             ),
           ),
-          if (!ok) ...[
-            const SizedBox(width: 8),
-            FilledButton(onPressed: onTap, child: Text(action)),
-          ],
         ],
       ),
     );

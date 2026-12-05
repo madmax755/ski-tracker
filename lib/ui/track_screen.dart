@@ -175,16 +175,19 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
       ),
       child: Column(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(recording ? activityIcon(activity) : Icons.stop_circle_outlined, color: color, size: 34),
-              const SizedBox(width: 10),
-              Text(
-                recording ? activityLabel(activity) : 'READY',
-                style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: color),
-              ),
-            ],
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(recording ? activityIcon(activity) : Icons.stop_circle_outlined, color: color, size: 34),
+                const SizedBox(width: 10),
+                Text(
+                  recording ? activityLabel(activity) : 'READY',
+                  style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: color),
+                ),
+              ],
+            ),
           ),
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -224,14 +227,17 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         ),
         onPressed: _busy ? null : (recording ? _stop : _start),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(recording ? Icons.stop_rounded : Icons.play_arrow_rounded, size: 52),
-            const SizedBox(width: 8),
-            Text(recording ? 'STOP' : 'START',
-                style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900, letterSpacing: 2)),
-          ],
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(recording ? Icons.stop_rounded : Icons.play_arrow_rounded, size: 52),
+              const SizedBox(width: 8),
+              Text(recording ? 'STOP' : 'START',
+                  style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900, letterSpacing: 2)),
+            ],
+          ),
         ),
       ),
     );

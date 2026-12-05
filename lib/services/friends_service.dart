@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../core/friends/api.dart';
 import '../core/friends/friend_sync.dart';
@@ -33,8 +32,8 @@ class FriendsService extends ChangeNotifier {
 
   FriendsService(this.settings, this.tracking);
 
-  Future<void> init() async {
-    final dir = await getApplicationSupportDirectory();
+  /// [dir] is where the offline queue file lives.
+  Future<void> init(Directory dir) async {
     engine = FriendSyncEngine(
       api: api,
       queue: PositionQueue(File(p.join(dir.path, 'friend_queue.json'))),
