@@ -74,7 +74,7 @@ void main() {
       expect(find.text('START'), findsOneWidget);
       expect(find.text('READY'), findsOneWidget);
       expect(find.text('TODAY'), findsOneWidget);
-      expect(find.text('RUNS'), findsOneWidget);
+      expect(find.text('Nothing recorded yet today'), findsOneWidget);
       await tester.drag(find.byType(ListView), const Offset(0, -600));
       await tester.pump();
       expect(tester.takeException(), isNull);
