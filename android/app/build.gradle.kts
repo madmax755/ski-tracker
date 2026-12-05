@@ -17,7 +17,8 @@ if (hasReleaseKey) {
 
 android {
     namespace = "com.maxkendall.skitracker"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android needs API 37 to compile against.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The recording notification icon is looked up by name at runtime (by the geolocator
+     plugin), so the resource shrinker cannot see that it is used. Without this it would be
+     stripped from release builds and the foreground service could not show its notification. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_recording,@mipmap/ic_launcher" />
