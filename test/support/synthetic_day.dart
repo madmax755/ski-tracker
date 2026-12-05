@@ -178,6 +178,16 @@ class SyntheticDayGenerator {
     }
   }
 
+  /// Ride a gondola DOWN: dead straight, constant speed.
+  void liftDown({required double dropM, double speed = 5.5, double vertRate = 1.4, double bearingDeg = 20}) {
+    truth.liftCount++;
+    final seconds = (dropM / vertRate).round();
+    for (int i = 0; i < seconds; i++) {
+      // A touch of sway and pylon slow-downs, as on a real cabin.
+      _step(_Kind.lift, speed * (1 + 0.03 * math.sin(i / 25.0)), -vertRate, bearingDeg);
+    }
+  }
+
   /// Ski down [dropM] with linked turns. [speed] is the average, the actual
   /// speed oscillates by +/-[speedVariation] (fraction). [slope] is the vertical
   /// metres lost per metre travelled horizontally.

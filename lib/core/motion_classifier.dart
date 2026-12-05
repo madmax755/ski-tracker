@@ -74,6 +74,31 @@ class ClassifierConfig {
   /// Live state falls back to idle when the last fix is older than this.
   final int liveStaleMs;
 
+  /// Riding a gondola DOWN looks like skiing to the altitude logic. It is
+  /// recognised only when the descent is machine-like: for at least
+  /// [minDownLiftDurationMs] the speed (measured over [downLiftBlockMs] blocks)
+  /// stays between [downLiftMinSpeed] and [downLiftMaxSpeed] with the fastest
+  /// block at most [downLiftSpeedRatio] times the slowest, every block heads
+  /// within [downLiftMaxBearingDevDeg] of the first, the path is straight
+  /// ([downLiftMinStraightness], 90 % of fixes within [downLiftMaxLateralM] of
+  /// the line, course steady) and it drops at least [minDownLiftDropM].
+  /// Deliberately strict: a real run must never be taken for a lift.
+  final bool detectDownLifts;
+  final int downLiftBlockMs;
+  final int minDownLiftDurationMs;
+  final double minDownLiftDropM;
+  final double downLiftMinSpeed;
+  final double downLiftMaxSpeed;
+  final double downLiftSpeedRatio;
+  final double downLiftMaxBearingDevDeg;
+  final double downLiftMinStraightness;
+  final double downLiftMaxLateralM;
+
+  /// Minimum average steepness (drop / distance). Holding a slow, constant
+  /// speed in a straight line on a slope this steep is only possible in a
+  /// cabin; gentle cat tracks, where skiers do glide steadily, are excluded.
+  final double downLiftMinGrade;
+
   const ClassifierConfig({
     this.maxAccuracyM = 40,
     this.maxPlausibleSpeed = 70,
@@ -100,6 +125,17 @@ class ClassifierConfig {
     this.minRunDistanceM = 100,
     this.verticalDeadbandM = 3,
     this.liveStaleMs = 20000,
+    this.detectDownLifts = true,
+    this.downLiftBlockMs = 20000,
+    this.minDownLiftDurationMs = 180000,
+    this.minDownLiftDropM = 80,
+    this.downLiftMinSpeed = 2.5,
+    this.downLiftMaxSpeed = 8.5,
+    this.downLiftSpeedRatio = 1.3,
+    this.downLiftMaxBearingDevDeg = 12,
+    this.downLiftMinStraightness = 0.99,
+    this.downLiftMaxLateralM = 12,
+    this.downLiftMinGrade = 0.15,
   });
 }
 
@@ -117,7 +153,7 @@ class Segment {
   /// Sum of descents (runs) in metres.
   final double verticalDropM;
 
-  /// Net climb (lifts) in metres.
+  /// Net climb (lifts) in metres; negative for a lift ridden downhill.
   final double verticalGainM;
   final double maxSpeed;
 
@@ -343,44 +379,38 @@ class MotionClassifier {
 
   /// Remove unusable fixes. Input must be in recording order.
   List<TrackPoint> clean(List<TrackPoint> raw) {
-    final out = <TrackPoint>[];
-    int rejectedInARow = 0;
-    for (final p in raw) {
-      if (p.accuracy > config.maxAccuracyM) continue;
-      if (!p.lat.isFinite || !p.lon.isFinite || !p.alt.isFinite) continue;
-      if (out.isNotEmpty) {
-        final prev = out.last;
-        final dt = p.t - prev.t;
-        if (dt <= 0) continue;
-        final d = haversine(prev.lat, prev.lon, p.lat, p.lon);
-        // A jump needing an impossible speed is a bad fix. If several fixes in a
-        // row "teleport", the earlier accepted fix was the bad one: resync.
-        if (d / (dt / 1000.0) > config.maxPlausibleSpeed && d > 30 && rejectedInARow < 3) {
-          rejectedInARow++;
-          continue;
-        }
-      }
-      rejectedInARow = 0;
-      out.add(p);
-    }
-    return out;
+    final cleaner = TrackCleaner(config);
+    return [
+      for (final p in raw)
+        if (cleaner.accept(p)) p,
+    ];
   }
 
-  TrackAnalysis analyze(List<TrackPoint> raw) {
-    final pts = clean(raw);
+  /// Classify a raw recording.
+  TrackAnalysis analyze(List<TrackPoint> raw) => analyzeClean(clean(raw));
+
+  /// Classify already-cleaned fixes.
+  ///
+  /// With [start] > 0 the fixes before it are context only: they feed the
+  /// smoothing windows, but segments and stats cover [start] onwards, exactly
+  /// as if a lift had ended at [start]. [IncrementalAnalyzer] uses this to
+  /// re-classify just the recent part of a long recording.
+  TrackAnalysis analyzeClean(List<TrackPoint> pts, {int start = 0}) {
     final n = pts.length;
     if (n == 0) return TrackAnalysis.empty;
-    if (n == 1) {
+    if (start < 0 || start >= n) throw RangeError.range(start, 0, n - 1, 'start');
+    if (n - start == 1) {
+      final p = pts[n - 1];
       return TrackAnalysis(
         points: pts,
-        altitude: [pts[0].alt],
-        speed: [math.max(0.0, pts[0].speed)],
+        altitude: [for (final q in pts) q.alt],
+        speed: [for (final q in pts) math.max(0.0, q.speed)],
         segments: const [],
         stats: DayStats(
-          maxAltitudeM: pts[0].alt,
-          minAltitudeM: pts[0].alt,
-          firstTime: pts[0].t,
-          lastTime: pts[0].t,
+          maxAltitudeM: p.alt,
+          minAltitudeM: p.alt,
+          firstTime: p.t,
+          lastTime: p.t,
           pointCount: 1,
         ),
         config: config,
@@ -398,23 +428,23 @@ class MotionClassifier {
     _windowRates(pts, alt, cum, hSpeed, vRate);
     final speed = _robustSpeed(pts, cum, hSpeed);
 
-    final lifts = _findLifts(pts, alt, cum, hSpeed, vRate);
+    final lifts = _findLifts(pts, alt, cum, hSpeed, vRate, start);
     final segments = <Segment>[];
 
-    int cursor = 0;
+    int cursor = start;
     for (final l in lifts) {
-      _classifyBetweenLifts(pts, alt, cum, speed, cursor, l.start, segments);
+      _classifyRegion(pts, alt, cum, speed, cursor, l.start, segments);
       segments.add(_liftSegment(pts, alt, cum, speed, l.start, l.end));
       cursor = l.end;
     }
-    _classifyBetweenLifts(pts, alt, cum, speed, cursor, n - 1, segments);
+    _classifyRegion(pts, alt, cum, speed, cursor, n - 1, segments);
 
     return TrackAnalysis(
       points: pts,
       altitude: alt,
       speed: speed,
       segments: segments,
-      stats: _stats(pts, alt, segments),
+      stats: statsFor(pts, alt, segments, start, n - 1),
       config: config,
       tailVertRate: _tailVertRate(pts, alt),
       tailSpeed: _tailSpeed(pts, cum, speed),
@@ -613,12 +643,12 @@ class MotionClassifier {
   // ---- lifts -----------------------------------------------------------
 
   List<_Range> _findLifts(List<TrackPoint> pts, List<double> alt, List<double> cum,
-      List<double> hSpeed, List<double> vRate) {
+      List<double> hSpeed, List<double> vRate, int from) {
     final n = pts.length;
     final candidates = <_Range>[];
     bool inLift = false;
     int start = 0, lastUp = 0;
-    for (int i = 0; i < n; i++) {
+    for (int i = from; i < n; i++) {
       if (!inLift) {
         if (vRate[i] >= config.liftEnterVertRate && hSpeed[i] >= config.minLiftSpeed) {
           inLift = true;
@@ -661,7 +691,7 @@ class MotionClassifier {
     }
 
     final lifts = <_Range>[];
-    int floor = 0; // lifts may not overlap the previous one
+    int floor = from; // lifts may not overlap the previous one
     for (final c in merged) {
       // The windowed rate blurs the ends by a few seconds: snap the start to the
       // lowest and the end to the highest nearby smoothed altitude.
@@ -723,6 +753,121 @@ class MotionClassifier {
   }
 
   // ---- runs and idle ---------------------------------------------------
+
+  /// Classify the fixes [a]..[b] (inclusive) that lie between two uphill
+  /// lifts: first carve out any lift ridden downhill, then runs and idle time.
+  void _classifyRegion(List<TrackPoint> pts, List<double> alt, List<double> cum, List<double> speed,
+      int a, int b, List<Segment> out) {
+    int cursor = a;
+    if (config.detectDownLifts) {
+      for (final d in _findDownLifts(pts, alt, cum, a, b)) {
+        _classifyBetweenLifts(pts, alt, cum, speed, cursor, d.start, out);
+        out.add(_liftSegment(pts, alt, cum, speed, d.start, d.end));
+        cursor = d.end;
+      }
+    }
+    _classifyBetweenLifts(pts, alt, cum, speed, cursor, b, out);
+  }
+
+  /// Machine-like descents inside [a]..[b]; see [ClassifierConfig.detectDownLifts].
+  List<_Range> _findDownLifts(List<TrackPoint> pts, List<double> alt, List<double> cum, int a, int b) {
+    final out = <_Range>[];
+    if (b <= a || pts[b].t - pts[a].t < config.minDownLiftDurationMs) return out;
+    // Cut the stretch into blocks of ~downLiftBlockMs; chords between block
+    // ends are long enough that GPS jitter hardly affects speed or bearing.
+    final edge = <int>[a];
+    for (int i = a + 1; i <= b; i++) {
+      if (pts[i].t - pts[edge.last].t >= config.downLiftBlockMs) edge.add(i);
+    }
+    final m = edge.length - 1;
+    if (m < 2) return out;
+    final v = List<double>.filled(m, 0);
+    final len = List<double>.filled(m, 0);
+    final brg = List<double>.filled(m, 0);
+    for (int j = 0; j < m; j++) {
+      final p = pts[edge[j]], q = pts[edge[j + 1]];
+      len[j] = haversine(p.lat, p.lon, q.lat, q.lon);
+      v[j] = len[j] / ((q.t - p.t) / 1000.0);
+      brg[j] = bearing(p.lat, p.lon, q.lat, q.lon);
+    }
+    bool speedOk(double x) => x >= config.downLiftMinSpeed && x <= config.downLiftMaxSpeed;
+    int i = 0;
+    while (i < m) {
+      if (!speedOk(v[i])) {
+        i++;
+        continue;
+      }
+      int j = i;
+      double minV = v[i], maxV = v[i], path = len[i];
+      while (j + 1 < m) {
+        final nv = v[j + 1];
+        if (!speedOk(nv)) break;
+        final lo = math.min(minV, nv), hi = math.max(maxV, nv);
+        if (hi > lo * config.downLiftSpeedRatio) break;
+        final dev = ((brg[j + 1] - brg[i] + 540) % 360 - 180).abs();
+        if (dev > config.downLiftMaxBearingDevDeg) break;
+        minV = lo;
+        maxV = hi;
+        j++;
+        path += len[j];
+      }
+      int s = edge[i], e = edge[j + 1];
+      final net = haversine(pts[s].lat, pts[s].lon, pts[e].lat, pts[e].lon);
+      if (pts[e].t - pts[s].t >= config.minDownLiftDurationMs &&
+          alt[s] - alt[e] >= config.minDownLiftDropM &&
+          path > 0 &&
+          net / path >= config.downLiftMinStraightness &&
+          (alt[s] - alt[e]) / net >= config.downLiftMinGrade &&
+          _followsStraightLine(pts, s, e)) {
+        // Blocks are coarse: grow the ends fix by fix while the motion still
+        // matches (still moving, no gap), up to one block each way.
+        final floor = out.isEmpty ? a : out.last.end;
+        bool fits(int k) {
+          final dt = (pts[k + 1].t - pts[k].t) / 1000.0;
+          if (dt <= 0 || dt > 10) return false;
+          return _moving(pts, cum, k);
+        }
+
+        while (s > floor && pts[edge[i]].t - pts[s - 1].t <= config.downLiftBlockMs && fits(s - 1)) {
+          s--;
+        }
+        while (e < b && pts[e + 1].t - pts[edge[j + 1]].t <= config.downLiftBlockMs && fits(e)) {
+          e++;
+        }
+        out.add(_Range(s, e));
+        // Continue with the first block that starts at or after the lift's end.
+        i = j + 1;
+        while (i < m && edge[i] < e) {
+          i++;
+        }
+      } else {
+        i++;
+      }
+    }
+    return out;
+  }
+
+  /// A cabin on a cable travels in a straight line and never turns: nearly
+  /// every fix lies close to the line from [s] to [e], and the receiver's
+  /// course (when it reports one) stays on that line's bearing. A skier making
+  /// even gentle, regular turns fails one or the other.
+  bool _followsStraightLine(List<TrackPoint> pts, int s, int e) {
+    final p = pts[s], q = pts[e];
+    final line = bearing(p.lat, p.lon, q.lat, q.lon);
+    int total = 0, near = 0, withCourse = 0, onCourse = 0;
+    for (int k = s; k <= e; k++) {
+      total++;
+      if (distanceToSegment(pts[k].lat, pts[k].lon, p.lat, p.lon, q.lat, q.lon) <= config.downLiftMaxLateralM) near++;
+      final h = pts[k].heading;
+      if (h >= 0) {
+        withCourse++;
+        if (((h - line + 540) % 360 - 180).abs() <= config.downLiftMaxBearingDevDeg) onCourse++;
+      }
+    }
+    if (near < total * 0.9) return false;
+    if (withCourse >= total * 0.5 && onCourse < withCourse * 0.8) return false;
+    return true;
+  }
 
   /// Classify the fixes [a]..[b] (inclusive) that lie between two lifts.
   void _classifyBetweenLifts(List<TrackPoint> pts, List<double> alt, List<double> cum,
@@ -818,7 +963,8 @@ class MotionClassifier {
     return net / wdt >= config.idleSpeed;
   }
 
-  DayStats _stats(List<TrackPoint> pts, List<double> alt, List<Segment> segments) {
+  /// Totals for [segments], which must lie within fixes [from]..[to] of [pts].
+  DayStats statsFor(List<TrackPoint> pts, List<double> alt, Iterable<Segment> segments, int from, int to) {
     double top = 0, vert = 0, dist = 0, liftVert = 0, liftDist = 0;
     int runs = 0, lifts = 0, skiMs = 0, liftMs = 0;
     for (final s in segments) {
@@ -832,18 +978,19 @@ class MotionClassifier {
         case SegmentType.lift:
           lifts++;
           liftMs += s.durationMs;
-          liftVert += s.verticalGainM;
+          if (s.verticalGainM > 0) liftVert += s.verticalGainM;
           liftDist += s.distanceM;
         case SegmentType.idle:
           break;
       }
     }
-    double maxAlt = alt[0], minAlt = alt[0];
-    for (final a in alt) {
+    double maxAlt = alt[from], minAlt = alt[from];
+    for (int i = from; i <= to; i++) {
+      final a = alt[i];
       if (a > maxAlt) maxAlt = a;
       if (a < minAlt) minAlt = a;
     }
-    final total = pts.last.t - pts.first.t;
+    final total = pts[to].t - pts[from].t;
     return DayStats(
       topSpeed: top,
       verticalDescentM: vert,
@@ -857,10 +1004,40 @@ class MotionClassifier {
       minAltitudeM: minAlt,
       liftVerticalM: liftVert,
       liftDistanceM: liftDist,
-      firstTime: pts.first.t,
-      lastTime: pts.last.t,
-      pointCount: pts.length,
+      firstTime: pts[from].t,
+      lastTime: pts[to].t,
+      pointCount: to - from + 1,
     );
+  }
+}
+
+/// Stateful version of [MotionClassifier.clean]: feed fixes in recording order.
+class TrackCleaner {
+  final ClassifierConfig config;
+  TrackPoint? _last;
+  int _rejectedInARow = 0;
+
+  TrackCleaner([this.config = const ClassifierConfig()]);
+
+  /// Whether [p] is usable (accurate enough, in order, not a teleport).
+  bool accept(TrackPoint p) {
+    if (p.accuracy > config.maxAccuracyM) return false;
+    if (!p.lat.isFinite || !p.lon.isFinite || !p.alt.isFinite) return false;
+    final prev = _last;
+    if (prev != null) {
+      final dt = p.t - prev.t;
+      if (dt <= 0) return false;
+      final d = haversine(prev.lat, prev.lon, p.lat, p.lon);
+      // A jump needing an impossible speed is a bad fix. If several fixes in a
+      // row "teleport", the earlier accepted fix was the bad one: resync.
+      if (d / (dt / 1000.0) > config.maxPlausibleSpeed && d > 30 && _rejectedInARow < 3) {
+        _rejectedInARow++;
+        return false;
+      }
+    }
+    _rejectedInARow = 0;
+    _last = p;
+    return true;
   }
 }
 

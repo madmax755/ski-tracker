@@ -189,6 +189,68 @@ void main() {
     });
   });
 
+  group('lifts ridden downhill', () {
+    test('a gondola ride down is a lift, not a run', () {
+      for (final seed in [1, 2, 3, 4, 5, 6, 7, 8]) {
+        final g = SyntheticDayGenerator(seed: seed);
+        g.idle(60);
+        g.lift(gainM: 600, speed: 6, vertRate: 1.5, bearingDeg: 200);
+        g.idle(60);
+        g.ski(dropM: 300, speed: 13, countRun: true);
+        g.shuffle(30);
+        g.idle(120);
+        g.liftDown(dropM: 300); // ~3.5 min back to the village
+        g.shuffle(20);
+        g.idle(60);
+        final day = g.build();
+        final a = classifier.analyze(day.points);
+        final reason = 'seed $seed: ${a.segments.map((x) => '${x.type.name}(${x.verticalGainM.round()}/${x.verticalDropM.round()})').join(' ')}';
+        expect(a.stats.liftCount, 2, reason: reason);
+        expect(a.stats.runCount, 1, reason: reason);
+        expect(a.stats.verticalDescentM, closeTo(300, 25), reason: reason);
+        final down = a.lifts.last;
+        expect(down.verticalGainM, lessThan(-200), reason: reason);
+        // Only uphill lifts count towards lift vertical.
+        expect(a.stats.liftVerticalM, closeTo(600, 30), reason: reason);
+        expect(a.stats.topSpeed, greaterThan(11), reason: reason);
+      }
+    });
+
+    test('real skiing is never taken for a lift', () {
+      for (final seed in [1, 2, 3, 4, 5, 6, 7, 8]) {
+        final g = SyntheticDayGenerator(seed: seed);
+        g.lift(gainM: 900, speed: 6, vertRate: 1.5);
+        g.idle(30);
+        // A long, dead-straight green road: slow, but speed drifts as on snow.
+        g.ski(dropM: 150, speed: 6, slope: 0.12, speedVariation: 0.2, turnDeg: 0, countRun: true);
+        // Gliding a gentle cat track: steady and straight for 5 minutes, but
+        // far too flat for a gondola.
+        g.schuss(seconds: 300, speed: 6, slope: 0.08);
+        // Steep piste with even, regular turns at very constant speed.
+        g.ski(dropM: 250, speed: 7, slope: 0.25, speedVariation: 0.05, turnDeg: 25);
+        // A fast straight schuss: steady but well above any gondola's speed.
+        g.schuss(seconds: 200, speed: 14, slope: 0.1);
+        g.idle(60);
+        final a = classifier.analyze(g.build().points);
+        final reason = 'seed $seed: ${a.segments.map((x) => x.type.name).join(' ')}';
+        expect(a.stats.liftCount, 1, reason: reason);
+        expect(a.stats.runCount, 1, reason: reason);
+      }
+      // And none of the 40-seed full days (cat track, drag lift, schuss...) gains a lift.
+    });
+
+    test('can be switched off', () {
+      final g = SyntheticDayGenerator(seed: 1);
+      g.lift(gainM: 400, speed: 6, vertRate: 1.5);
+      g.idle(60);
+      g.liftDown(dropM: 400);
+      g.idle(60);
+      final off = const MotionClassifier(ClassifierConfig(detectDownLifts: false)).analyze(g.build().points);
+      expect(off.stats.liftCount, 1);
+      expect(off.stats.runCount, 1);
+    });
+  });
+
   group('live activity', () {
     List<TrackPoint> upTo(List<TrackPoint> pts, int tMs) => pts.where((p) => p.t <= tMs).toList();
 
