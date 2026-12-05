@@ -8,6 +8,7 @@ import '../data/database.dart';
 import '../data/settings.dart';
 import 'friends_service.dart';
 import 'piste_service.dart';
+import 'recorder_link.dart';
 import 'tile_cache.dart';
 import 'tracking_service.dart';
 
@@ -39,7 +40,10 @@ class App {
     final support = await getApplicationSupportDirectory();
     final tiles = TileStore(Directory(p.join(support.path, 'tiles')));
     final pistes = PisteService(support);
-    final tracking = TrackingService(db, settings);
+    final RecorderLink link = Platform.isAndroid
+        ? AndroidServiceLink()
+        : LocalRecorderLink(db: db, settings: settings, supportDir: support);
+    final tracking = TrackingService(db, settings, link: link);
     final friends = FriendsService(settings, tracking);
     final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes);
     instance = app;

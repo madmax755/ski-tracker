@@ -9,9 +9,11 @@ Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-lo
 
 ## Features
 
-- **Background recording.** Android: foreground service (type `location`) with an ongoing
-  notification and a wake lock. iOS: background location updates with the blue indicator. Every fix is
-  written to SQLite as it arrives; if the app is killed, reopening it resumes the same recording.
+- **Background recording.** Android: a foreground service (type `location`) with its own Dart
+  isolate owns the GPS stream and writes every fix straight to SQLite, so recording carries on when
+  the app is swiped away from Recents or Android destroys the activity; reopening the app picks the
+  recording up from the database. The ongoing notification shows "Recording · 6 runs · 3120 m
+  vertical" and has a **Stop** button. iOS: background location updates with the blue indicator.
 - **Automatic lift / run / idle detection** from altitude trend and speed (details below).
 - **Stats, live and per day:** runs, top speed, vertical descent, ski distance, lifts, max altitude,
   lift vertical, time skiing / on lifts / idle, and a per-run list (vertical, distance, max and
@@ -41,7 +43,8 @@ Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-lo
      activity** (and **Allow auto-launch** if shown).
    - *Settings → Battery → Battery optimisation*: set Ski Tracker to **Don't optimise**.
    - In Recents, long-press the Ski Tracker card (or tap ⋮) and choose **Lock**.
-   - Don't swipe the app away from Recents while recording, and avoid extreme power-saving mode.
+   - Swiping the app away from Recents is fine (the notification stays and recording continues),
+     but **Force stop** ends it, and extreme power-saving mode may too.
 5. Before the trip, on Wi-Fi: **Settings → Download Three Valleys for offline** and **Piste and lift
    names**.
 
@@ -66,8 +69,12 @@ the app. A free Apple ID allows at most 3 sideloaded apps per device.
 
 ## How lift / run detection works
 
-All of it is pure Dart in `lib/core/motion_classifier.dart` (no Flutter imports), and the whole
-recording is re-classified from the raw points each time, so the live view and history always agree.
+All of it is pure Dart in `lib/core/motion_classifier.dart` (no Flutter imports). History and the
+saved day totals always come from classifying the whole stored day. While recording, the live view
+uses `lib/core/incremental_analyzer.dart`: everything up to the last lift that finished more than
+10 minutes ago is frozen and only the part after it is re-classified (tests check that this gives
+the same result as the full pass). It runs at most every 3 s and only while the app is on screen;
+the recording service refreshes its own copy every 30 s for the notification.
 
 1. **Clean.** Drop fixes with accuracy worse than 40 m, out-of-order timestamps and "teleports"
    (implied speed above 70 m/s).
@@ -90,7 +97,12 @@ recording is re-classified from the raw points each time, so the live view and h
    during a stop is not counted as descent.
 6. **Speed.** Uses the receiver's Doppler speed, median-filtered over 5 fixes and capped by what the
    positions imply, so a bad reading can't become your top speed. Top speed only counts inside runs.
-7. **Live state.** The newest segment plus a provisional rule (climbing for the last 20 s → "on a
+7. **Lifts ridden down.** A descent is labelled a lift (shown with ↓, not counted as a run) only
+   when it looks mechanical: at least 3 minutes and 80 m down at a near-constant 2.5–8.5 m/s, on a
+   dead-straight line (90 % of fixes within 12 m of it), steeper than 15 %. Skiers do not hold a
+   constant speed on a ruler-straight line for that long, so real runs are not at risk; a gondola
+   with a bend or a mid-station slowdown is simply left as a run.
+8. **Live state.** The newest segment plus a provisional rule (climbing for the last 20 s → "on a
    lift") so the display reacts before a lift is formally confirmed.
 
 Tested against a synthetic ski day (`test/support/synthetic_day.dart`): chairlift, gondola with
@@ -103,17 +115,19 @@ seeds.
 - **Friends tab → Create a group** gives a code like `7KQ2-M4XD`; friends use **Join with a code**.
   No accounts. Anyone with the code can join, so share it privately.
 - Your position is sent only while you are **recording**, in a group, and **Share my position** is on.
-  It rides on the recording's GPS stream (no extra GPS use): one update every 20 s, every 60 s when
-  the battery is under 20 %. While you stand still a heartbeat keeps your "last seen" fresh.
+  It is sent by the recorder itself (so also with the app swiped away) from the recording's GPS
+  stream: one update every 20 s, every 60 s when the battery is under 20 %. While you stand still a
+  heartbeat keeps your "last seen" fresh.
 - **Offline:** updates go into a small queue stored on the phone. Failed sends back off (5 s, 10 s,
   … up to 5 min). When signal returns only the newest 5 queued positions are sent and the rest are
   dropped. The Friends tab and the map show *Online* or *Offline · last synced …*.
-- The friend list is refreshed every 20 s while the map or Friends tab is open, or while recording.
+- The friend list is refreshed every 20 s while the map or Friends tab is on screen. No two requests
+  are ever sent less than 3 s apart, so a phone stays far below the server's rate limit.
   Tap a friend in the list or on the map to centre on them.
 - The server keeps only the latest position and a 15-minute trail per member, forgets positions
   after 2 hours, members after 3 idle days and groups after 14 idle days. Your recorded tracks never
   leave the phone.
-- Server address is editable in Settings (default `https://ski.maxkendall.com`). See
+- Server address is editable in Settings (default `https://ski-tracker.maxkendall.com`). See
   [`server/README.md`](server/README.md) for the API and deployment.
 
 ## Project layout
@@ -122,7 +136,8 @@ seeds.
 lib/core/        pure Dart, unit tested: classifier, stats, GPX, piste matching, tile maths,
                  friends (API client, persistent queue, sync engine)
 lib/data/        SQLite (sqflite) and settings (shared_preferences)
-lib/services/    GPS recording, friend sync wiring, tile cache + offline download, piste data
+lib/services/    recorder (GPS → SQLite → sharing), its Android service and the UI's link to it,
+                 friend list, tile cache + offline download, piste data
 lib/ui/          screens: Track, Map, History/Day, Friends, Settings, background checklist
 server/          Node 20 friend server (zero dependencies), tests, simulator
 test/            Dart tests and the synthetic ski-day generator
@@ -157,9 +172,14 @@ run `./gradlew --stop` in `android/` after building.
 ## Known limits
 
 - **Not tested on a real phone or on snow yet.** Detection thresholds were tuned on synthetic data.
-- Android stops the recording if the app is swiped away from Recents or force-stopped; reopening
-  resumes it, with a gap. iOS does the same for force-quit apps.
-- Riding a lift **down** is counted as a run (the app cannot tell a gondola descent from skiing).
+- **The swipe-away behaviour has not been verified on a device.** It is built on Android's
+  documented foreground-service behaviour, but OxygenOS can still kill a process it considers
+  abusive; if that happens the service restarts itself and continues the same recording with a gap.
+  A **Force stop**, a reboot, or (on iOS) force-quitting the app ends recording until the app is
+  reopened, which resumes the same recording if less than 6 hours have passed.
+- Riding a lift **down** is recognised only in the clear-cut case (see above); otherwise it counts
+  as a run.
+- A recording that runs past midnight is shown whole on the live screen; History splits it by day.
 - Two lifts taken back to back with less than 90 s and no descent between them count as one lift.
 - A run is lift-to-lift: skiing down, hiking up and skiing again without a lift is one run.
 - Altitude: Android reports height above the ellipsoid, so a fixed correction (default 51 m, right

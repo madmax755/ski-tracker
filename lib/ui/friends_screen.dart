@@ -247,7 +247,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
       icon = Icons.cloud_done;
     } else {
       title = 'Offline';
-      final pending = engine.pendingCount;
+      final pending = App.instance.friends.pendingCount;
       detail = (last == null ? 'Not synced yet' : 'Last synced ${formatAgo(DateTime.now().difference(last).inMilliseconds)}') +
           (pending > 0 ? ' · $pending position${pending == 1 ? '' : 's'} waiting to send' : '');
       color = AppColors.warning;

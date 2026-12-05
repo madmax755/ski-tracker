@@ -228,7 +228,7 @@ class _DayScreenState extends State<DayScreen> {
     final detail = isRun
         ? '${formatMetres(seg.verticalDropM)} m ↓ · ${formatKm(seg.distanceM)} km · '
             'max ${formatKmh(seg.maxSpeed)} · avg ${formatKmh(seg.avgSpeed)} km/h'
-        : '${formatMetres(seg.verticalGainM)} m ↑ · ${formatKm(seg.distanceM)} km';
+        : '${formatMetres(seg.verticalGainM.abs())} m ${seg.verticalGainM < 0 ? '↓' : '↑'} · ${formatKm(seg.distanceM)} km';
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),

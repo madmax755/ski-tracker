@@ -6,6 +6,7 @@ import '../core/format.dart';
 import '../core/motion_classifier.dart';
 import '../services/app.dart';
 import '../services/permissions.dart';
+import '../services/recorder.dart';
 import '../services/tracking_service.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
@@ -77,6 +78,8 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
         case StartFailure.permissionDeniedForever:
           showSnack(context, 'Location permission is blocked. Allow it in the app settings.');
           await Permissions.openAppSettings();
+        case StartFailure.serviceFailed:
+          showSnack(context, app.tracking.gpsProblem ?? 'Could not start recording.');
       }
       await _refreshStatus();
       // First recording: walk through the background-reliability checklist once.
@@ -118,8 +121,6 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
             children: [
               if (status != null && !status.allGood) _warningBanner(status),
               if (tracking.gpsProblem != null) _banner(Icons.gps_off, tracking.gpsProblem!, AppColors.stop),
-              if (tracking.dbErrors > 0)
-                _banner(Icons.error_outline, 'Storage problem: ${tracking.dbErrors} points could not be saved', AppColors.stop),
               _liveCard(tracking, recording, activity),
               const SizedBox(height: 12),
               _startStopButton(recording),
@@ -159,7 +160,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     } else if (fixAt == null) {
       gps = 'Waiting for GPS…';
       gpsColor = AppColors.warning;
-    } else if (acc != null && acc > TrackingService.maxAccuracyM) {
+    } else if (acc != null && acc > Recorder.maxAccuracyM) {
       gps = 'Weak GPS (±${acc.round()} m) – not logging';
       gpsColor = AppColors.warning;
     } else {

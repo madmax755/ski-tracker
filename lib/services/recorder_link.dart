@@ -1,0 +1,186 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:battery_plus/battery_plus.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+
+import '../data/database.dart';
+import '../data/settings.dart';
+import 'android_recorder_task.dart';
+import 'location_sources.dart';
+import 'recorder.dart';
+
+typedef RecorderEventHandler = void Function(Map<Object?, Object?> event);
+
+/// How the UI reaches the [Recorder], wherever it runs.
+abstract class RecorderLink {
+  /// Receives every [RecorderEvents] map.
+  RecorderEventHandler? onEvent;
+
+  Future<bool> isRunning();
+
+  /// Start the recorder (it continues the open session if there is one).
+  /// Returns an error text, or null when it is starting.
+  Future<String?> start();
+
+  /// End the recording for good.
+  Future<void> stop();
+
+  /// Group, name or sharing switch changed: the recorder must re-read them.
+  Future<void> settingsChanged();
+}
+
+/// Android: the recorder lives in a foreground service with its own isolate,
+/// so it carries on when the activity is destroyed or swiped away.
+class AndroidServiceLink extends RecorderLink {
+  Completer<void>? _stopped;
+
+  AndroidServiceLink() {
+    FlutterForegroundTask.init(
+      androidNotificationOptions: AndroidNotificationOptions(
+        channelId: 'recording',
+        channelName: 'Ski day recording',
+        channelDescription: 'Shown while your ski day is being recorded.',
+        // LOW: always visible in the shade and status bar, but silent.
+        channelImportance: NotificationChannelImportance.LOW,
+        priority: NotificationPriority.LOW,
+        onlyAlertOnce: true,
+        showWhen: true,
+      ),
+      iosNotificationOptions: const IOSNotificationOptions(showNotification: false, playSound: false),
+      foregroundTaskOptions: ForegroundTaskOptions(
+        eventAction: ForegroundTaskEventAction.repeat(5000),
+        autoRunOnBoot: false,
+        allowWakeLock: true,
+        allowWifiLock: false,
+        allowAutoRestart: true,
+        stopWithTask: false,
+      ),
+    );
+    FlutterForegroundTask.addTaskDataCallback(_onData);
+  }
+
+  void _onData(Object data) {
+    if (data is! Map) return;
+    if (data[RecorderEvents.type] == RecorderEvents.stopped) {
+      final c = _stopped;
+      if (c != null && !c.isCompleted) c.complete();
+    }
+    onEvent?.call(data);
+  }
+
+  @override
+  Future<bool> isRunning() => FlutterForegroundTask.isRunningService;
+
+  @override
+  Future<String?> start() async {
+    if (await FlutterForegroundTask.isRunningService) return null;
+    final result = await FlutterForegroundTask.startService(
+      serviceId: 4201,
+      serviceTypes: const [ForegroundServiceTypes.location],
+      notificationTitle: recorderNotificationTitle,
+      notificationText: 'Recording',
+      notificationIcon: const NotificationIcon(metaDataName: 'com.maxkendall.skitracker.RECORDING_ICON'),
+      notificationButtons: const [NotificationButton(id: recorderStopButtonId, text: 'Stop')],
+      callback: recorderServiceMain,
+    );
+    return switch (result) {
+      ServiceRequestSuccess() => null,
+      ServiceRequestFailure(:final error) => '$error',
+    };
+  }
+
+  @override
+  Future<void> stop() async {
+    if (!await FlutterForegroundTask.isRunningService) return;
+    final stopped = _stopped = Completer<void>();
+    // Ask the recorder to close the session itself (and send the last
+    // position); it then stops its own service.
+    FlutterForegroundTask.sendDataToTask(RecorderCommands.stop);
+    try {
+      await stopped.future.timeout(const Duration(seconds: 6));
+    } on TimeoutException {
+      // Not answering: take the service down anyway.
+    }
+    _stopped = null;
+    if (await FlutterForegroundTask.isRunningService) {
+      await FlutterForegroundTask.stopService();
+    }
+  }
+
+  @override
+  Future<void> settingsChanged() async {
+    if (await FlutterForegroundTask.isRunningService) {
+      FlutterForegroundTask.sendDataToTask(RecorderCommands.reloadSettings);
+    }
+  }
+}
+
+/// iOS (and anything else): the recorder runs in the UI isolate, which iOS
+/// keeps running in the background while location updates are active.
+class LocalRecorderLink extends RecorderLink {
+  final AppDatabase db;
+  final AppSettings settings;
+  final Directory supportDir;
+  final LocationSource source;
+  final Battery _battery = Battery();
+
+  Recorder? _recorder;
+  Timer? _timer;
+  int _ticks = 0;
+  int? _batteryPercent;
+
+  LocalRecorderLink({required this.db, required this.settings, required this.supportDir, LocationSource? source})
+      : source = source ?? appleLocationSource;
+
+  @override
+  Future<bool> isRunning() async => _recorder?.isRunning ?? false;
+
+  @override
+  Future<String?> start() async {
+    if (_recorder?.isRunning ?? false) return null;
+    final recorder = Recorder(
+      db: db,
+      settings: settings,
+      source: source,
+      emit: (e) => onEvent?.call(e),
+      supportDir: supportDir,
+    );
+    _recorder = recorder;
+    try {
+      await recorder.start();
+    } catch (e) {
+      _recorder = null;
+      return '$e';
+    }
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _tick());
+    return null;
+  }
+
+  Future<void> _tick() async {
+    final recorder = _recorder;
+    if (recorder == null) return;
+    if (_ticks++ % 12 == 0) {
+      try {
+        _batteryPercent = await _battery.batteryLevel;
+      } catch (_) {}
+    }
+    await recorder.tick(batteryPercent: _batteryPercent);
+  }
+
+  @override
+  Future<void> stop() async {
+    _timer?.cancel();
+    _timer = null;
+    final recorder = _recorder;
+    _recorder = null;
+    await recorder?.stop();
+  }
+
+  @override
+  Future<void> settingsChanged() async {
+    // Same isolate, same settings object: only the engine needs telling.
+    await _recorder?.reloadSettings();
+  }
+}

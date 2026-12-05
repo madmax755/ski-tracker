@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'services/app.dart';
@@ -11,6 +12,8 @@ import 'ui/track_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Channel on which the Android recording service reports to the UI.
+  FlutterForegroundTask.initCommunicationPort();
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
   runApp(const SkiTrackerApp());
 }
@@ -99,6 +102,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    // Hidden or screen off: stop classifying and redrawing, just collect.
+    if (state == AppLifecycleState.resumed) {
+      App.instance.tracking.setUiVisible(true);
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      App.instance.tracking.setUiVisible(false);
+    }
     _updateVisibility();
   }
 
@@ -123,8 +132,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return ListenableBuilder(
       listenable: tracking,
       builder: (context, child) => PopScope(
-        // On Android, Back on the first screen would close the activity and
-        // with it the recording. While recording, Back does nothing.
+        // Back on the first screen would close the activity. The recording
+        // would carry on in its service, but that is not what Back should
+        // silently do mid-day: while recording, Back does nothing.
         canPop: !tracking.isRecording,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) {

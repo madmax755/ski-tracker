@@ -172,7 +172,7 @@ class PisteIndex {
   void label(TrackAnalysis analysis) {
     if (isEmpty) return;
     for (final seg in analysis.segments) {
-      if (seg.type == SegmentType.idle) continue;
+      if (seg.type == SegmentType.idle || seg.name != null) continue;
       final kind = seg.type == SegmentType.run ? MapWayKind.piste : MapWayKind.lift;
       final match = matchSegment(analysis.points, seg.startIndex, seg.endIndex, kind);
       if (match != null) {

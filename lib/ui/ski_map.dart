@@ -25,19 +25,24 @@ class FriendMarkerData {
 /// Build the polylines for classified recordings: runs coloured by speed,
 /// lifts dashed grey.
 List<Polyline> trackPolylines(List<TrackAnalysis> analyses) => [
-  for (final a in analyses) ...(_polylineCache[a] ??= _polylinesFor(a)),
+  for (final a in analyses) ..._polylinesFor(a),
 ];
 
-/// An analysis is immutable, so its polylines are built once and reused across
-/// the frequent rebuilds while recording.
+/// A segment never changes once built (and the incremental live analysis keeps
+/// the finished ones), so each segment's polylines are built once and reused
+/// across the frequent rebuilds while recording.
 final Expando<List<Polyline>> _polylineCache = Expando();
 
-List<Polyline> _polylinesFor(TrackAnalysis a) {
+List<Polyline> _polylinesFor(TrackAnalysis a) => [
+  for (final seg in a.segments) ...(_polylineCache[seg] ??= _segmentPolylines(a, seg)),
+];
+
+List<Polyline> _segmentPolylines(TrackAnalysis a, Segment seg) {
   final out = <Polyline>[];
   const buckets = 16;
   {
-    for (final seg in a.segments) {
-      if (seg.endIndex <= seg.startIndex) continue;
+    {
+      if (seg.endIndex <= seg.startIndex) return out;
       if (seg.type == SegmentType.lift) {
         out.add(
           Polyline(

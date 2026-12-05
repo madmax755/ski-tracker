@@ -43,3 +43,9 @@ String formatAgo(int ageMs) {
 int dayKey(DateTime local) => local.year * 10000 + local.month * 100 + local.day;
 
 DateTime dayFromKey(int key) => DateTime(key ~/ 10000, (key ~/ 100) % 100, key % 100);
+
+/// Text of the ongoing notification while recording.
+String recordingNotificationText({required int runs, required double verticalM}) {
+  final r = runs == 1 ? '1 run' : '$runs runs';
+  return 'Recording · $r · ${verticalM.round()} m vertical';
+}

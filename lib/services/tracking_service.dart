@@ -1,18 +1,19 @@
 import 'dart:async';
-import 'dart:io' show Platform;
-
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../core/format.dart';
+import '../core/incremental_analyzer.dart';
 import '../core/motion_classifier.dart';
 import '../core/pistes.dart';
 import '../core/track_point.dart';
 import '../data/database.dart';
 import '../data/settings.dart';
+import 'recorder.dart';
+import 'recorder_link.dart';
 
 /// Why a recording could not start.
-enum StartFailure { locationServiceOff, permissionDenied, permissionDeniedForever }
+enum StartFailure { locationServiceOff, permissionDenied, permissionDeniedForever, serviceFailed }
 
 /// Classified data for one calendar day (possibly several recordings).
 class DayAnalysis {
@@ -31,37 +32,50 @@ class DayAnalysis {
   List<Segment> get lifts => [for (final s in sessions) ...s.lifts];
 }
 
-/// Owns the GPS stream and the current recording.
+/// The UI's view of the recording.
 ///
-/// Reliability rules:
-///  * the location stream runs inside a foreground service (Android) / with
-///    background location updates (iOS), so it keeps going with the screen off;
-///  * every accepted fix is written to SQLite immediately;
-///  * a recording that was running when the app died is resumed on next start.
+/// The GPS stream itself belongs to a [Recorder] behind [link]: on Android in
+/// a foreground service with its own isolate (it survives the app being swiped
+/// away), on iOS in this isolate. The recorder writes every fix to SQLite; this
+/// class follows along through its events and, whenever it may have missed
+/// some (app reopened, activity recreated), reads the gap from the database.
+///
+/// Live classification is incremental and only runs while the UI is visible.
 class TrackingService extends ChangeNotifier {
   final AppDatabase db;
   final AppSettings settings;
   final MotionClassifier classifier;
 
-  TrackingService(this.db, this.settings, {this.classifier = const MotionClassifier()});
+  /// Null in widget tests: nothing can be recorded then.
+  final RecorderLink? link;
 
-  /// Fixes worse than this are not stored.
-  static const double maxAccuracyM = 40;
+  TrackingService(this.db, this.settings, {this.classifier = const MotionClassifier(), this.link}) {
+    link?.onEvent = _onEvent;
+  }
 
   /// A recording older than this is not resumed after a restart.
   static const Duration resumeWindow = Duration(hours: 6);
 
-  bool _recording = false;
-  int? _sessionId;
-  StreamSubscription<Position>? _sub;
-  Timer? _uiTimer;
-  Timer? _restartTimer;
-  bool _analysisDirty = false;
-  DateTime _lastAnalysisAt = DateTime.fromMillisecondsSinceEpoch(0);
-  Duration _analysisInterval = const Duration(seconds: 3);
+  /// Live classification is refreshed at most this often.
+  static const Duration analysisInterval = Duration(seconds: 3);
 
-  /// Points of the live recording that fall on [_today].
-  final List<TrackPoint> _livePoints = [];
+  bool _recording = false;
+  bool _stopping = false;
+  bool _starting = false;
+  int? _sessionId;
+  Timer? _uiTimer;
+  bool _uiVisible = true;
+  DateTime _lastAnalysisAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Completer<int>? _startWaiter;
+
+  /// The live recording, classified incrementally.
+  IncrementalAnalyzer _analyzer = IncrementalAnalyzer();
+
+  /// Stored points of the live recording known here, and the time of the newest.
+  int _liveRaw = 0;
+  int _lastRawT = -1;
+  bool _catchingUp = false;
+  bool _missedWhileCatchingUp = false;
   int _today = dayKey(DateTime.now());
 
   /// Earlier recordings of today (already finished).
@@ -76,17 +90,15 @@ class TrackingService extends ChangeNotifier {
   DateTime? lastFixAt;
   String? gpsProblem;
   bool resumedAfterRestart = false;
-  int _dbErrors = 0;
 
-  final _fixes = StreamController<TrackPoint>.broadcast();
-
-  /// Accepted fixes of the live recording (used for friend sharing).
-  Stream<TrackPoint> get fixes => _fixes.stream;
+  /// Friend-sharing status reported by the recorder.
+  int sharePending = 0;
+  bool shareMemberGone = false;
+  DateTime? lastSharedAt;
 
   bool get isRecording => _recording;
   TrackAnalysis get live => _live;
   int get today => _today;
-  int get dbErrors => _dbErrors;
 
   DayAnalysis get todayAnalysis {
     final sessions = [..._earlierToday, if (_live.points.isNotEmpty) _live];
@@ -94,7 +106,7 @@ class TrackingService extends ChangeNotifier {
       _today,
       sessions,
       DayStats.combine(sessions.map((s) => s.stats)),
-      _earlierRawCount + _livePoints.length,
+      _earlierRawCount + _liveRaw,
     );
   }
 
@@ -119,45 +131,68 @@ class TrackingService extends ChangeNotifier {
     }
   }
 
-  /// Load today's data and resume an interrupted recording.
+  /// Load today's data and attach to (or resume) a recording in progress.
   Future<void> init() async {
     await _loadToday(excludeSession: null);
+    final link = this.link;
+    if (link == null) return;
     final active = await db.activeSession();
-    if (active == null) return;
-    final last = await db.lastPointTime(active.id) ?? active.startedAt;
-    final age = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(last));
-    if (age > resumeWindow) {
-      await db.endSession(active.id, last);
+    final running = await link.isRunning();
+    if (active == null) {
+      if (running) await link.stop();
       return;
     }
-    // The app was killed mid-recording: carry on in the same session.
-    if (await _permissionProblem(request: false) == null) {
-      _sessionId = active.id;
-      await _loadToday(excludeSession: active.id);
-      resumedAfterRestart = true;
-      _begin();
-    } else {
-      await db.endSession(active.id, last);
+    if (running) {
+      // The usual case after the app was swiped away: the service kept
+      // recording, the UI just has to catch up.
+      await _attach(active.id);
+      return;
+    }
+    // The whole process died mid-recording (force stop, crash, reboot).
+    final last = await db.lastPointTime(active.id) ?? active.startedAt;
+    final age = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(last));
+    _starting = true;
+    try {
+      if (age <= resumeWindow && await _permissionProblem(request: false) == null && await link.start() == null) {
+        resumedAfterRestart = true;
+        await _attach(active.id);
+      } else {
+        await db.endSession(active.id, last);
+      }
+    } finally {
+      _starting = false;
     }
   }
 
   Future<void> _loadToday({required int? excludeSession}) async {
     _today = dayKey(DateTime.now());
     final tracks = await db.tracksForDay(_today);
-    _earlierToday = [];
-    _earlierRawCount = 0;
-    _livePoints.clear();
+    final earlier = <TrackAnalysis>[];
+    int raw = 0;
     for (final t in tracks) {
-      if (t.sessionId == excludeSession) {
-        _livePoints.addAll(t.points);
-      } else {
-        final a = classifier.analyze(t.points);
-        _pisteIndex?.label(a);
-        _earlierToday.add(a);
-        _earlierRawCount += t.points.length;
-      }
+      if (t.sessionId == excludeSession) continue;
+      final a = classifier.analyze(t.points);
+      _pisteIndex?.label(a);
+      earlier.add(a);
+      raw += t.points.length;
     }
-    _reanalyse();
+    _earlierToday = earlier;
+    _earlierRawCount = raw;
+  }
+
+  /// Follow the recording [sessionId], which the recorder is writing.
+  Future<void> _attach(int sessionId) async {
+    _sessionId = sessionId;
+    _analyzer = IncrementalAnalyzer(classifier: classifier);
+    _live = TrackAnalysis.empty;
+    _liveRaw = 0;
+    _lastRawT = -1;
+    await _loadToday(excludeSession: sessionId);
+    _recording = true;
+    gpsProblem = null;
+    await _catchUp();
+    _syncUiTimer();
+    notifyListeners();
   }
 
   Future<StartFailure?> _permissionProblem({required bool request}) async {
@@ -173,176 +208,209 @@ class TrackingService extends ChangeNotifier {
 
   /// Start a new recording. Returns null on success.
   Future<StartFailure?> start() async {
-    if (_recording) return null;
+    final link = this.link;
+    if (_recording || link == null) return null;
     final problem = await _permissionProblem(request: true);
     if (problem != null) return problem;
-    await _loadToday(excludeSession: null);
-    _sessionId = await db.createSession(DateTime.now().millisecondsSinceEpoch);
     resumedAfterRestart = false;
-    _begin();
+    final waiter = _startWaiter = Completer<int>();
+    final error = await link.start();
+    int? sid;
+    if (error == null) {
+      try {
+        sid = await waiter.future.timeout(const Duration(seconds: 15));
+      } on TimeoutException {
+        // The "started" message got lost; the database knows.
+        sid = (await db.activeSession())?.id;
+      }
+    }
+    _startWaiter = null;
+    if (sid == null) {
+      gpsProblem = error == null ? 'The recording service did not start' : 'Could not start recording: $error';
+      await link.stop();
+      notifyListeners();
+      return StartFailure.serviceFailed;
+    }
+    if (!_recording || _sessionId != sid) await _attach(sid);
     return null;
   }
 
-  void _begin() {
-    _recording = true;
-    gpsProblem = null;
-    _subscribe();
-    _uiTimer?.cancel();
-    // Keeps the live state fresh when no fixes arrive (standing still) and
-    // batches re-analysis.
-    _uiTimer = Timer.periodic(const Duration(seconds: 2), (_) => _onUiTick());
-    notifyListeners();
-  }
-
-  LocationSettings _locationSettings() {
-    if (Platform.isAndroid) {
-      return AndroidSettings(
-        accuracy: LocationAccuracy.best,
-        distanceFilter: 5,
-        intervalDuration: const Duration(seconds: 1),
-        // The foreground service (type "location") with an ongoing notification
-        // is what keeps GPS alive with the screen off; the wake lock keeps the
-        // Dart side running so each fix is stored as it arrives.
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'Ski Tracker is recording',
-          notificationText: 'Tracking your ski day. Open the app to stop.',
-          notificationChannelName: 'Ski day recording',
-          notificationIcon: AndroidResource(name: 'ic_stat_recording', defType: 'drawable'),
-          enableWakeLock: true,
-          setOngoing: true,
-        ),
-      );
-    }
-    if (Platform.isIOS) {
-      return AppleSettings(
-        accuracy: LocationAccuracy.best,
-        activityType: ActivityType.fitness,
-        distanceFilter: 5,
-        pauseLocationUpdatesAutomatically: false,
-        showBackgroundLocationIndicator: true,
-        allowBackgroundLocationUpdates: true,
-      );
-    }
-    return const LocationSettings(accuracy: LocationAccuracy.best, distanceFilter: 5);
-  }
-
-  void _subscribe() {
-    _sub?.cancel();
-    _sub = Geolocator.getPositionStream(locationSettings: _locationSettings()).listen(
-      _onPosition,
-      onError: (Object e) {
-        gpsProblem = e is LocationServiceDisabledException
-            ? 'Location is switched off'
-            : e is PermissionDeniedException
-                ? 'Location permission was removed'
-                : 'GPS error: $e';
+  void _onEvent(Map<Object?, Object?> e) {
+    switch (e[RecorderEvents.type]) {
+      case RecorderEvents.fix:
+        final pt = RecorderEvents.pointOf(e);
+        lastFix = pt;
+        lastFixAccuracy = pt.accuracy;
+        lastFixAt = DateTime.now();
+        gpsProblem = null;
+        if (_recording && e['stored'] == true) _onStored(pt, (e['n'] as num).toInt());
+        if (_uiVisible) notifyListeners();
+      case RecorderEvents.started:
+        final sid = (e['session'] as num).toInt();
+        final waiter = _startWaiter;
+        if (waiter != null) {
+          if (!waiter.isCompleted) waiter.complete(sid);
+        } else if (!_starting && (!_recording || _sessionId != sid)) {
+          // Android restarted the service by itself.
+          unawaited(_attach(sid));
+        }
+      case RecorderEvents.stopped:
+        // STOP on the notification, or our own stop() in progress.
+        if (_recording && !_stopping) unawaited(_finishStopped());
+      case RecorderEvents.problem:
+        gpsProblem = e['msg'] as String?;
         notifyListeners();
-        _scheduleRestart();
-      },
-      onDone: _scheduleRestart,
-      cancelOnError: false,
-    );
+      case RecorderEvents.share:
+        sharePending = (e['pending'] as num?)?.toInt() ?? 0;
+        shareMemberGone = e['memberGone'] == true;
+        final at = (e['sharedAt'] as num?)?.toInt();
+        lastSharedAt = at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+        notifyListeners();
+    }
   }
 
-  /// The stream should never end while recording; if it does, try again.
-  void _scheduleRestart() {
-    if (!_recording) return;
-    _restartTimer?.cancel();
-    _restartTimer = Timer(const Duration(seconds: 10), () {
-      if (_recording) _subscribe();
-    });
+  /// The recorder stored [pt] as point number [count] of the recording.
+  void _onStored(TrackPoint pt, int count) {
+    if (_catchingUp) {
+      _missedWhileCatchingUp = true;
+    } else if (count == _liveRaw + 1 && pt.t > _lastRawT) {
+      _append(pt);
+      if (_uiVisible && DateTime.now().difference(_lastAnalysisAt) >= analysisInterval) _refreshLive();
+    } else if (count > _liveRaw) {
+      unawaited(_catchUp());
+    }
   }
 
-  void _onPosition(Position pos) {
-    if (!_recording) return;
-    final t = pos.timestamp.millisecondsSinceEpoch;
-    final speed = (pos.speed.isFinite && pos.speed >= 0) ? pos.speed : -1.0;
-    final pt = TrackPoint(
-      t: t,
-      lat: pos.latitude,
-      lon: pos.longitude,
-      alt: pos.altitude - settings.geoidOffsetM,
-      speed: speed,
-      accuracy: pos.accuracy,
-      heading: (pos.heading.isFinite && pos.heading >= 0 && speed > 0.5) ? pos.heading : -1,
-    );
-    lastFix = pt;
-    lastFixAccuracy = pos.accuracy;
-    lastFixAt = DateTime.now();
-    gpsProblem = null;
-    if (!pos.latitude.isFinite || !pos.longitude.isFinite || !pos.altitude.isFinite) return;
-    if (pos.accuracy > maxAccuracyM) {
-      notifyListeners();
-      return;
-    }
-    if (_livePoints.isNotEmpty && t <= _livePoints.last.t) return;
-    // A fix replayed from long ago (cached by the OS) must not enter the track.
-    if (DateTime.now().millisecondsSinceEpoch - t > 120000) return;
-
-    final sid = _sessionId;
-    if (sid != null) {
-      // Persist first, without waiting: sqflite queues the write natively.
-      db.insertPoint(sid, pt).catchError((Object _) {
-        _dbErrors++;
-      });
-    }
-    final day = dayKey(DateTime.fromMillisecondsSinceEpoch(t));
+  void _append(TrackPoint pt) {
+    _analyzer.add(pt);
+    _liveRaw++;
+    _lastRawT = pt.t;
+    final day = dayKey(DateTime.fromMillisecondsSinceEpoch(pt.t));
     if (day != _today) {
-      // Recording ran past midnight: start a fresh day view.
+      // Recording ran past midnight: yesterday's finished recordings no
+      // longer belong on the live view.
       _today = day;
       _earlierToday = [];
       _earlierRawCount = 0;
-      _livePoints.clear();
     }
-    _livePoints.add(pt);
-    _analysisDirty = true;
-    if (!_fixes.isClosed) _fixes.add(pt);
-    // Re-analysing ~20k points takes a few ms; still, no need to do it per fix.
-    if (DateTime.now().difference(_lastAnalysisAt) >= _analysisInterval) {
-      _reanalyse();
+  }
+
+  /// Read from the database whatever the recorder stored that we have not seen.
+  Future<void> _catchUp() async {
+    if (_catchingUp) {
+      _missedWhileCatchingUp = true;
+      return;
     }
+    _catchingUp = true;
+    try {
+      for (int round = 0; round < 3; round++) {
+        _missedWhileCatchingUp = false;
+        final sid = _sessionId;
+        if (sid == null) break;
+        for (final pt in await db.pointsForSession(sid, afterT: _lastRawT)) {
+          _append(pt);
+        }
+        if (!_missedWhileCatchingUp) break;
+      }
+    } catch (_) {
+      // Tried again on the next fix or when the app is next brought forward.
+    } finally {
+      _catchingUp = false;
+    }
+    _refreshLive();
     notifyListeners();
   }
 
-  void _onUiTick() {
-    if (_analysisDirty && DateTime.now().difference(_lastAnalysisAt) >= _analysisInterval) _reanalyse();
-    notifyListeners();
-  }
-
-  void _reanalyse() {
-    final sw = Stopwatch()..start();
-    _live = classifier.analyze(_livePoints);
-    _pisteIndex?.label(_live);
-    _analysisDirty = false;
+  void _refreshLive() {
+    if (_analyzer.isDirty) {
+      _live = _analyzer.update();
+      _pisteIndex?.label(_live);
+    }
     _lastAnalysisAt = DateTime.now();
-    // The whole recording is re-classified each time (simple and always
-    // consistent with history). Keep that under ~3% of CPU time as the day
-    // grows: at least 3 s apart, at most 30 s.
-    final ms = (sw.elapsedMilliseconds * 30).clamp(3000, 30000);
-    _analysisInterval = Duration(milliseconds: ms);
   }
 
-  /// Stop the recording and cache the day's summary.
-  Future<void> stop() async {
-    if (!_recording) return;
-    _recording = false;
+  /// Tell the service whether anybody is looking. Hidden: fixes are only
+  /// collected, nothing is classified or redrawn.
+  void setUiVisible(bool visible) {
+    if (_uiVisible == visible) return;
+    _uiVisible = visible;
+    _syncUiTimer();
+    if (visible && _recording) unawaited(_resync());
+  }
+
+  Future<void> _resync() async {
+    final link = this.link;
+    if (link != null && !_stopping && !await link.isRunning()) {
+      // The recorder is gone although the recording was never stopped
+      // (the system killed the service): bring it back.
+      if ((await db.activeSession())?.id == _sessionId && _sessionId != null) {
+        await link.start();
+      } else if (_recording && !_stopping) {
+        await _finishStopped();
+        return;
+      }
+    }
+    await _catchUp();
+  }
+
+  void _syncUiTimer() {
     _uiTimer?.cancel();
-    _restartTimer?.cancel();
-    await _sub?.cancel();
-    _sub = null;
-    final sid = _sessionId;
-    _sessionId = null;
-    _reanalyse();
-    if (sid != null) {
-      await db.endSession(sid, DateTime.now().millisecondsSinceEpoch);
+    _uiTimer = null;
+    if (!_recording || !_uiVisible) return;
+    // Keeps the live state fresh when no fixes arrive (standing still).
+    _uiTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (_analyzer.isDirty && DateTime.now().difference(_lastAnalysisAt) >= analysisInterval) _refreshLive();
+      notifyListeners();
+    });
+  }
+
+  /// Stop the recording and cache the day's exact summary.
+  Future<void> stop() async {
+    if (!_recording || _stopping) return;
+    _stopping = true;
+    try {
+      await link?.stop();
+    } catch (_) {
+      // The session is closed below whatever happened to the recorder.
     }
-    final day = todayAnalysis;
-    if (!day.isEmpty) {
-      await db.saveDaySummary(day.day, day.rawPointCount, day.stats);
+    await _finishStopped();
+  }
+
+  Future<void> _finishStopped() async {
+    _stopping = true;
+    try {
+      _recording = false;
+      _syncUiTimer();
+      final sid = _sessionId;
+      _sessionId = null;
+      final day = _today;
+      try {
+        final active = await db.activeSession();
+        if (active != null && active.id == sid) {
+          // The recorder could not close it.
+          await db.endSession(active.id, DateTime.now().millisecondsSinceEpoch);
+        }
+        _analyzer = IncrementalAnalyzer(classifier: classifier);
+        _live = TrackAnalysis.empty;
+        _liveRaw = 0;
+        _lastRawT = -1;
+        // Final numbers come from a full classification of the stored day.
+        await analyseDay(day);
+        await _loadToday(excludeSession: null);
+      } catch (_) {
+        // History recomputes the day when it is opened.
+      }
+    } finally {
+      _stopping = false;
     }
-    // The finished recording becomes one of "earlier today".
-    await _loadToday(excludeSession: null);
     notifyListeners();
+  }
+
+  /// The user changed group, name or sharing: pass it on to the recorder.
+  Future<void> recorderSettingsChanged() async {
+    try {
+      await link?.settingsChanged();
+    } catch (_) {}
   }
 
   /// Classify a stored day (history view).

@@ -148,6 +148,16 @@ class AppDatabase {
     return out;
   }
 
+  /// The points of one recording (those after [afterT]), in time order.
+  Future<List<TrackPoint>> pointsForSession(int sessionId, {int afterT = -1}) async {
+    final rows = await db.query('points',
+        columns: ['t', 'lat', 'lon', 'alt', 'speed', 'accuracy', 'heading'],
+        where: 'session_id = ? AND t > ?',
+        whereArgs: [sessionId, afterT],
+        orderBy: 't, id');
+    return [for (final r in rows) _point(r)];
+  }
+
   /// Days that have data, newest first, with cached stats where still valid.
   Future<List<DayRow>> listDays() async {
     final rows = await db.rawQuery('''

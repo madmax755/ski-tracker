@@ -42,13 +42,17 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- geolocator's location service, declared explicitly so the foreground
-             service type is guaranteed whatever the plugin's own manifest says. -->
+        <!-- The recording service (flutter_foreground_task). It runs the recorder in
+             its own Flutter engine, so GPS points keep being written to the database
+             after the activity is destroyed or the app is swiped away from Recents. -->
         <service
-            android:name="com.baseflow.geolocator.GeolocatorLocationService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="location" />
+            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+            android:foregroundServiceType="location"
+            android:stopWithTask="false"
+            android:exported="false" />
+        <meta-data
+            android:name="com.maxkendall.skitracker.RECORDING_ICON"
+            android:resource="@drawable/ic_stat_recording" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
