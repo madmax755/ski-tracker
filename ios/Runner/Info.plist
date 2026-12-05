@@ -32,6 +32,8 @@
 	<string>Ski Tracker keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
 	<string>Ski Tracker keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Ski Tracker reads the barometer while recording, to measure your height on the mountain more precisely than GPS can.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

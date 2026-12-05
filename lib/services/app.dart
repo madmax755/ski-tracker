@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/database.dart';
 import '../data/settings.dart';
+import 'diagnostics.dart';
 import 'friends_service.dart';
 import 'piste_service.dart';
 import 'recorder_link.dart';
@@ -21,12 +23,14 @@ class App {
   final TileStore tiles;
   final AreaDownloader downloader;
   final PisteService pistes;
+  final Diagnostics diagnostics;
 
-  App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes);
+  App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics);
 
   /// Assemble an app from parts without touching any plugin (widget tests).
   @visibleForTesting
-  App.forTesting(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes) {
+  App.forTesting(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes)
+      : diagnostics = Diagnostics(db, source: 'app') {
     instance = this;
   }
 
@@ -37,15 +41,20 @@ class App {
     await settings.load();
     final db = AppDatabase();
     await db.open();
+    final diagnostics = Diagnostics(db, source: 'app');
+    diagnostics.log(DiagKind.appStart, 'App opened');
+    // Phone, permissions and battery settings as they are right now; several
+    // platform calls, so startup does not wait for them.
+    unawaited(diagnostics.prune().then((_) => diagnostics.logEnvironment()));
     final support = await getApplicationSupportDirectory();
     final tiles = TileStore(Directory(p.join(support.path, 'tiles')));
     final pistes = PisteService(support);
     final RecorderLink link = Platform.isAndroid
         ? AndroidServiceLink()
-        : LocalRecorderLink(db: db, settings: settings, supportDir: support);
-    final tracking = TrackingService(db, settings, link: link);
+        : LocalRecorderLink(db: db, settings: settings, supportDir: support, diagnostics: diagnostics);
+    final tracking = TrackingService(db, settings, link: link, diagnostics: diagnostics);
     final friends = FriendsService(settings, tracking);
-    final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes);
+    final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics);
     instance = app;
     // Piste names are a nicety: load them without holding up startup.
     pistes.addListener(() => tracking.pisteIndex = pistes.index);
