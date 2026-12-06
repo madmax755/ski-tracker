@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
+import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/main.dart';
 import 'package:skitracker/services/permissions.dart';
@@ -12,12 +13,14 @@ import 'package:skitracker/ui/setup_screen.dart';
 import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
 import 'package:skitracker/ui/day/segment_cards.dart';
+import 'package:skitracker/ui/track/lift_progress_view.dart';
 import 'package:skitracker/ui/track/run_vs_today.dart';
 import 'package:skitracker/ui/track/today_chart.dart';
 import 'package:skitracker/ui/track_screen.dart';
 import 'package:skitracker/ui/widgets.dart';
 
 import 'shots/support.dart' show ShotApp;
+import 'support/lift_scenarios.dart';
 import 'support/track_scenarios.dart';
 import 'support/weather_answers.dart';
 
@@ -302,6 +305,94 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  group('on a mapped lift', () {
+    test('the open lift is the one the card shows', () {
+      final m = chairRide();
+      final now = NowState.from(m.live, Activity.lift, after(m.live));
+      expect(now.kind, NowKind.lift);
+      expect(now.segment!.name, 'Mont de la Chambre');
+    });
+
+    testWidgets('its name, how far up, when at the top, what is left; the height left from the first ride',
+        (tester) async {
+      final app = await pumpShell(tester);
+      final m = chairRide(fraction: 0.6);
+      app.app.pistes.index = PisteIndex(m.ways);
+      setRecording(app, m.live, activity: Activity.lift, speed: 5);
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('THIS LIFT'), findsOneWidget);
+      expect(find.text('Mont de la Chambre'), findsOneWidget);
+      expect(find.byType(LiftBar), findsOneWidget);
+      // 1080 m of 1800 done at 5 m/s: 144 s to go.
+      expect(find.text('Top in about 2 min'), findsOneWidget);
+      expect(find.text('60%'), findsOneWidget);
+      expect(find.text('TO GO'), findsOneWidget);
+      expect(find.text('TO CLIMB'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^~2[01]\d$')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'^60 percent of the way up, Top in about 2 minutes$', multiLine: true)), findsOneWidget);
+      expect(find.text('LENGTH'), findsNothing);
+
+      // In miles, the distance left in miles.
+      useMiles = true;
+      addTearDown(() => useMiles = false);
+      setRecording(app, m.live, activity: Activity.lift, speed: 5);
+      await settle(tester);
+      expect(find.bySemanticsLabel(RegExp(r'^To go: 0\.4 mi$', multiLine: true)), findsOneWidget);
+      useMiles = false;
+
+      // The first ride of the day: the height left is not known, so not said.
+      final first = chairRide(fraction: 0.3, twice: false);
+      app.app.pistes.index = PisteIndex(first.ways);
+      setRecording(app, first.live, activity: Activity.lift, speed: 5);
+      await settle(tester);
+      expect(find.byType(LiftBar), findsOneWidget);
+      expect(find.text('TO CLIMB'), findsNothing);
+      expect(find.text('TIME'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('sections of one gondola: the section, and the mid-station ahead', (tester) async {
+      final app = await pumpShell(tester);
+      final m = gondolaSections();
+      app.app.pistes.index = PisteIndex(m.ways);
+      setRecording(app, m.live, activity: Activity.lift, speed: 5);
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Olympe 2'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Mid-station in about \d+ min$')), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Top in about \d+ min$')), findsOneWidget);
+    });
+
+    testWidgets('an unmapped lift, or no map here: the card as it always was', (tester) async {
+      final app = await pumpShell(tester);
+      final m = chairRide();
+      setRecording(app, m.live, activity: Activity.lift, speed: 5);
+      await settle(tester);
+      expect(find.text('THIS LIFT'), findsOneWidget);
+      expect(find.byType(LiftBar), findsNothing);
+      expect(find.text('LENGTH'), findsOneWidget);
+      expect(find.textContaining('Top in'), findsNothing);
+      // A map of somewhere else.
+      app.app.pistes.index = PisteIndex([
+        MapWay(id: 1, kind: MapWayKind.lift, name: 'Elsewhere', detail: 'chair_lift', coords: [46.5, 11.7, 46.51, 11.71]),
+      ]);
+      setRecording(app, m.live, activity: Activity.lift, speed: 5);
+      await settle(tester);
+      expect(find.byType(LiftBar), findsNothing);
+      expect(find.text('LENGTH'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('arrival, said aloud', () {
+      expect(arrivalPhrase('Top', 200000, 20000), 'Top in about 3 min');
+      expect(arrivalPhrase('Top', 60000, 20000), 'Top in under a minute');
+      expect(arrivalPhrase('Down', 30000, 20000), 'Nearly there');
+      expect(arrivalPhrase('Top', 0, 20000), 'Nearly there');
+      expect(arrivalPhrase('Top', 65 * 60000, 0), 'Top in about 1 h 05');
+    });
+  });
+
   test('ordinals', () {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 101].map(ordinal), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '101st']);
   });
@@ -445,6 +536,25 @@ void main() {
         await settle(tester);
         expect(tester.takeException(), isNull, reason: 'last lift, scrolled ${i + 1}');
       }
+
+      // How far up a mapped lift, with the height left; and a gondola's
+      // second section with mid-stations, in miles.
+      await tester.drag(find.byType(ListView), const Offset(0, 2000));
+      final chair = chairRide(name: 'Télésiège débrayable du Mont de la Chambre');
+      app.app.pistes.index = PisteIndex(chair.ways);
+      setRecording(app, chair.live, activity: Activity.lift, speed: 5);
+      await settle(tester);
+      expect(find.byType(LiftBar), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'lift progress');
+      final gondola = gondolaSections();
+      app.app.pistes.index = PisteIndex(gondola.ways);
+      useMiles = true;
+      setRecording(app, gondola.live, activity: Activity.lift, speed: 5);
+      await settle(tester);
+      useMiles = false;
+      expect(find.byType(LiftBar), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'lift progress with a mid-station');
+      app.app.pistes.index = null;
 
       setRecording(app, TrackAnalysis.empty, activity: Activity.idle, speed: 0, hasFix: false);
       await settle(tester);

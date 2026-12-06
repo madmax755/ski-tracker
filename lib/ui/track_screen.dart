@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/day_profile.dart';
 import '../core/format.dart';
 import '../core/geo.dart';
+import '../core/lift_progress.dart';
 import '../core/motion_classifier.dart';
 import '../core/weather.dart';
 import '../data/database.dart';
@@ -20,6 +21,7 @@ import 'day_screen.dart';
 import 'setup/checklist.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
+import 'track/lift_progress_view.dart';
 import 'track/run_vs_today.dart';
 import 'track/today_chart.dart';
 import 'widgets.dart';
@@ -221,6 +223,8 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     if (ok && mounted) await _stop();
   }
 
+  final _liftProgress = LiftProgressTracker();
+
   // One key, so the card keeps its state as it moves when recording starts.
   final _conditionsKey = GlobalKey();
 
@@ -315,7 +319,19 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   ),
                   if (recording && !(now.kind == NowKind.waiting && day.stats.isEmpty)) ...[
                     const SizedBox(height: Space.sm + 2),
-                    _NowCard(now: now, today: day.stats),
+                    _NowCard(
+                      now: now,
+                      today: day.stats,
+                      progress: now.kind == NowKind.lift
+                          ? _liftProgress.of(tracking.live, now.segment!, day.sessions, app.pistes.index)
+                          : null,
+                      // Fixes come every second or so: the bar runs on from
+                      // the newest by the time since it came in.
+                      nowMs: tracking.live.points.isEmpty
+                          ? 0
+                          : tracking.live.points.last.t +
+                              DateTime.now().difference(tracking.lastFixAt ?? DateTime.now()).inMilliseconds,
+                    ),
                   ],
                   // On the lift (or stopped after it): the run just skied, in
                   // full, while it is still fresh.
@@ -905,7 +921,11 @@ class _LastRunCardState extends State<_LastRunCard> {
 class _NowCard extends StatelessWidget {
   final NowState now;
   final DayStats today;
-  const _NowCard({required this.now, required this.today});
+
+  /// How far up the mapped lift being ridden; null on an unmapped lift.
+  final LiftProgress? progress;
+  final int nowMs;
+  const _NowCard({required this.now, required this.today, this.progress, this.nowMs = 0});
 
   @override
   Widget build(BuildContext context) {
@@ -924,7 +944,7 @@ class _NowCard extends StatelessWidget {
       NowKind.lift || NowKind.lastLift when today.liftCount > 0 => 'LIFT ${today.liftCount}',
       _ => null,
     };
-    final name = seg?.name;
+    final name = progress?.name ?? seg?.name;
     final Widget body;
     if (seg == null) {
       body = Text(
@@ -935,6 +955,8 @@ class _NowCard extends StatelessWidget {
         },
         style: AppType.caption,
       );
+    } else if (seg.type == SegmentType.lift && progress != null) {
+      body = LiftProgressView(progress: progress!, lift: seg, nowMs: nowMs);
     } else if (seg.type == SegmentType.lift) {
       final down = seg.verticalGainM < 0;
       body = StatStrip(

@@ -5,10 +5,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skitracker/core/motion_classifier.dart';
+import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/main.dart';
 import 'package:skitracker/ui/widgets.dart';
 
+import '../support/lift_scenarios.dart';
 import '../support/track_scenarios.dart';
 import '../support/weather_answers.dart';
 import 'support.dart';
@@ -148,6 +150,38 @@ void main() {
     await shot(tester, 'track_lift_afternoon_last_run');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
     await shot(tester, 'track_lift_afternoon_today');
+  }, skip: skip);
+
+  testWidgets('recording: how far up a mapped lift', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    final chair = chairRide();
+    s.app.pistes.index = PisteIndex(chair.ways);
+    setRecording(s, chair.live, activity: Activity.lift, speed: 5);
+    await shot(tester, 'track_lift_progress');
+    final first = chairRide(fraction: 0.25, twice: false);
+    s.app.pistes.index = PisteIndex(first.ways);
+    setRecording(s, first.live, activity: Activity.lift, speed: 5);
+    await shot(tester, 'track_lift_progress_first_ride');
+    final gondola = gondolaSections();
+    s.app.pistes.index = PisteIndex(gondola.ways);
+    setRecording(s, gondola.live, activity: Activity.lift, speed: 4.9);
+    await shot(tester, 'track_lift_progress_mid_station');
+  }, skip: skip);
+
+  testWidgets('recording: how far up a mapped lift, small phone with large text', (tester) async {
+    shotPhone(tester, size: _small);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    final gondola = gondolaSections();
+    s.app.pistes.index = PisteIndex(gondola.ways);
+    setRecording(s, gondola.live, activity: Activity.lift, speed: 4.9);
+    await shot(tester, 'track_small_large_text_lift_progress');
   }, skip: skip);
 
   testWidgets('recording: lift not yet confirmed', (tester) async {
