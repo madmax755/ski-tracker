@@ -56,6 +56,8 @@ String overpassQuery({required double south, required double west, required doub
       '('
       'way["piste:type"="downhill"]($bbox);'
       'way["aerialway"]($bbox);'
+      // Funiculars are railways in OpenStreetMap, not aerialways.
+      'way["railway"="funicular"]($bbox);'
       ');'
       'out tags geom;';
 }
@@ -158,7 +160,7 @@ List<MapWay> parseOverpass(String body) {
       }
     }
     if (coords.length < 4) continue;
-    final aerialway = tags['aerialway'] as String?;
+    final aerialway = tags['aerialway'] as String? ?? (tags['railway'] == 'funicular' ? 'funicular' : null);
     final isPiste = tags['piste:type'] == 'downhill';
     if (aerialway != null && _liftTypes.contains(aerialway)) {
       out.add(MapWay(
