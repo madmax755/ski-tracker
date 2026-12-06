@@ -141,9 +141,11 @@ void main() {
       expect(scene.labels(12, _measure), isEmpty);
       final z13 = scene.labels(13, _measure);
       expect(z13, isNotEmpty);
-      expect(z13.every((l) => l.way.isLift), isTrue); // pistes are named from zoom 14
+      // Lifts first; the long pistes are named from here too.
+      expect(z13.where((l) => l.way.isLift).length, greaterThan(20));
+      expect(z13.where((l) => !l.way.isLift), isNotEmpty);
 
-      for (final z in [14, 15, 16]) {
+      for (final z in [13, 14, 15, 16]) {
         final labels = scene.labels(z, _measure);
         expect(identical(scene.labels(z, _measure), labels), isTrue); // placed once per zoom
         expect(labels.where((l) => l.way.isLift), isNotEmpty);
