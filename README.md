@@ -50,12 +50,28 @@ Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-lo
 
 ## Install
 
+The easy way to get a build is the latest **GitHub Release** of this repo (also reachable from the
+GitHub mobile app: repo → *Releases*). Each release has three files:
+
+| File | For |
+| --- | --- |
+| `ski-tracker-X.Y.Z-arm64.apk` | **Your Android phone (OnePlus 15 and any other 64-bit ARM phone).** Use this one. |
+| `ski-tracker-X.Y.Z-universal.apk` | Any Android device, including old 32-bit or x86 ones. Larger. |
+| `ski-tracker-X.Y.Z-ios-unsigned.ipa` | iPhone, after re-signing (below). |
+
+Both APKs are signed with the release key. Every build on `main` also leaves the same files as
+workflow artifacts (*Actions* → the run → *Artifacts*).
+
 ### Android (OnePlus and others)
 
-1. Copy `app-release.apk` to the phone and open it; allow "install unknown apps" for the file manager
-   or browser you used. Updating: install over the existing app. If Android refuses the update the
-   APK was signed with a different key; **do not uninstall** (that deletes the recorded days), build
-   with the original key instead.
+1. Download `ski-tracker-X.Y.Z-arm64.apk` from the Release on the phone and open it; allow "install
+   unknown apps" for the browser or file manager you used. Updating: install over the existing app.
+   **Always update with the arm64 APK, not the universal one**: Flutter's split-per-abi build
+   numbers the arm64 versionCode as `2 × 1000 + build` (1.0.2 is 12002, 1.0.3 is 12003) while
+   the universal APK is just `build` (10002 / 10003), so Android sees the universal APK as older
+   than the arm64 one already installed and refuses it. If Android refuses the update for another reason the APK was signed with a different
+   key; **do not uninstall** (that deletes the recorded days), use an APK signed with the original
+   key instead.
 2. Open Ski Tracker. A new install walks through a short introduction; an existing one goes
    straight to the Track screen.
 3. Open **Settings → Background recording** and work through the checklist until it says
@@ -76,7 +92,8 @@ Do a 20-minute test walk with the screen off before relying on it for a ski day.
 ### iPhone (sideloaded, free Apple ID)
 
 The GitHub Actions workflow (`.github/workflows/ios.yml`) builds an **unsigned** IPA
-(`SkiTracker-unsigned.ipa`, artifact `SkiTracker-unsigned-ipa`). To install it:
+(`ski-tracker-X.Y.Z-ios-unsigned.ipa`: attached to each Release, and the artifact
+`ski-tracker-ios-unsigned-ipa` on every run). To install it:
 
 1. On a Mac or PC install [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io).
 2. Plug in the iPhone, pick the IPA, sign in with a (free) Apple ID. The tool re-signs the app with
@@ -159,13 +176,34 @@ test/            Dart tests, the synthetic ski-day generator, screenshot tests (
 flutter pub get
 flutter analyze
 flutter test
-flutter build apk --release        # build/app/outputs/flutter-apk/app-release.apk
+flutter build apk --release --split-per-abi   # build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+flutter build apk --release                   # build/app/outputs/flutter-apk/app-release.apk (universal)
 node --test server/test/*.test.js
 ```
 
 `.github/workflows/ios.yml` does all of this on every push to `main`, on pull requests and on
-demand (*Run workflow*, any branch): the unsigned IPA, the tests and the release APK, and the
-server tests.
+demand (*Run workflow*, any branch): the unsigned IPA, the tests, the signed arm64 and universal
+APKs (using the repo signing secrets), and the server tests. A manual run on any branch, even with
+the tag left blank, still signs and uploads those APKs as artifacts.
+
+**Cutting a release** (one line):
+
+```sh
+git tag v1.0.3 && git push origin v1.0.3
+```
+
+or *Actions → Build → Run workflow* with **tag** set to `v1.0.3`. Either builds that commit and
+publishes the Release `v1.0.3` with the arm64 APK, the universal APK and the unsigned IPA (a manual
+run creates the tag if it does not exist). Leave the tag blank to only build. Pushes to `main` and
+pull requests never publish a Release.
+
+**Version numbers.** CI builds `vX.Y.Z` as build name `X.Y.Z` and build number
+`X×10000 + Y×100 + Z` (v1.0.3 → 10003). Flutter then sets the arm64 versionCode to
+`2 × 1000 + build number` (12003) and the universal APK to the build number alone (10003).
+Runs without a tag take X.Y.Z from `version:` in `pubspec.yaml` (`tool/ci_version.sh`). Minor
+and patch must stay below 100 and each release must be a higher version than the last, or
+Android refuses the update. Keep `pubspec.yaml` at `X.Y.Z+<same build number>` so local builds
+number the same way.
 
 **Screens without a phone.** `tool/shots.sh <out-dir> [test-file...]` renders every screen in its
 main states to PNG files (412×892 at 2x, plus small-phone and large-text variants) from the tests
@@ -181,6 +219,13 @@ storePassword=...
 keyAlias=...
 keyPassword=...
 ```
+
+CI signs with the same key from the repository secrets `ANDROID_KEYSTORE_BASE64` (the `.jks`
+file, `base64 -w0 release.jks`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`: it writes `android/upload-keystore.jks` and `android/key.properties` for the
+build and deletes them afterwards. Without the secrets (e.g. a pull request from a fork) CI still
+analyses, tests and builds, but with the debug key, and uploads no APKs; a release run fails
+instead.
 
 An APK signed with a different key cannot be installed over an existing one: uninstalling first
 deletes recorded days, so export GPX files before switching keys.

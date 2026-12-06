@@ -1,13 +1,27 @@
 name: Build
 
+# Every push to main, pull request and manual Run workflow (any branch) builds and tests.
+# Manual runs and tag builds sign the APKs with the repo secrets and upload them as artifacts.
+# A pushed tag vX.Y.Z, or Run workflow with a tag filled in, also publishes a GitHub Release
+# with the signed arm64 APK, the signed universal APK and the unsigned IPA.
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v1.0.2. Leave blank to only build."
+        required: false
+        default: ""
+        type: string
 
 env:
   FLUTTER_VERSION: "3.50.2"
+  # vX.Y.Z when this run publishes a Release, otherwise empty (tool/ci_version.sh then reads
+  # the version from pubspec.yaml).
+  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag }}
 
 jobs:
   ios:
@@ -16,6 +30,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Work out version
+        id: version
+        run: tool/ci_version.sh
 
       - uses: subosito/flutter-action@v2
         with:
@@ -28,30 +46,41 @@ jobs:
       - run: flutter pub get
 
       - name: Build iOS (no code signing)
-        run: flutter build ios --release --no-codesign
+        run: >-
+          flutter build ios --release --no-codesign
+          --build-name=${{ steps.version.outputs.build_name }}
+          --build-number=${{ steps.version.outputs.build_number }}
 
       - name: Package unsigned IPA
+        env:
+          IPA: ski-tracker-${{ steps.version.outputs.build_name }}-ios-unsigned.ipa
         run: |
           set -euo pipefail
           test -d build/ios/iphoneos/Runner.app
-          rm -rf Payload SkiTracker-unsigned.ipa
+          rm -rf Payload "$IPA"
           mkdir Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qry SkiTracker-unsigned.ipa Payload
-          ls -lh SkiTracker-unsigned.ipa
+          zip -qry "$IPA" Payload
+          ls -lh "$IPA"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SkiTracker-unsigned-ipa
-          path: SkiTracker-unsigned.ipa
+          name: ski-tracker-ios-unsigned-ipa
+          path: ski-tracker-${{ steps.version.outputs.build_name }}-ios-unsigned.ipa
           if-no-files-found: error
 
   android:
     name: Android (tests + APK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      build_name: ${{ steps.version.outputs.build_name }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Work out version
+        id: version
+        run: tool/ci_version.sh
 
       - uses: actions/setup-java@v4
         with:
@@ -68,14 +97,64 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-      # Without android/key.properties this is signed with the debug key.
-      - run: flutter build apk --release
+      # Secrets reach this step only as masked env vars. Nothing here echoes them, and the
+      # keystore and key.properties are deleted by the last step whatever happens.
+      # Without the secrets (e.g. a pull request from a fork) the APKs are built with the debug
+      # key and are not uploaded; a release run fails instead.
+      - name: Write release signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            if [[ -n "$RELEASE_TAG" ]]; then
+              echo "::error::Release $RELEASE_TAG needs the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets; at least one is missing."
+              exit 1
+            fi
+            echo "::notice::Android signing secrets not available: APKs are debug-signed and not uploaded."
+            echo "signed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/upload-keystore.jks
+          # key.properties is a Java properties file: a backslash in a value must be doubled.
+          # storeFile is resolved relative to android/ by app/build.gradle.kts.
+          {
+            echo "storeFile=upload-keystore.jks"
+            printf 'storePassword=%s\n' "${KEYSTORE_PASSWORD//\\/\\\\}"
+            printf 'keyAlias=%s\n' "${KEY_ALIAS//\\/\\\\}"
+            printf 'keyPassword=%s\n' "${KEY_PASSWORD//\\/\\\\}"
+          } > android/key.properties
+          echo "signed=true" >>"$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - name: Build APKs
+        env:
+          BUILD_NAME: ${{ steps.version.outputs.build_name }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          flutter build apk --release --split-per-abi --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+          flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/ski-tracker-$BUILD_NAME-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/ski-tracker-$BUILD_NAME-universal.apk"
+          ls -lh dist
+
+      - name: Upload signed APKs
+        if: steps.signing.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
         with:
-          name: SkiTracker-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: ski-tracker-android-apks
+          path: dist/*.apk
           if-no-files-found: error
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f android/upload-keystore.jks android/key.properties
 
   server:
     name: Server tests
@@ -86,3 +165,30 @@ jobs:
         with:
           node-version: "20"
       - run: node --test server/test/*.test.js
+
+  release:
+    name: GitHub Release
+    needs: [android, ios, server]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - run: ls -lh dist
+
+      # Creates the tag at this commit if it does not exist yet (a manual run).
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/ski-tracker-${{ needs.android.outputs.build_name }}-arm64.apk
+            dist/ski-tracker-${{ needs.android.outputs.build_name }}-universal.apk
+            dist/ski-tracker-${{ needs.android.outputs.build_name }}-ios-unsigned.ipa
