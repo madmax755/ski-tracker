@@ -19,6 +19,7 @@ import 'map/map_style.dart';
 import 'map/me_layer.dart';
 import 'map/piste_layer.dart';
 import 'map/piste_scene.dart';
+import 'map/slope_view.dart';
 import 'map/track_layer.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -92,6 +93,10 @@ class SkiMap extends StatefulWidget {
   /// Called once the camera can be moved through [controller].
   final VoidCallback? onMapReady;
 
+  /// Draw today's closed lifts and pistes as closed. Off for a map of
+  /// another day, where today's closures would only confuse.
+  final bool liveStatus;
+
   /// Whether piste and lift data covers the middle of the view; called when
   /// that changes (and once at the start).
   final ValueChanged<bool>? onCoverageChanged;
@@ -120,6 +125,7 @@ class SkiMap extends StatefulWidget {
     this.preview = false,
     this.onMapReady,
     this.onCoverageChanged,
+    this.liveStatus = true,
   });
 
   @override
@@ -357,7 +363,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
         final settings = app.settings;
         final index = settings.showPisteOverlay ? app.pistes.index : null;
         final scene = index == null || index.isEmpty ? null : PisteScene.of(index);
-        final closed = widget.preview || index == null ? const <int>{} : _closedWays(index, app.slopeStatus.board);
+        final closed =
+            widget.preview || !widget.liveStatus || index == null ? const <int>{} : _closedWays(index, app.slopeStatus.board);
         final opening = _openingCamera();
         final pad = widget.overlayPadding;
         final hasRuns = widget.analyses.any((a) => a.segments.any((s) => s.type == SegmentType.run));
@@ -451,7 +458,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                   highlight: widget.highlight,
                   current: widget.live ? currentSegment(widget.analyses) : null,
                 ),
-                if (scene != null && !widget.preview) PisteLabelLayer(scene: scene, palette: palette, stars: index == null ? const {} : _starredWays(index)),
+                if (scene != null && !widget.preview) PisteLabelLayer(
+                      scene: scene, palette: palette, closed: closed, stars: index == null ? const {} : _starredWays(index)),
                 MarkerLayer(
                   markers: [
                     if (marks.start != null)
@@ -527,6 +535,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                       palette: palette,
                       showSpeed: hasRuns,
                       showPistes: scene != null,
+                      showClosed: closed.isNotEmpty,
+                      showRated: index != null && !widget.preview && _starredWays(index).isNotEmpty,
                       open: prefs.legendOpen,
                       onToggle: () => prefs.setLegendOpen(!prefs.legendOpen),
                     ),
@@ -615,38 +625,45 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
 
   Widget _wayCard(MapWay way, MapPalette palette) {
     final lift = way.kind == MapWayKind.lift;
-    final status = App.instance.slopeStatus.board.forWay(way);
+    final service = App.instance.slopeStatus;
+    final status = service.board.forWay(way);
     final ratings = App.instance.ratings;
     final mid = (way.pointCount ~/ 2) * 2;
     final lat = way.coords[mid], lon = way.coords[mid + 1];
     final colour = difficultyName(way.detail);
     // "Red piste", "Chairlift": the title of a way without a name, the
-    // detail line of one with.
+    // detail line of one with. A lift is one line, end to end: its length is
+    // worth knowing (a piste is often cut into pieces, so it gets none).
     final kind = lift
         ? liftTypeName(way.detail)
         : way.detail == 'freeride'
             ? 'Ski route (not groomed)'
             : (colour.isEmpty ? 'Piste' : '$colour piste');
+    final length = lift && way.pointCount >= 2 ? '${formatDistance(wayLengthM(way))} $distanceUnit' : null;
+    final now = SlopeClock.minutes();
+    final words = status == null ? null : slopeWording(status, now);
+    // Old news is said to be old.
+    final age = status == null ? 0 : SlopeClock.now().millisecondsSinceEpoch - status.checkedAt;
     return MapInfoCard(
       color: lift ? AppColors.lift : difficultyColor(way.detail),
       icon: lift ? Icons.cable : Icons.downhill_skiing,
       title: way.name.isEmpty ? kind : way.name,
-      detail: way.name.isEmpty ? '' : kind,
-      status: status == null ? null : slopeStatusLine(status, nowMinutes: resortMinutesNow(App.instance.slopeStatus.now)),
-      statusColor: status == null
-          ? null
-          : switch (status.state) {
-              SlopeState.open => AppColors.start,
-              SlopeState.scheduled => AppColors.warning,
-              _ => AppColors.stop,
-            },
+      detail: [if (way.name.isNotEmpty) kind, ?length].join(' · '),
+      badge: words?.badge,
+      status: words?.detail,
+      statusColor: words?.color,
+      closingIn: words?.closingIn,
+      meta: age > 30 * 60000 ? 'Status checked ${formatAgo(age)}' : null,
       // My own stars, for a piste with a name to remember it by.
       footer: lift || way.name.isEmpty
           ? null
-          : StarRating(
-              size: 26,
-              stars: ratings.starsFor(way.name, lat, lon),
-              onRate: (s) => ratings.rate(way.name, lat, lon, s),
+          : Padding(
+              padding: const EdgeInsets.only(top: Space.xxs),
+              child: StarRating(
+                size: 26,
+                stars: ratings.starsFor(way.name, lat, lon),
+                onRate: (s) => ratings.rate(way.name, lat, lon, s),
+              ),
             ),
       onClose: () => setState(() => _tapped = null),
     );

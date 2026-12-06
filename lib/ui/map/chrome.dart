@@ -8,6 +8,7 @@ import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'map_style.dart';
+import 'slope_view.dart';
 
 /// Everything that floats over the map, built from the shared design system.
 /// What is local here is what the system has no part for: a square icon
@@ -151,6 +152,12 @@ class MapLegend extends StatelessWidget {
   final bool open;
   final VoidCallback onToggle;
 
+  /// Some ways on the map are drawn closed: say what that looks like.
+  final bool showClosed;
+
+  /// Some pistes carry my stars.
+  final bool showRated;
+
   const MapLegend({
     super.key,
     required this.palette,
@@ -158,6 +165,8 @@ class MapLegend extends StatelessWidget {
     required this.showPistes,
     required this.open,
     required this.onToggle,
+    this.showClosed = false,
+    this.showRated = false,
   });
 
   static const double _width = 176;
@@ -187,6 +196,10 @@ class MapLegend extends StatelessWidget {
                   _pisteKey(),
                   const SizedBox(height: Space.sm),
                   _liftKey(),
+                  if (showClosed || showRated) ...[
+                    const SizedBox(height: Space.sm),
+                    _stateKey(),
+                  ],
                   if (showSpeed) const Padding(padding: EdgeInsets.symmetric(vertical: Space.sm), child: Hairline()),
                 ],
                 if (showSpeed) _speedKey(),
@@ -301,6 +314,33 @@ class MapLegend extends StatelessWidget {
     );
   }
 
+  Widget _stateKey() {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 7,
+      children: [
+        if (showClosed)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 22, height: 9, child: CustomPaint(painter: _ClosedSymbol(palette))),
+              const SizedBox(width: 5),
+              Text('Closed', style: _item),
+            ],
+          ),
+        if (showRated)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.star_rounded, size: 15, color: StarRating.gold),
+              const SizedBox(width: 3),
+              Text('My rating', style: _item),
+            ],
+          ),
+      ],
+    );
+  }
+
   Widget _liftKey() {
     Widget item(Widget symbol, String name) => Row(
           mainAxisSize: MainAxisSize.min,
@@ -321,6 +361,30 @@ class MapLegend extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A closed piste as the map draws it: faded colour, barred.
+class _ClosedSymbol extends CustomPainter {
+  final MapPalette palette;
+  const _ClosedSymbol(this.palette);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    final line = Paint()
+      ..strokeWidth = 4
+      ..color = palette.easy.withValues(alpha: 0.5);
+    canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
+    line
+      ..color = AppColors.surface.withValues(alpha: 0.85)
+      ..strokeWidth = 4.6;
+    for (double x = 4; x < size.width; x += 9) {
+      canvas.drawLine(Offset(x, y), Offset(x + 4.5, y), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ClosedSymbol old) => !identical(old.palette, palette);
 }
 
 enum _LiftSymbolKind { cabin, chair, surface, mine }
@@ -490,6 +554,16 @@ class MapInfoCard extends StatelessWidget {
   final String? status;
   final Color? statusColor;
 
+  /// Open or closed in a word ("OPEN", "OPENS 09:10"), a filled tag in
+  /// [statusColor] ahead of [status]: the first thing read on the card.
+  final String? badge;
+
+  /// Minutes until it closes, when that is soon: a warning line of its own.
+  final int? closingIn;
+
+  /// Small print under the status ("as of 14:05").
+  final String? meta;
+
   /// Something under the text, the full width of it (the star rating).
   final Widget? footer;
   final VoidCallback onClose;
@@ -502,31 +576,55 @@ class MapInfoCard extends StatelessWidget {
     required this.onClose,
     this.status,
     this.statusColor,
+    this.badge,
+    this.closingIn,
+    this.meta,
     this.footer,
   });
 
   @override
   Widget build(BuildContext context) {
+    final statusColor = this.statusColor ?? AppColors.textDim;
+    final closingIn = this.closingIn;
     return MapPanel(
       radius: Radii.lg,
-      padding: const EdgeInsets.fromLTRB(Space.sm + 2, Space.sm, Space.xxs, Space.sm),
+      padding: const EdgeInsets.fromLTRB(Space.sm + 2, Space.sm + 2, Space.xxs, Space.sm),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IconDisc(icon: icon, color: color, size: 38),
-          const SizedBox(width: Space.sm + 2),
+          Padding(padding: const EdgeInsets.only(top: 2), child: IconDisc(icon: icon, color: color, size: 40)),
+          const SizedBox(width: Space.md),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(fontSize: 16, height: 1.2)),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(fontSize: 17, height: 1.2)),
                 if (detail.isNotEmpty)
-                  Text(detail,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.mono.copyWith(fontSize: 12.5, height: 1.3)),
-                if (status != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Text(detail,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppType.mono.copyWith(fontSize: 12.5, height: 1.3)),
+                  ),
+                if (badge != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Space.sm),
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: Space.sm,
+                      runSpacing: Space.xxs,
+                      children: [
+                        StatusTag(label: badge!, color: statusColor),
+                        if (status != null)
+                          Text(status!,
+                              style: AppType.mono.copyWith(fontSize: 13, height: 1.3, fontWeight: FontWeight.w600, color: AppColors.text)),
+                      ],
+                    ),
+                  )
+                else if (status != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Row(
@@ -535,7 +633,7 @@ class MapInfoCard extends StatelessWidget {
                         Container(
                           width: 8,
                           height: 8,
-                          decoration: BoxDecoration(color: statusColor ?? AppColors.textDim, shape: BoxShape.circle),
+                          decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle),
                         ),
                         const SizedBox(width: 6),
                         Flexible(
@@ -543,10 +641,29 @@ class MapInfoCard extends StatelessWidget {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: AppType.mono.copyWith(
-                                  fontSize: 12.5, height: 1.3, fontWeight: FontWeight.w700, color: statusColor ?? AppColors.text)),
+                                  fontSize: 12.5, height: 1.3, fontWeight: FontWeight.w700, color: this.statusColor ?? AppColors.text)),
                         ),
                       ],
                     ),
+                  ),
+                if (closingIn != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Space.xs + 2),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.schedule, size: Sizes.iconSm, color: AppColors.warning),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text('Closes in ${formatMinutesLeft(closingIn)}',
+                              style: AppType.body.copyWith(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.warning)),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (meta != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Space.xxs),
+                    child: Text(meta!, style: AppType.mono.copyWith(fontSize: 12, color: AppColors.textFaint)),
                   ),
                 ?footer,
               ],
@@ -557,6 +674,33 @@ class MapInfoCard extends StatelessWidget {
             tooltip: 'Close',
             icon: const Icon(Icons.close, size: Sizes.icon, color: AppColors.textDim),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Open or closed in a word: a small solid tag that reads over the map.
+class StatusTag extends StatelessWidget {
+  final String label;
+  final Color color;
+  const StatusTag({super.key, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(7, 3, 8, 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(Radii.sm),
+        border: Border.all(color: color.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 5),
+          Text(label, maxLines: 1, style: TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w900, letterSpacing: 1, color: color)),
         ],
       ),
     );

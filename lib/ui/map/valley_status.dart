@@ -1,0 +1,379 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/format.dart';
+import '../../core/slope_status.dart';
+import '../../services/app.dart';
+import '../../services/ratings.dart';
+import '../../services/slope_status_service.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'chrome.dart';
+import 'slope_view.dart';
+
+/// "Les Menuires  14/30 lifts  43/141 pistes": how much of the valley in view
+/// is running right now, in one line over the map. A tap opens the detail.
+class ValleyStatusChip extends StatefulWidget {
+  final String areaId;
+  final VoidCallback onTap;
+  const ValleyStatusChip({super.key, required this.areaId, required this.onTap});
+
+  /// Height of the tap target; the chip itself is slimmer.
+  static const double height = MapPill.height;
+
+  @override
+  State<ValleyStatusChip> createState() => _ValleyStatusChipState();
+}
+
+class _ValleyStatusChipState extends State<ValleyStatusChip> {
+  // Lifts close by the clock, not when the board changes.
+  late final Timer _minute;
+
+  @override
+  void initState() {
+    super.initState();
+    _minute = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _minute.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: App.instance.slopeStatus,
+      builder: (context, _) {
+        final v = ValleyBoard.of(App.instance.slopeStatus.board, widget.areaId, SlopeClock.minutes());
+        if (v.isEmpty) return const SizedBox.shrink();
+        final lifts = v.liftsOpen, pistes = v.pistesOpen;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            Haptics.tick();
+            widget.onTap();
+          },
+          child: Semantics(
+            button: true,
+            label: '${v.name}: $lifts of ${v.lifts.length} lifts open, $pistes of ${v.pistes.length} pistes open',
+            excludeSemantics: true,
+            child: SizedBox(
+              height: ValleyStatusChip.height,
+              child: Center(
+                widthFactor: 1,
+                child: ReadoutScale(
+                  child: MapPanel(
+                    radius: Radii.pill,
+                    padding: const EdgeInsets.fromLTRB(12, 7, 7, 7),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(v.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppType.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.text, height: 1.15)),
+                        ),
+                        const SizedBox(width: 10),
+                        _Count(icon: Icons.cable, open: lifts, total: v.lifts.length),
+                        if (v.pistes.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          _Count(icon: Icons.downhill_skiing, open: pistes, total: v.pistes.length),
+                        ],
+                        const SizedBox(width: 2),
+                        const Icon(Icons.chevron_right, size: 18, color: AppColors.textDim),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Count extends StatelessWidget {
+  final IconData icon;
+  final int open, total;
+  const _Count({required this.icon, required this.open, required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppType.mono.copyWith(fontSize: 13, height: 1.15);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: AppColors.textDim),
+        const SizedBox(width: 4),
+        Text.rich(
+          TextSpan(children: [
+            TextSpan(
+                text: '$open',
+                style: style.copyWith(fontWeight: FontWeight.w800, color: open > 0 ? AppColors.start : AppColors.stop)),
+            TextSpan(text: '/$total', style: style.copyWith(color: AppColors.textDim)),
+          ]),
+          maxLines: 1,
+        ),
+      ],
+    );
+  }
+}
+
+/// The valley in detail: how much is open, the lifts in the order they shut
+/// (the last way home), my rated runs here, and what is not running.
+Future<void> showValleySheet(
+  BuildContext context, {
+  required String areaId,
+  required ValueChanged<SlopeStatus> onShow,
+  required ValueChanged<PisteRating> onShowRated,
+}) {
+  return showAppSheet<void>(
+    context,
+    title: valleyName(areaId),
+    builder: (ctx) => ListenableBuilder(
+      listenable: Listenable.merge([App.instance.slopeStatus, App.instance.ratings]),
+      builder: (ctx, _) => ValleySheetBody(
+        areaId: areaId,
+        onShow: (s) {
+          Navigator.of(ctx).pop();
+          onShow(s);
+        },
+        onShowRated: (r) {
+          Navigator.of(ctx).pop();
+          onShowRated(r);
+        },
+      ),
+    ),
+  );
+}
+
+class ValleySheetBody extends StatelessWidget {
+  final String areaId;
+  final ValueChanged<SlopeStatus> onShow;
+  final ValueChanged<PisteRating> onShowRated;
+  const ValleySheetBody({super.key, required this.areaId, required this.onShow, required this.onShowRated});
+
+  @override
+  Widget build(BuildContext context) {
+    final service = App.instance.slopeStatus;
+    final board = service.board;
+    final now = SlopeClock.minutes();
+    final v = ValleyBoard(board, areaId, now);
+    if (v.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: Space.lg),
+        child: Text('No opening status for ${v.name} right now.', style: AppType.caption),
+      );
+    }
+    final age = SlopeClock.now().millisecondsSinceEpoch - board.checkedAt;
+    final rated = [
+      for (final r in App.instance.ratings.all)
+        if (valleyAt(r.lat, r.lon)?.id == areaId) r,
+    ];
+    final running = v.liftsByClosing;
+    final stopped = v.liftsNotRunning;
+    final offSeason = v.liftsOffSeason;
+    final colours = v.pistesByColour.where((c) => c.total > 0).toList();
+    String clock(int m) => '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _OpenTile(label: 'LIFTS OPEN', open: v.liftsOpen, total: v.lifts.length)),
+            const SizedBox(width: Space.sm),
+            Expanded(child: _OpenTile(label: 'PISTES OPEN', open: v.pistesOpen, total: v.pistes.length)),
+          ],
+        ),
+        if (colours.isNotEmpty) ...[
+          const SizedBox(height: Space.sm),
+          SurfaceCard(
+            padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, Space.md),
+            child: Row(
+              children: [
+                for (int i = 0; i < colours.length; i++) ...[
+                  if (i > 0) const SizedBox(width: Space.md),
+                  Expanded(child: _ColourCount(colours[i].difficulty, colours[i].open, colours[i].total)),
+                ],
+              ],
+            ),
+          ),
+        ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Space.xs, Space.sm, Space.xs, 0),
+          child: Text(
+            'Checked ${formatAgo(age)} · ${SlopeStatusService.attribution.replaceFirst('Open/closed: ', '')}',
+            style: AppType.mono.copyWith(fontSize: 12, color: AppColors.textFaint),
+          ),
+        ),
+        if (rated.isNotEmpty) ...[
+          const SizedBox(height: Space.lg),
+          const SectionHeader('MY RATED RUNS HERE'),
+          RowGroup(
+            children: [
+              for (final r in rated) _ratedRow(r, statusForRating(App.instance.pistes.index, board, r.name, r.lat, r.lon), now),
+            ],
+          ),
+        ],
+        const SizedBox(height: Space.lg),
+        SectionHeader(running.isEmpty ? 'LIFTS' : 'LIFTS BY CLOSING TIME', trailing: 'NOW ${clock(now)}'),
+        if (running.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: Space.xs, bottom: Space.sm),
+            child: Text('No lift is running now.', style: AppType.caption),
+          )
+        else
+          RowGroup(children: [for (final s in running) _liftRow(s, now)]),
+        if (stopped.isNotEmpty) ...[
+          const SizedBox(height: Space.lg),
+          const SectionHeader('NOT RUNNING NOW'),
+          RowGroup(children: [for (final s in stopped) _liftRow(s, now)]),
+        ],
+        if (offSeason > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.xs, Space.sm, Space.xs, 0),
+            child: Text(
+              offSeason == 1 ? 'And 1 lift closed for the season.' : 'And $offSeason lifts closed for the season.',
+              style: AppType.caption,
+            ),
+          ),
+        const SizedBox(height: Space.sm),
+      ],
+    );
+  }
+
+  Widget _liftRow(SlopeStatus s, int now) {
+    final words = slopeWording(s, now);
+    final running = runningNow(s, now);
+    final type = sourceLiftType(s.detail);
+    final left = minutesToClose(s, now);
+    final soon = left != null && left <= closingSoonMinutes;
+    return ListRow(
+      title: slopeDisplayName(s.name),
+      subtitle: running ? (type.isEmpty ? null : type) : [if (type.isNotEmpty) type, words.detail].join(' · '),
+      subtitleLines: 1,
+      chevron: false,
+      onTap: () => onShow(s),
+      trailing: running && s.closes != null
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(s.closes!,
+                    style: AppType.readoutSm.copyWith(fontSize: 20, color: soon ? AppColors.warning : AppColors.text)),
+                if (left != null)
+                  Text('in ${formatMinutesLeft(left)}',
+                      style: AppType.mono.copyWith(
+                          fontSize: 12, fontWeight: soon ? FontWeight.w800 : FontWeight.w500, color: soon ? AppColors.warning : AppColors.textDim)),
+              ],
+            )
+          : StatusTag(label: words.badge, color: words.color),
+    );
+  }
+
+  Widget _ratedRow(PisteRating r, SlopeStatus? s, int now) {
+    final words = s == null ? null : slopeWording(s, now);
+    final colour = s == null ? null : sourceDifficulty(s.detail);
+    return ListRow(
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < 5; i++)
+            Icon(i < r.stars ? Icons.star_rounded : Icons.star_outline_rounded,
+                size: 14, color: i < r.stars ? StarRating.gold : AppColors.textFaint),
+        ],
+      ),
+      title: r.name,
+      subtitle: words == null ? 'No opening status' : [if (colour != null) '${difficultyName(colour)} piste', words.detail].join(' · '),
+      subtitleLines: 1,
+      chevron: false,
+      onTap: () => onShowRated(r),
+      trailing: words == null ? null : StatusTag(label: words.badge, color: words.color),
+    );
+  }
+}
+
+/// "14 / 30" with a bar of the share that is open.
+class _OpenTile extends StatelessWidget {
+  final String label;
+  final int open, total;
+  const _OpenTile({required this.label, required this.open, required this.total});
+
+  @override
+  Widget build(BuildContext context) {
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, Space.md),
+      child: Semantics(
+        label: '$label: $open of $total',
+        excludeSemantics: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, maxLines: 1, style: AppType.monoLabel.copyWith(letterSpacing: 1.2)),
+            const SizedBox(height: Space.xs),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: '$open', style: AppType.readoutLg.copyWith(color: open > 0 ? AppColors.text : AppColors.stop)),
+                  TextSpan(text: ' / $total', style: AppType.readoutSm.copyWith(color: AppColors.textDim)),
+                ]),
+                maxLines: 1,
+              ),
+            ),
+            const SizedBox(height: Space.sm),
+            ProgressBar(value: total == 0 ? 0 : open / total, color: AppColors.start, height: 6),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Open pistes of one colour, out of all of that colour.
+class _ColourCount extends StatelessWidget {
+  final String difficulty;
+  final int open, total;
+  const _ColourCount(this.difficulty, this.open, this.total);
+
+  @override
+  Widget build(BuildContext context) {
+    final colour = difficultyColor(difficulty);
+    return Semantics(
+      label: '${difficultyName(difficulty)}: $open of $total open',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '$open', style: AppType.readoutSm.copyWith(color: AppColors.text)),
+                TextSpan(text: '/$total', style: AppType.mono.copyWith(fontSize: 13, color: AppColors.textDim)),
+              ]),
+              maxLines: 1,
+            ),
+          ),
+          const SizedBox(height: Space.xs),
+          ProgressBar(value: total == 0 ? 0 : open / total, color: colour, height: 5),
+          const SizedBox(height: Space.xs),
+          Text(difficultyName(difficulty).toUpperCase(),
+              maxLines: 1, style: AppType.monoLabel.copyWith(fontSize: 11, letterSpacing: 1, color: AppColors.textDim)),
+        ],
+      ),
+    );
+  }
+}

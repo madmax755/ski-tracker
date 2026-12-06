@@ -4,10 +4,13 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'dart:io';
 
+import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/core/slope_status.dart';
 import 'package:skitracker/main.dart';
 import 'package:skitracker/ui/map/chrome.dart';
 import 'package:skitracker/ui/map/map_style.dart';
+import 'package:skitracker/ui/map/slope_view.dart';
+import 'package:skitracker/ui/map/valley_status.dart';
 import 'package:skitracker/ui/offline_maps_screen.dart';
 import 'package:skitracker/ui/ski_map.dart';
 
@@ -26,6 +29,22 @@ Future<ShotApp> _app(WidgetTester tester, {bool vector = true, MapStyle style = 
     ..lastZoom = zoom;
   if (vector) s.app.pistes.setRegionForTesting('fixture', fixtureWays(), fixtureBounds);
   return s;
+}
+
+/// What both sources really said on 6 December 2026, early in the season.
+void _realStatus(ShotApp s) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  s.app.slopeStatus.setForTesting([
+    ...parseOpenPiste(File('test/fixtures/open_piste_les_menuires.json').readAsStringSync(), 'les-menuires', now),
+    ...parseResortPage(File('test/fixtures/l3v_les_menuires.html').readAsStringSync(), 'les-menuires', now),
+  ]);
+}
+
+/// The map read as if it were 15:50 at the resort: late in the ski day, when
+/// closing times matter (the shots are often rendered after dark).
+void _lateAfternoon() {
+  SlopeClock.override = () => DateTime.utc(2026, 12, 6, 14, 50);
+  addTearDown(() => SlopeClock.override = null);
 }
 
 /// [shot] after giving tiles time: every await in the tile loader needs a
@@ -117,20 +136,69 @@ void main() {
   testWidgets('map: closed lifts and pistes are barred, and a tap says so', (tester) async {
     shotPhone(tester);
     final s = await _app(tester, zoom: 14.4);
-    // What both sources really said on 6 December 2026, early in the season.
-    final now = DateTime.now().millisecondsSinceEpoch;
-    s.app.slopeStatus.setForTesting([
-      ...parseOpenPiste(File('test/fixtures/open_piste_les_menuires.json').readAsStringSync(), 'les-menuires', now),
-      ...parseResortPage(File('test/fixtures/l3v_les_menuires.html').readAsStringSync(), 'les-menuires', now),
-    ]);
+    _realStatus(s);
+    _lateAfternoon();
     final controller = MapController();
     addTearDown(controller.dispose);
-    await pumpShot(tester, Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4)));
+    await pumpShot(
+        tester, Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true)));
+    await tester.tap(find.byKey(MapLegend.tapKey));
     await _snap(tester, 'map_closed_pistes');
     for (final style in [MapStyle.snow, MapStyle.classic]) {
-      MapPrefs.instance.style = style;
+      MapPrefs.instance.setStyle(style);
       await _snap(tester, 'map_closed_pistes_${style.name}');
     }
+    MapPrefs.instance.setStyle(MapStyle.night);
+
+    // A lift that shuts in 40 minutes, then a piste I rated.
+    final ways = s.app.pistes.index!.ways;
+    Future<void> tapWay(MapWay w) async {
+      final mid = (w.pointCount ~/ 2) * 2;
+      final at = controller.camera.latLngToScreenOffset(LatLng(w.coords[mid], w.coords[mid + 1]));
+      await tester.tapAt(at + tester.getTopLeft(find.byType(SkiMap)));
+    }
+
+    await tapWay(ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.lift));
+    await _snap(tester, 'map_card_lift_closing');
+    final piste = ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.piste && w.pointCount > 6);
+    final mid = (piste.pointCount ~/ 2) * 2;
+    await tester.runAsync(() => s.app.ratings.rate('Bettex', piste.coords[mid], piste.coords[mid + 1], 4));
+    await tapWay(piste);
+    await _snap(tester, 'map_card_piste_rated');
+    await tapWay(ways.firstWhere((w) => w.name == 'Stade' && w.kind == MapWayKind.lift));
+    await _snap(tester, 'map_card_lift_closed');
+  }, skip: skipShots != null);
+
+  testWidgets('map: how much of the valley is open, and when its lifts shut', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester, zoom: 14);
+    _realStatus(s);
+    _lateAfternoon();
+    await tester.runAsync(() async {
+      await s.app.ratings.rate('Bettex', 45.3326, 6.5329, 4);
+      await s.app.ratings.rate('Lac Noir', 45.3060, 6.5070, 5);
+    });
+    await pumpShot(tester, const HomeShell());
+    await tester.tap(find.text('Map'));
+    startFakeRecording(s, syntheticDayAnalysis());
+    fakeFriends(s);
+    await _snap(tester, 'map_valley_chip');
+    await tester.tap(find.byType(ValleyStatusChip));
+    await _snap(tester, 'map_valley_sheet');
+    await tester.drag(find.text('MY RATED RUNS HERE'), const Offset(0, -560));
+    await _snap(tester, 'map_valley_sheet_lifts');
+  }, skip: skipShots != null);
+
+  testWidgets('map: the valley chip on a small phone', (tester) async {
+    shotPhone(tester, size: const Size(320, 568));
+    final s = await _app(tester, zoom: 14);
+    _realStatus(s);
+    _lateAfternoon();
+    await pumpShot(tester, const HomeShell());
+    await tester.tap(find.text('Map'));
+    startFakeRecording(s, syntheticDayAnalysis());
+    fakeFriends(s);
+    await _snap(tester, 'map_valley_chip_320');
   }, skip: skipShots != null);
 
   testWidgets('map: a highlighted run, as the Day screen will use it', (tester) async {

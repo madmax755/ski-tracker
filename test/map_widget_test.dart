@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/main.dart';
@@ -13,6 +14,7 @@ import 'package:skitracker/ui/map/geometry.dart';
 import 'package:skitracker/ui/map/map_style.dart';
 import 'package:skitracker/ui/map/me_layer.dart';
 import 'package:skitracker/ui/map/piste_layer.dart';
+import 'package:skitracker/ui/map/slope_view.dart';
 import 'package:skitracker/ui/map/track_layer.dart';
 import 'package:skitracker/ui/map_screen.dart';
 import 'package:skitracker/ui/offline_maps_screen.dart';
@@ -257,7 +259,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(MapInfoCard), findsOneWidget);
       expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(lift!.name)), findsOneWidget);
-      expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(liftTypeName(lift.detail))), findsOneWidget);
+      // What it is and how long, along the ground.
+      expect(tester.widget<MapInfoCard>(find.byType(MapInfoCard)).detail,
+          '${liftTypeName(lift.detail)} · ${formatDistance(wayLengthM(lift))} $distanceUnit');
+      expect(wayLengthM(lift), greaterThan(100));
       expect(mapTaps, 1);
       // Lifts are not rated.
       expect(find.byType(StarRating), findsNothing);

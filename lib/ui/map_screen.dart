@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
@@ -8,8 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import '../core/format.dart';
 import '../core/friends/models.dart';
 import '../core/motion_classifier.dart';
+import '../core/slope_status.dart';
 import '../services/app.dart';
 import '../services/offline_regions.dart';
+import '../services/ratings.dart';
 import 'friends/friend_map_layers.dart';
 import 'friends/friend_view.dart';
 import 'friends/map_bar.dart';
@@ -17,7 +20,9 @@ import 'friends/meetup_sheet.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
 import 'map/map_style.dart';
+import 'map/slope_view.dart';
 import 'map/track_layer.dart';
+import 'map/valley_status.dart';
 import 'offline_maps_screen.dart';
 import 'ski_map.dart';
 import 'theme.dart';
@@ -64,10 +69,14 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   /// Piste data covers the middle of the view (true until told otherwise).
   bool _covered = true;
 
+  /// The valley of the Three Valleys the middle of the view is in, if any.
+  String? _valley;
+  StreamSubscription<MapEvent>? _cameraMoves;
+
   /// What the screen is rebuilt on, passed on only while it is showing.
   late final _WhileShown _changes =
       _WhileShown(Listenable.merge(
-          [App.instance.tracking, App.instance.friends, App.instance.settings, App.instance.pistes]));
+          [App.instance.tracking, App.instance.friends, App.instance.settings, App.instance.pistes, App.instance.slopeStatus]));
 
   /// The opening view has been settled (see [_openOnRegion]).
   bool _opened = false;
@@ -112,6 +121,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     widget.focusMember.removeListener(_onFocus);
     App.instance.tracking.removeListener(_onTracking);
     _changes.dispose();
+    _cameraMoves?.cancel();
     _animator.dispose();
     _controller.dispose();
     super.dispose();
@@ -201,6 +211,56 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       return;
     }
     setState(() => _covered = covered);
+  }
+
+  void _watchValley() {
+    _cameraMoves ??= _controller.mapEventStream.listen((e) => _setValley(e.camera.center));
+    _setValley(_controller.camera.center);
+  }
+
+  void _setValley(LatLng at) {
+    final id = valleyAt(at.latitude, at.longitude)?.id;
+    if (id == _valley || !mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _setValley(at));
+      return;
+    }
+    setState(() => _valley = id);
+  }
+
+  void _openValley(String areaId) {
+    showValleySheet(context, areaId: areaId, onShow: _showStatus, onShowRated: _showRated);
+  }
+
+  /// A lift or piste picked from the valley's list: brought into view.
+  void _showStatus(SlopeStatus s) {
+    final index = App.instance.pistes.index;
+    final way = index == null ? null : wayFor(index, App.instance.slopeStatus.board, s);
+    if (way == null) {
+      showSnack(context, '${slopeDisplayName(s.name)} is not on the piste map saved on this phone.');
+      return;
+    }
+    final points = [for (int i = 0; i + 1 < way.coords.length; i += 2) LatLng(way.coords[i], way.coords[i + 1])];
+    if (!_ready || points.isEmpty) return;
+    setState(() {
+      _followMe = false;
+      _selectedKey = null;
+    });
+    _animator.fit(CameraFit.coordinates(
+      coordinates: points,
+      padding: EdgeInsets.fromLTRB(60, MediaQuery.paddingOf(context).top + 140, 80, 160),
+      maxZoom: 16,
+    ));
+  }
+
+  void _showRated(PisteRating r) {
+    if (!_ready) return;
+    setState(() {
+      _followMe = false;
+      _selectedKey = null;
+    });
+    final zoom = _controller.camera.zoom;
+    _animator.moveTo(LatLng(r.lat, r.lon), zoom: zoom < 15 ? 15 : zoom);
   }
 
   void _onFocus() {
@@ -387,6 +447,13 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         // Outside the piste data: offer to fetch it, where the card of a
         // selected run would otherwise be.
         final offerPistes = !_covered && app.settings.showPisteOverlay && selected == null;
+        // How much of the valley in view is open, where the card of a
+        // selected run is not.
+        final valley = _valley;
+        final showValley = valley != null &&
+            selected == null &&
+            !ValleyBoard.of(app.slopeStatus.board, valley, SlopeClock.minutes()).isEmpty;
+        final topChrome = (offerPistes ? MapPill.height : 0) + (showValley ? ValleyStatusChip.height : 0);
         final safe = MediaQuery.paddingOf(context);
         // The same views, in the same order, as the Friends tab.
         final friends = orderFriends(buildFriendViews(
@@ -436,7 +503,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               live: recording,
               rememberCamera: true,
               highlight: selected,
-              overlayPadding: EdgeInsets.only(top: safe.top + topBarHeight + (offerPistes ? MapPill.height : 0)),
+              overlayPadding: EdgeInsets.only(top: safe.top + topBarHeight + topChrome),
               onSegmentTap: (seg) => setState(() {
                 _selectedKey = selected != null && sameSegment(seg, selected) ? null : segmentKey(seg);
                 if (_selectedKey != null) {
@@ -464,6 +531,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               },
               onMapReady: () {
                 _ready = true;
+                _watchValley();
                 final pending = _pendingFocus;
                 _pendingFocus = null;
                 // Asked for from the Friends tab before the map could move.
@@ -500,15 +568,23 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 right: Space.sm,
                 child: _segmentCard(selected),
               ),
-            if (offerPistes)
+            if (offerPistes || showValley)
               Positioned(
                 top: safe.top + topBarHeight,
                 left: Space.sm,
-                child: MapPill(
-                  icon: Icons.download_for_offline_outlined,
-                  iconColor: AppColors.accent,
-                  label: 'Get piste map',
-                  onTap: _openOfflineMaps,
+                right: MapButton.size + 2 * Space.sm,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (offerPistes)
+                      MapPill(
+                        icon: Icons.download_for_offline_outlined,
+                        iconColor: AppColors.accent,
+                        label: 'Get piste map',
+                        onTap: _openOfflineMaps,
+                      ),
+                    if (showValley) ValleyStatusChip(areaId: valley, onTap: () => _openValley(valley)),
+                  ],
                 ),
               ),
             Positioned(

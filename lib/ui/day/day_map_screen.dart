@@ -110,6 +110,8 @@ class _DayMapScreenState extends State<DayMapScreen> {
               initialBounds: boundsOf(widget.sessions),
               highlight: selected,
               showLegend: true,
+              // A day gone by: today's closures are not its story.
+              liveStatus: false,
               // The back button at the top, the bar at the bottom.
               overlayPadding: EdgeInsets.only(
                 top: safe.top + margin + Sizes.tap + Space.xs,
