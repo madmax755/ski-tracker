@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/friends/models.dart';
-import 'package:skitracker/core/geo.dart';
 import 'package:skitracker/main.dart';
 import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/ui/friends/friend_map_layers.dart';
@@ -26,34 +25,6 @@ Widget _screen() => Scaffold(body: FriendsScreen(onShowOnMap: (_) {}));
 void _largeText(WidgetTester tester) {
   tester.platformDispatcher.textScaleFactorTestValue = 1.3;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-}
-
-/// Twelve people, several of them in one restaurant, some with long names.
-List<GroupMember> _bigGroup() {
-  final base = crew();
-  final t = DateTime.now().millisecondsSinceEpoch;
-  GroupMember at(String id, String name, double bearing, double metres, String state, int ageS, {int? battery}) {
-    final p = destination(45.3322, 6.5562, bearing, metres);
-    return GroupMember(
-      id: id,
-      name: name,
-      lastSeen: t - ageS * 1000,
-      state: state,
-      battery: battery,
-      position: SharedPosition(t: t - ageS * 1000, lat: p.lat, lon: p.lon, alt: 2705, state: state),
-      stats: statsToday(runs: 3 + id.length % 4, vertical: 1500.0 + 210 * id.length, distance: 9000.0 + 800 * id.length, topKmh: 48.0 + 3 * id.length),
-    );
-  }
-
-  return [
-    ...base,
-    at('m7', 'Maximilian von Hohenzollern-Sigmaringen', 20, 12, 'idle', 30),
-    at('m8', 'Sara', 100, 18, 'idle', 55, battery: 9),
-    at('m9', 'Sam', 190, 9, 'idle', 70),
-    at('m10', 'Béatrice', 280, 22, 'idle', 20),
-    at('m11', 'Oli', 330, 30, 'idle', 95),
-    at('m12', 'Wojciech Szczęsny-Kowalski', 60, 900, 'skiing', 25),
-  ];
 }
 
 void main() {
@@ -119,7 +90,7 @@ void main() {
 
   testWidgets('friends: twelve people', (tester) async {
     shotPhone(tester, size: const Size(412, 2700));
-    await makeFriendsApp(tester, server: FakeFriendServer(members: _bigGroup()));
+    await makeFriendsApp(tester, server: FakeFriendServer(members: bigCrew()));
     await pumpShot(tester, _screen());
     await shot(tester, 'friends_twelve');
   }, skip: skipShots != null);
@@ -266,7 +237,7 @@ void main() {
 
   testWidgets('map layers: trails, discs, a crowd, the meet-up point', (tester) async {
     shotPhone(tester);
-    final a = await makeFriendsApp(tester, server: FakeFriendServer(members: _bigGroup(), meetup: crewMeetup()));
+    final a = await makeFriendsApp(tester, server: FakeFriendServer(members: bigCrew(), meetup: crewMeetup()));
     final engine = a.engine;
 
     Widget map({String? selected, double zoom = 14, LatLng centre = const LatLng(45.3235, 6.5420)}) => Scaffold(
