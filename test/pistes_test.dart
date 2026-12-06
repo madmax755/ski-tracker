@@ -69,6 +69,47 @@ List<TrackPoint> line(double lat1, double lon1, double lat2, double lon2, int n,
     ];
 
 void main() {
+  test('funiculars are fetched and are lifts', () {
+    final query = overpassQuery(south: 45.4, west: 6.9, north: 45.5, east: 7.0);
+    expect(query, contains('way["railway"="funicular"](45.4,6.9,45.5,7.0);'));
+    expect(query, contains('way["aerialway"]'));
+    final ways = parseOverpass(jsonEncode({
+      'elements': [
+        {
+          'type': 'way',
+          'id': 7,
+          'tags': {'railway': 'funicular', 'name': 'Funival', 'tunnel': 'yes'},
+          'geometry': [
+            {'lat': 45.4560, 'lon': 6.9750},
+            {'lat': 45.4480, 'lon': 6.9600},
+            {'lat': 45.4400, 'lon': 6.9450},
+          ],
+        },
+        {
+          'type': 'way',
+          'id': 8,
+          'tags': {'railway': 'rail', 'name': 'Not a lift'},
+          'geometry': [
+            {'lat': 45.45, 'lon': 6.97},
+            {'lat': 45.46, 'lon': 6.98},
+          ],
+        },
+      ],
+    }));
+    final funival = ways.single;
+    expect((funival.kind, funival.name, funival.detail), (MapWayKind.lift, 'Funival', 'funicular'));
+    expect(liftClass(funival.detail), LiftClass.cabin);
+    expect(liftTypeName(funival.detail), 'Funicular');
+    // It survives the cache, and a ride on it is matched like any lift.
+    final index = PisteIndex(decodeWays(encodeWays(ways)));
+    expect(index.nearest(45.4481, 6.9601, MapWayKind.lift)?.name, 'Funival');
+    final ride = [
+      for (int i = 0; i <= 20; i++)
+        TrackPoint(t: i * 10000, lat: 45.4560 - 0.0008 * i, lon: 6.9750 - 0.0015 * i, alt: 1800 + 40.0 * i),
+    ];
+    expect(index.matchSegment(ride, 0, ride.length - 1, MapWayKind.lift)?.name, 'Funival');
+  });
+
   test('overpass query covers pistes and lifts in the bbox', () {
     final q = overpassQuery(south: 45.25, west: 6.45, north: 45.45, east: 6.7);
     expect(q, contains('way["piste:type"="downhill"](45.25,6.45,45.45,6.7);'));

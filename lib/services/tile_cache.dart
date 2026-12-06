@@ -27,6 +27,20 @@ const baseLayerName = 'base';
 const pisteLayerName = 'pistes';
 const terrainLayerName = 'terrain';
 
+/// Whether [urlTemplate] points at the OpenStreetMap Foundation's own tile
+/// servers, whose usage policy sets limits the app has to respect.
+bool isOsmTileHost(String urlTemplate) {
+  final host = Uri.tryParse(urlTemplate.replaceAll(RegExp(r'[{}]'), ''))?.host.toLowerCase() ?? '';
+  return host == 'tile.openstreetmap.org' ||
+      host.endsWith('.tile.openstreetmap.org') ||
+      host == 'tile.osm.org' ||
+      host.endsWith('.tile.osm.org');
+}
+
+class _Notifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
 /// On-disk tile store: `<root>/<layer>/<z>/<x>/<y>.png`.
 class TileStore {
   final Directory root;
@@ -86,36 +100,118 @@ class TileStore {
   int _failStreak = 0;
   DateTime? _pausedUntil;
 
+  /// The first pause after a run of failures; later ones are longer.
+  @visibleForTesting
+  Duration pauseUnit = const Duration(seconds: 15);
+  bool _allowNetwork = true;
+
+  /// A tile the map wanted and did not get; asked for again by [probe].
+  ({String url, File file})? _probe;
+  bool _probing = false;
+
+  /// Tiles were refused since the map layers were last told to reload.
+  bool _missed = false;
+  DateTime _lastRecovery = DateTime.fromMillisecondsSinceEpoch(0);
+
+  final _Notifier _status = _Notifier();
+  final StreamController<void> _recovered = StreamController<void>.broadcast();
+
+  /// Notifies when [offline], [allowNetwork] or [refusals] change.
+  Listenable get status => _status;
+
+  /// An event when tiles that were refused can be had again (the first
+  /// success after a spell without signal, or downloads being allowed again):
+  /// the map reloads its tiles on it, since flutter_map never asks twice for
+  /// a tile it has given up on.
+  Stream<void> get networkRecovered => _recovered.stream;
+
+  /// False: "use saved maps only". Nothing is fetched for the map on screen
+  /// and stored tiles are not renewed; a download the user starts ([fetch])
+  /// still works.
+  bool get allowNetwork => _allowNetwork;
+  set allowNetwork(bool allowed) {
+    if (allowed == _allowNetwork) return;
+    _allowNetwork = allowed;
+    if (allowed) _announceRecovery(now: true);
+    _status.notify();
+  }
+
   /// False while fetching is paused after repeated failures.
   bool get networkUsable => _pausedUntil == null || DateTime.now().isAfter(_pausedUntil!);
 
+  /// The network has kept failing and nothing has succeeded since.
+  bool get offline => _failStreak >= _failuresBeforePause;
+
+  /// End of the current pause, if one is running.
+  DateTime? get pausedUntil => networkUsable ? null : _pausedUntil;
+
+  /// How many tiles the map on screen asked for and was refused (offline, or
+  /// saved maps only). Only ever grows.
+  int refusals = 0;
+
+  Never _refuse(String url, File file, String why) {
+    _probe = (url: url, file: file);
+    _missed = true;
+    refusals++;
+    _status.notify();
+    throw SocketException('tile not fetched ($why)');
+  }
+
+  void _succeeded() {
+    final wasOffline = offline;
+    _failStreak = 0;
+    _pausedUntil = null;
+    if (!wasOffline) return;
+    _announceRecovery();
+    _status.notify();
+  }
+
+  void _failed() {
+    if (++_failStreak < _failuresBeforePause) return;
+    // 15 s, then 30, 60 and at most 120 for as long as nothing gets through.
+    _pausedUntil = DateTime.now().add(pauseUnit * (1 << math.min(3, _failStreak ~/ _failuresBeforePause - 1)));
+    final waiting = List.of(_waiting);
+    _waiting.clear();
+    for (final w in waiting) {
+      w.completeError(const SocketException('tile fetching paused (offline)'));
+    }
+    _status.notify();
+  }
+
+  void _announceRecovery({bool now = false}) {
+    if (!_missed) return;
+    // A connection that comes and goes must not make the map reload over
+    // and over (the user's own switch is another matter).
+    final time = DateTime.now();
+    if (!now && time.difference(_lastRecovery) < const Duration(seconds: 5)) return;
+    _lastRecovery = time;
+    _missed = false;
+    _recovered.add(null);
+  }
+
   /// [fetch] for tiles the map is showing: queued, and refused straight away
-  /// while the network looks down.
+  /// while the network looks down or only saved maps are to be used.
   Future<Uint8List> fetchForView(String url, File file) async {
-    if (!networkUsable) throw const SocketException('tile fetching paused (offline)');
+    if (!_allowNetwork) _refuse(url, file, 'saved maps only');
+    if (!networkUsable) _refuse(url, file, 'offline');
     if (_active >= _viewConcurrency) {
       final turn = Completer<void>();
       _waiting.add(turn);
       // Tiles panned past long ago are not worth a request any more.
       if (_waiting.length > 48) _waiting.removeAt(0).completeError(const SocketException('superseded'));
       await turn.future;
-      if (!networkUsable) throw const SocketException('tile fetching paused (offline)');
+      if (!_allowNetwork) _refuse(url, file, 'saved maps only');
+      if (!networkUsable) _refuse(url, file, 'offline');
     }
     _active++;
     try {
       final bytes = await fetch(url, file);
-      _failStreak = 0;
-      _pausedUntil = null;
+      _succeeded();
       return bytes;
     } catch (_) {
-      if (++_failStreak >= _failuresBeforePause) {
-        final seconds = math.min(120, 15 * (1 << math.min(3, _failStreak ~/ _failuresBeforePause - 1)));
-        _pausedUntil = DateTime.now().add(Duration(seconds: seconds));
-        for (final w in _waiting) {
-          w.completeError(const SocketException('tile fetching paused (offline)'));
-        }
-        _waiting.clear();
-      }
+      _probe = (url: url, file: file);
+      _missed = true;
+      _failed();
       rethrow;
     } finally {
       _active--;
@@ -123,13 +219,63 @@ class TileStore {
     }
   }
 
+  /// After a spell without signal: ask once for a tile that was refused. If
+  /// it comes, [networkRecovered] fires; if not, the pause starts again. One
+  /// request per pause instead of a screenful.
+  Future<bool> probe() async {
+    final p = _probe;
+    if (p == null || !_allowNetwork || !offline || !networkUsable || _probing) return false;
+    _probing = true;
+    try {
+      await fetch(p.url, p.file);
+      _succeeded();
+      return true;
+    } catch (_) {
+      _failed();
+      return false;
+    } finally {
+      _probing = false;
+    }
+  }
+
+  static const Duration _refreshSpacing = Duration(seconds: 3);
+  bool _refreshing = false;
+  DateTime _lastRefresh = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Renew a stored tile that has grown old. Strictly a trickle: one at a
+  /// time, a few seconds apart, and never while missing tiles are being
+  /// fetched, so a region saved last season is not downloaded again in one go
+  /// just because it is looked at. Returns whether a request was made.
+  Future<bool> refreshForView(String url, File file) async {
+    if (!_allowNetwork || !networkUsable || offline || _refreshing || _active > 0) return false;
+    final now = DateTime.now();
+    if (now.difference(_lastRefresh) < _refreshSpacing) return false;
+    _refreshing = true;
+    _lastRefresh = now;
+    try {
+      await fetch(url, file);
+    } catch (_) {
+      // The stored tile stays in use.
+    } finally {
+      _refreshing = false;
+    }
+    return true;
+  }
+
+  /// Size of a stored file (a seam for tests).
+  @protected
+  Future<int> lengthOf(File file) => file.length();
+
   Future<({int files, int bytes})> usage() async {
     int files = 0, bytes = 0;
     if (!await root.exists()) return (files: 0, bytes: 0);
     await for (final e in root.list(recursive: true, followLinks: false)) {
-      if (e is File) {
+      if (e is! File) continue;
+      try {
+        bytes += await lengthOf(e);
         files++;
-        bytes += await e.length();
+      } on FileSystemException {
+        // Gone since it was listed: a download renames its `.part` files.
       }
     }
     return (files: files, bytes: bytes);
@@ -368,8 +514,9 @@ class _TileCompleter extends ImageStreamCompleter {
   Future<void> _refreshIfOld() async {
     try {
       final age = DateTime.now().difference(await key.file.lastModified());
-      if (age > CachedTileImage.refreshAfter && key.store.networkUsable) {
-        await key.store.fetchForView(key.url, key.file);
+      // Only a tile something is still showing.
+      if (age > CachedTileImage.refreshAfter && hasListeners) {
+        await key.store.refreshForView(key.url, key.file);
       }
     } catch (_) {
       // The stored tile stays in use.
@@ -465,6 +612,18 @@ class AreaDownloader extends ChangeNotifier {
   static const int concurrency = 2;
   static const Duration pause = Duration(milliseconds: 150);
 
+  /// Least time between two requests to OpenStreetMap's own tile servers:
+  /// two a second, whatever the connection could do.
+  Duration osmSpacing = const Duration(milliseconds: 500);
+  DateTime _nextOsmRequest = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _osmTurn() async {
+    final now = DateTime.now();
+    final at = _nextOsmRequest.isAfter(now) ? _nextOsmRequest : now;
+    _nextOsmRequest = at.add(osmSpacing);
+    if (at.isAfter(now)) await Future<void>.delayed(at.difference(now));
+  }
+
   DownloadProgress progress = const DownloadProgress();
   bool _running = false;
   bool _cancel = false;
@@ -517,6 +676,8 @@ class AreaDownloader extends ChangeNotifier {
           if (await file.exists() && await file.length() > 0) {
             skipped++;
           } else {
+            if (osmSpacing > Duration.zero && isOsmTileHost(job.layer.urlTemplate)) await _osmTurn();
+            if (_cancel) break;
             final got = await store.fetch(TileStore.urlFor(job.layer.urlTemplate, t.z, t.x, t.y), file);
             bytes += got.length;
             downloaded++;

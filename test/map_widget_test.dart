@@ -372,10 +372,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(s.app.settings.showPisteOverlay, isFalse);
       expect(find.byType(PisteLayer), findsNothing);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(Switch).first);
       await tester.pump(const Duration(milliseconds: 300));
       expect(s.app.settings.showPisteOverlay, isTrue);
 
+      await tester.ensureVisible(find.text('Offline maps'));
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.text('Offline maps'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 500));
@@ -385,7 +387,7 @@ void main() {
     });
 
     testWidgets('offline maps screen lays out and plans the view ($label)', (tester) async {
-      await makeApp(tester, size);
+      final s = await makeApp(tester, size);
       await show(tester, const OfflineMapsScreen());
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
@@ -405,6 +407,12 @@ void main() {
       expect(find.textContaining('Zoom in on one resort'), findsOneWidget);
 
       await tester.scrollUntilVisible(find.text('Nothing saved yet'), 120, scrollable: find.byType(Scrollable).last);
+      // The data saver is here too.
+      await tester.scrollUntilVisible(find.text('Use saved maps only'), 120, scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.text('Use saved maps only'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(MapPrefs.instance.savedMapsOnly, isTrue);
+      expect(s.app.tiles.allowNetwork, isFalse);
       await tester.scrollUntilVisible(find.textContaining('Mapzen Terrain Tiles'), 120, scrollable: find.byType(Scrollable).last);
       expect(find.textContaining('OpenStreetMap contributors (ODbL)'), findsOneWidget);
       expect(tester.takeException(), isNull);

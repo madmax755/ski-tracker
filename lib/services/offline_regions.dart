@@ -10,6 +10,14 @@ import 'app.dart';
 import 'piste_service.dart';
 import 'tile_cache.dart';
 
+/// Whether "save an area" may fetch base map tiles from OpenStreetMap's own
+/// tile servers (tile.openstreetmap.org). Their usage policy rules out bulk
+/// and offline downloading whatever the pace, so this is the one switch to
+/// turn off to comply: a region then holds pistes, lifts and relief, and the
+/// base map is only what was looked at while online. Any other tile server
+/// set in the advanced settings is downloaded in full either way.
+const bool allowBulkBaseTilesFromOsm = true;
+
 /// How deep the base map is stored for a region. Pistes and lifts are drawn
 /// from vector data at any zoom, so the base only has to give context.
 enum RegionDetail {
@@ -30,6 +38,10 @@ class OfflineRegion {
   /// Zoom range of the stored base map tiles.
   final int minZoom, maxZoom;
   final bool terrain;
+
+  /// False when the base map was left out of the download (see
+  /// [allowBulkBaseTilesFromOsm]).
+  final bool base;
   final int createdAt;
 
   /// False when the download was stopped or something failed: "Resume".
@@ -43,6 +55,7 @@ class OfflineRegion {
     required this.minZoom,
     required this.maxZoom,
     required this.terrain,
+    this.base = true,
     required this.createdAt,
     required this.complete,
     required this.baseUrl,
@@ -51,13 +64,14 @@ class OfflineRegion {
   /// The area downloaded by versions that only knew the Three Valleys.
   bool get isLegacy => id == PisteService.legacyRegionId;
 
-  OfflineRegion copyWith({String? name, bool? complete, int? maxZoom}) => OfflineRegion(
+  OfflineRegion copyWith({String? name, bool? complete, int? maxZoom, bool? base}) => OfflineRegion(
         id: id,
         name: name ?? this.name,
         bounds: bounds,
         minZoom: minZoom,
         maxZoom: maxZoom ?? this.maxZoom,
         terrain: terrain,
+        base: base ?? this.base,
         createdAt: createdAt,
         complete: complete ?? this.complete,
         baseUrl: baseUrl,
@@ -70,6 +84,7 @@ class OfflineRegion {
         'minZoom': minZoom,
         'maxZoom': maxZoom,
         'terrain': terrain,
+        'base': base,
         'createdAt': createdAt,
         'complete': complete,
         'baseUrl': baseUrl,
@@ -87,6 +102,7 @@ class OfflineRegion {
       minZoom: (j['minZoom'] as num?)?.toInt() ?? OfflineRegions.baseMinZoom,
       maxZoom: (j['maxZoom'] as num?)?.toInt() ?? RegionDetail.standard.maxZoom,
       terrain: j['terrain'] != false,
+      base: j['base'] != false,
       createdAt: (j['createdAt'] as num?)?.toInt() ?? 0,
       complete: j['complete'] == true,
       baseUrl: (j['baseUrl'] ?? defaultBaseTileUrl).toString(),
@@ -100,7 +116,7 @@ class OfflineRegion {
           pisteLayerName: tilesForBounds(bounds, minZoom, maxZoom),
         }
       : {
-          baseLayerName: tilesForBounds(bounds, minZoom, maxZoom),
+          if (base) baseLayerName: tilesForBounds(bounds, minZoom, maxZoom),
           if (terrain) terrainLayerName: tilesForBounds(bounds, OfflineRegions.terrainMinZoom, terrainMaxZoom),
         };
 }
@@ -113,7 +129,10 @@ class RegionPlan {
 
   /// Tiles of the plan that are stored already (null until counted).
   final int? stored;
-  const RegionPlan(this.bounds, this.detail, this.baseTiles, this.terrainTiles, {this.stored});
+
+  /// The base map is not part of this download ([baseTiles] is 0).
+  final bool baseLeftOut;
+  const RegionPlan(this.bounds, this.detail, this.baseTiles, this.terrainTiles, {this.stored, this.baseLeftOut = false});
 
   // Averages measured on mountain areas: OSM Carto tiles are small where
   // there is mostly rock and snow; elevation PNGs barely compress.
@@ -148,12 +167,16 @@ class OfflineRegions extends ChangeNotifier {
   final AppSettings settings;
   final Directory dir;
 
+  /// See [allowBulkBaseTilesFromOsm].
+  final bool bulkBaseTilesFromOsm;
+
   OfflineRegions({
     required this.store,
     required this.downloader,
     required this.pistes,
     required this.settings,
     required this.dir,
+    this.bulkBaseTilesFromOsm = allowBulkBaseTilesFromOsm,
   }) {
     downloader.addListener(notifyListeners);
     pistes.addListener(notifyListeners);
@@ -175,7 +198,14 @@ class OfflineRegions extends ChangeNotifier {
 
   final List<OfflineRegion> _saved = [];
   bool _legacyTiles = false;
+
+  /// The user deleted the earlier download: tiles of it that turn up again
+  /// (kept for another region, or fetched while browsing) are not it.
+  bool _legacyDismissed = false;
   Future<void>? _loading;
+
+  /// Whether a download fetches base map tiles from [baseUrl].
+  bool storesBaseFrom(String baseUrl) => bulkBaseTilesFromOsm || !isOsmTileHost(baseUrl);
 
   /// The region being downloaded, if any, and what it is busy with.
   String? activeId;
@@ -195,7 +225,8 @@ class OfflineRegions extends ChangeNotifier {
         if (_hasLegacy) _legacyRegion,
       ];
 
-  bool get _hasLegacy => _legacyTiles || pistes.regionIds.contains(PisteService.legacyRegionId);
+  bool get _hasLegacy =>
+      pistes.regionIds.contains(PisteService.legacyRegionId) || (_legacyTiles && !_legacyDismissed);
 
   OfflineRegion get _legacyRegion => OfflineRegion(
         id: PisteService.legacyRegionId,
@@ -215,6 +246,7 @@ class OfflineRegions extends ChangeNotifier {
     try {
       if (await _file.exists()) {
         final j = jsonDecode(await _file.readAsString());
+        _legacyDismissed = j is Map && j['legacyDismissed'] == true;
         for (final r in (j is Map ? j['regions'] : null) as List? ?? const []) {
           final region = OfflineRegion.fromJson(r);
           if (region != null) _saved.add(region);
@@ -239,8 +271,15 @@ class OfflineRegions extends ChangeNotifier {
       if (!r.complete || r.id == activeId) continue;
       final b = r.bounds;
       final centre = GeoBounds(south: b.centerLat, west: b.centerLon, north: b.centerLat, east: b.centerLon);
-      final sample = [...tilesForBounds(centre, r.minZoom, r.minZoom), ...tilesForBounds(centre, r.maxZoom, r.maxZoom)];
-      if ((await store.usageOf(baseLayerName, sample)).files == sample.length) continue;
+      final layer = r.base ? baseLayerName : terrainLayerName;
+      final lo = r.base ? r.minZoom : terrainMinZoom, hi = r.base ? r.maxZoom : terrainMaxZoom;
+      final sample = r.base || r.terrain
+          ? [...tilesForBounds(centre, lo, lo), ...tilesForBounds(centre, hi, hi)]
+          : const <TileId>[];
+      // Piste data that is missing or empty (an Overpass timeout once stored
+      // as an answer) is as incomplete as missing tiles.
+      final pistesThere = !pistes.loaded || pistes.regionIds.contains(r.id);
+      if (pistesThere && (await store.usageOf(layer, sample)).files == sample.length) continue;
       _saved[i] = r.copyWith(complete: false);
       changed = true;
     }
@@ -250,38 +289,60 @@ class OfflineRegions extends ChangeNotifier {
   }
 
   /// Tiles fetched by the old "Download Three Valleys" have no region record.
-  /// A sample of one zoom level tells whether they are there.
+  /// That download always fetched the raster piste overlay too, so without
+  /// its folder there was no such download (base tiles of the valley alone
+  /// are just the map having been looked at); a sample of one zoom level
+  /// then tells whether the tiles are there.
   Future<void> _detectLegacyTiles() async {
+    _legacyTiles = false;
+    if (_legacyDismissed) return;
     final sample = tilesForBounds(threeValleysBounds, 13, 13);
     final have = await store.usageOf(baseLayerName, sample);
-    _legacyTiles = have.files * 2 >= sample.length;
+    _legacyTiles =
+        have.files * 2 >= sample.length && await Directory(p.join(store.root.path, pisteLayerName)).exists();
   }
 
+  // Written in one go, without a gap another save could slip into: saves
+  // share one temporary file, and two at once (a rename while a download
+  // finishes) could leave either list behind, or neither. The file is a few
+  // hundred bytes and changes on a tap, so blocking for it costs nothing.
   Future<void> _save() async {
     try {
-      await dir.create(recursive: true);
+      dir.createSync(recursive: true);
       final tmp = File('${_file.path}.part');
-      await tmp.writeAsString(jsonEncode({'v': 1, 'regions': [for (final r in _saved) r.toJson()]}), flush: true);
-      await tmp.rename(_file.path);
+      tmp.writeAsStringSync(
+        jsonEncode({
+          'v': 1,
+          if (_legacyDismissed) 'legacyDismissed': true,
+          'regions': [for (final r in _saved) r.toJson()],
+        }),
+        flush: true,
+      );
+      tmp.renameSync(_file.path);
     } catch (_) {
       // Shown regions stay correct for this run.
     }
   }
 
-  RegionPlan plan(GeoBounds bounds, RegionDetail detail) => RegionPlan(
-        bounds,
-        detail,
-        tileCountForBounds(bounds, baseMinZoom, detail.maxZoom),
-        tileCountForBounds(bounds, terrainMinZoom, terrainMaxZoom),
-      );
+  RegionPlan plan(GeoBounds bounds, RegionDetail detail) {
+    final base = storesBaseFrom(settings.baseTileUrl);
+    return RegionPlan(
+      bounds,
+      detail,
+      base ? tileCountForBounds(bounds, baseMinZoom, detail.maxZoom) : 0,
+      tileCountForBounds(bounds, terrainMinZoom, terrainMaxZoom),
+      baseLeftOut: !base,
+    );
+  }
 
   /// [plan] with the tiles already on the phone counted.
   Future<RegionPlan> planCounted(GeoBounds bounds, RegionDetail detail) async {
-    final base = tilesForBounds(bounds, baseMinZoom, detail.maxZoom);
+    final withBase = storesBaseFrom(settings.baseTileUrl);
+    final base = withBase ? tilesForBounds(bounds, baseMinZoom, detail.maxZoom) : const <TileId>[];
     final terrain = tilesForBounds(bounds, terrainMinZoom, terrainMaxZoom);
     final a = await store.usageOf(baseLayerName, base);
     final b = await store.usageOf(terrainLayerName, terrain);
-    return RegionPlan(bounds, detail, base.length, terrain.length, stored: a.files + b.files);
+    return RegionPlan(bounds, detail, base.length, terrain.length, stored: a.files + b.files, baseLeftOut: !withBase);
   }
 
   /// Bytes on the phone for [region]: its tiles plus its piste data.
@@ -303,6 +364,11 @@ class OfflineRegions extends ChangeNotifier {
     return best;
   }
 
+  /// [savedRegionCovering] over [regions]. Reads only what is in memory:
+  /// call [load] once before relying on it.
+  ({String name, GeoBounds bounds})? savedRegionAt(double lat, double lon) =>
+      savedRegionCovering(regions, lat, lon);
+
   /// Download a new region. Returns it (possibly incomplete, see [lastError]).
   Future<OfflineRegion?> download(String name, GeoBounds bounds, RegionDetail detail) async {
     await load();
@@ -314,6 +380,7 @@ class OfflineRegions extends ChangeNotifier {
       minZoom: baseMinZoom,
       maxZoom: detail.maxZoom,
       terrain: true,
+      base: storesBaseFrom(settings.baseTileUrl),
       createdAt: DateTime.now().millisecondsSinceEpoch,
       complete: false,
       baseUrl: settings.baseTileUrl,
@@ -333,16 +400,26 @@ class OfflineRegions extends ChangeNotifier {
   void cancel() => downloader.cancel();
 
   Future<OfflineRegion> _run(OfflineRegion region) async {
+    // A region begun when the base map was still part of a download.
+    if (region.base && !storesBaseFrom(region.baseUrl)) region = region.copyWith(base: false);
     activeId = region.id;
     lastError = null;
-    bool pistesOk = pistes.regionIds.contains(region.id);
+    bool hasPistes() {
+      final c = pistes.countsOf(region.id);
+      return c.pistes + c.lifts > 0;
+    }
+
+    // Done only with at least one way in hand, never on an empty answer.
+    bool pistesOk = hasPistes();
     try {
       if (!pistesOk) {
         phase = 'Pistes and lifts';
         notifyListeners();
         try {
           await pistes.downloadRegion(region.id, region.bounds);
-          pistesOk = true;
+          pistesOk = hasPistes();
+        } on NoPistesFound {
+          lastError = 'No pistes or lifts were found in this area.';
         } catch (e) {
           lastError = 'Piste and lift data could not be fetched (${_plain(e)}).';
         }
@@ -398,7 +475,10 @@ class OfflineRegions extends ChangeNotifier {
       await store.deleteTiles(e.key, e.value.where((t) => !keep.contains(t)));
     }
     _saved.removeWhere((r) => r.id == region.id);
-    if (region.isLegacy) _legacyTiles = false;
+    if (region.isLegacy) {
+      _legacyTiles = false;
+      _legacyDismissed = true;
+    }
     await pistes.removeRegion(region.id);
     await _save();
     notifyListeners();
@@ -416,6 +496,22 @@ class OfflineRegions extends ChangeNotifier {
     pistes.removeListener(notifyListeners);
     super.dispose();
   }
+}
+
+/// Name and box of the saved region around a position (the smallest one when
+/// several overlap), or null when none of [regions] covers it.
+({String name, GeoBounds bounds})? savedRegionCovering(Iterable<OfflineRegion> regions, double lat, double lon) {
+  OfflineRegion? best;
+  double bestArea = double.infinity;
+  for (final r in regions) {
+    if (!r.bounds.contains(lat, lon)) continue;
+    final area = r.bounds.widthKm * r.bounds.heightKm;
+    if (area < bestArea) {
+      best = r;
+      bestArea = area;
+    }
+  }
+  return best == null ? null : (name: best.name, bounds: best.bounds);
 }
 
 /// "12.4 MB" / "640 kB".

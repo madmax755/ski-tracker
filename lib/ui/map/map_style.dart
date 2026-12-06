@@ -233,6 +233,10 @@ class MapPrefs extends ChangeNotifier {
   MapStyle style = MapStyle.night;
   bool legendOpen = false;
 
+  /// "Use saved maps only": nothing is downloaded while browsing the map
+  /// (roaming, a small data plan). Applied to the tile store by the map.
+  bool savedMapsOnly = false;
+
   /// Where the map was last looking.
   LatLng? lastCenter;
   double? lastZoom;
@@ -252,6 +256,7 @@ class MapPrefs extends ChangeNotifier {
       _prefs = p;
       style = MapStyle.values.asNameMap()[p.getString('map.style')] ?? MapStyle.night;
       legendOpen = p.getBool('map.legendOpen') ?? false;
+      savedMapsOnly = p.getBool('map.savedOnly') ?? false;
       lastCenter = _latLng(p.getDouble('map.lat'), p.getDouble('map.lon'));
       lastZoom = p.getDouble('map.zoom');
       lastFix = _latLng(p.getDouble('map.fixLat'), p.getDouble('map.fixLon'));
@@ -270,6 +275,7 @@ class MapPrefs extends ChangeNotifier {
     _loading = null;
     style = MapStyle.night;
     legendOpen = false;
+    savedMapsOnly = false;
     lastCenter = lastFix = null;
     lastZoom = null;
     return load();
@@ -292,17 +298,26 @@ class MapPrefs extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setSavedMapsOnly(bool v) {
+    if (v == savedMapsOnly) return;
+    savedMapsOnly = v;
+    _prefs?.setBool('map.savedOnly', v);
+    notifyListeners();
+  }
+
   /// Remember the camera in memory (called on every frame of a pan).
   void rememberCamera(LatLng center, double zoom) {
     lastCenter = center;
     lastZoom = zoom;
   }
 
-  /// Remember my position; written to storage at most every few seconds.
-  void rememberFix(LatLng fix) {
+  /// Remember my position; written to storage at most every few seconds, or
+  /// every few minutes with [background] (the map is not on screen: where it
+  /// opens next time does not need to be exact, and storage is left alone).
+  void rememberFix(LatLng fix, {bool background = false}) {
     lastFix = fix;
     final now = DateTime.now();
-    if (now.difference(_lastWrite).inSeconds >= 10) persist();
+    if (now.difference(_lastWrite).inSeconds >= (background ? 300 : 10)) persist();
   }
 
   DateTime _lastWrite = DateTime.fromMillisecondsSinceEpoch(0);

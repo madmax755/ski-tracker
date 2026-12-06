@@ -10,6 +10,13 @@ import '../core/pistes.dart';
 import '../core/tile_math.dart';
 import 'tile_cache.dart';
 
+/// Overpass answered, and there is no piste or lift in the area asked for.
+class NoPistesFound implements Exception {
+  const NoPistesFound();
+  @override
+  String toString() => 'no pistes or lifts found in this area';
+}
+
 /// Piste and lift lines from OpenStreetMap (via Overpass), cached on disk.
 ///
 /// Each offline region keeps its own file (`piste_regions/<id>.json`); the
@@ -39,6 +46,9 @@ class PisteService extends ChangeNotifier {
   PisteIndex? index;
   DateTime? downloadedAt;
   bool busy = false;
+
+  /// True once [load] has read what is on disk.
+  bool loaded = false;
 
   final Map<String, List<MapWay>> _regions = {};
   final Map<String, GeoBounds> _coverage = {};
@@ -102,6 +112,9 @@ class PisteService extends ChangeNotifier {
             final body = await e.readAsString();
             final parsed = await Isolate.run(() => _decodeRegion(body));
             final id = p.basenameWithoutExtension(e.path);
+            // An empty file is a request that went wrong, not "no pistes
+            // here": it must not hide the offer to fetch them.
+            if (parsed.ways.isEmpty) continue;
             _regions[id] = parsed.ways;
             final b = parsed.bounds ?? _boundsOfWays(parsed.ways);
             if (b != null) _coverage[id] = b;
@@ -113,6 +126,7 @@ class PisteService extends ChangeNotifier {
     } catch (_) {
       // No region folder yet.
     }
+    loaded = true;
     _rebuild();
   }
 
@@ -137,13 +151,16 @@ class PisteService extends ChangeNotifier {
   }
 
   /// Fetch pistes and lifts for an offline region and store them under [id].
-  /// An area without any piste is stored too (so the map knows it has looked).
+  /// An answer without a single way throws [NoPistesFound] and stores
+  /// nothing: recording "covered, and empty" would switch off both the offer
+  /// to fetch the piste map and the raster overlay for that area.
   Future<({int pistes, int lifts, int bytes})> downloadRegion(String id, GeoBounds bounds) async {
     busy = true;
     notifyListeners();
     try {
       final encoded = await _fetch(bounds);
       final ways = decodeWays(encoded);
+      if (ways.isEmpty) throw const NoPistesFound();
       final body = jsonEncode({'v': 1, 'bounds': bounds.toJson(), 'ways': (jsonDecode(encoded) as Map)['ways']});
       await _write(_regionFile(id), body);
       _regions[id] = ways;
@@ -204,12 +221,27 @@ class PisteService extends ChangeNotifier {
         final body = utf8.decode(res.bodyBytes, allowMalformed: true);
         // A server in trouble answers 200 with an HTML error page.
         if (!body.trimLeft().startsWith('{')) throw const FormatException('Overpass did not answer with JSON');
+        final remark = overpassFailure(body);
+        if (remark != null) throw HttpException('Overpass gave up: $remark');
         return body;
       } catch (e) {
         lastError = e;
       }
     }
     throw lastError ?? const HttpException('No Overpass server answered');
+  }
+
+  /// The server's own account of a query it did not finish (it still answers
+  /// 200, with whatever it had, usually nothing), or null for a clean answer.
+  @visibleForTesting
+  static String? overpassFailure(String body) {
+    // "remark" follows the elements; a tag of that name inside them is not it.
+    final tail = body.substring(body.lastIndexOf(']') + 1);
+    final m = RegExp(r'"remark"\s*:\s*"((?:[^"\\]|\\.)*)"').firstMatch(tail);
+    if (m == null) return null;
+    final remark = m.group(1)!;
+    final lower = remark.toLowerCase();
+    return lower.contains('error') || lower.contains('timed out') || lower.contains('out of memory') ? remark : null;
   }
 
   static Future<void> _write(File file, String body) async {

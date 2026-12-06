@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'map_style.dart';
@@ -580,6 +581,7 @@ Future<void> showMapLayersSheet(
                     trailing: Switch(value: pistes, onChanged: setPistes),
                     onTap: () => setPistes(!pistes),
                   ),
+                  const SavedMapsOnlyRow(),
                   ListRow(
                     leading: const Icon(Icons.download_for_offline_outlined),
                     title: 'Offline maps',
@@ -597,6 +599,40 @@ Future<void> showMapLayersSheet(
       },
     ),
   );
+}
+
+/// The data saver switch, the same in the layers sheet and on the Offline
+/// maps screen.
+class SavedMapsOnlyRow extends StatelessWidget {
+  final bool card;
+  const SavedMapsOnlyRow({super.key, this.card = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: MapPrefs.instance,
+      builder: (context, _) {
+        final on = MapPrefs.instance.savedMapsOnly;
+        void set(bool v) {
+          MapPrefs.instance.setSavedMapsOnly(v);
+          // At once, also with no map on screen to pass it on.
+          App.instance.tiles.allowNetwork = !v;
+        }
+
+        return ListRow(
+          card: card,
+          leading: const Icon(Icons.cloud_off_outlined),
+          title: 'Use saved maps only',
+          subtitle: 'Nothing is downloaded while you browse the map (roaming, a small data plan). '
+              'An area you choose to download still is.',
+          subtitleLines: 4,
+          chevron: false,
+          trailing: Switch(value: on, onChanged: set),
+          onTap: () => set(!on),
+        );
+      },
+    );
+  }
 }
 
 class _StyleChoice extends StatelessWidget {

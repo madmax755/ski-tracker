@@ -17,6 +17,19 @@ class MapAnimator {
 
   bool get isAnimating => _anim.isAnimating;
 
+  /// The zoom the camera is heading for (where it is, when at rest).
+  double get targetZoom => _anim.isAnimating ? _toZoom : controller.camera.zoom;
+
+  // Two animators can hold the same controller (the screen's and the map
+  // widget's own): whichever starts a move takes the camera from the other.
+  static final Expando<MapAnimator> _driving = Expando();
+
+  void _takeOver() {
+    final other = _driving[controller];
+    if (other != null && !identical(other, this)) other.stop();
+    _driving[controller] = this;
+  }
+
   void _tick() {
     final from = _fromCenter, to = _toCenter;
     if (from == null || to == null) return;
@@ -30,7 +43,8 @@ class MapAnimator {
     );
   }
 
-  /// Move to [center] (and [zoom], default: keep) over [duration].
+  /// Move to [center] (and [zoom]; default: the zoom a move in flight is
+  /// heading for, else keep) over [duration].
   void moveTo(
     LatLng center, {
     double? zoom,
@@ -38,9 +52,15 @@ class MapAnimator {
     Curve curve = Curves.easeOutCubic,
   }) {
     final camera = controller.camera;
-    final targetZoom = zoom ?? camera.zoom;
+    // A follow-me step arriving while "centre on me" is still zooming in must
+    // not freeze the zoom halfway.
+    final targetZoom = zoom ?? this.targetZoom;
+    _takeOver();
     final shift = (camera.projectAtZoom(center) - camera.projectAtZoom(camera.center)).distance;
-    if (shift < 0.5 && (targetZoom - camera.zoom).abs() < 0.01) return;
+    if (shift < 0.5 && (targetZoom - camera.zoom).abs() < 0.01) {
+      _anim.stop();
+      return;
+    }
     // Further than a few screens: gliding would only show blank map.
     if (shift > 4 * camera.size.longestSide || duration == Duration.zero) {
       _anim.stop();
@@ -64,7 +84,18 @@ class MapAnimator {
   }
 
   /// A finger on the map takes over.
-  void stop() => _anim.stop();
+  void stop() {
+    if (!_disposed) _anim.stop();
+  }
 
-  void dispose() => _anim.dispose();
+  bool _disposed = false;
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    // The other animator of this controller may live on (a map widget that
+    // goes away under a screen that stays): it must not find this one.
+    if (identical(_driving[controller], this)) _driving[controller] = null;
+    _anim.dispose();
+  }
 }
