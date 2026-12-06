@@ -14,6 +14,7 @@ import 'piste_service.dart';
 import 'recorder_link.dart';
 import 'tile_cache.dart';
 import 'tracking_service.dart';
+import 'slope_status_service.dart';
 import 'weather_service.dart';
 
 /// The app's long-lived objects, created once in main().
@@ -27,16 +28,18 @@ class App {
   final PisteService pistes;
   final Diagnostics diagnostics;
   final WeatherService weather;
+  final SlopeStatusService slopeStatus;
 
   App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics,
-      this.weather);
+      this.weather, this.slopeStatus);
 
   /// Assemble an app from parts without touching any plugin (widget tests).
   @visibleForTesting
   App.forTesting(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes,
-      {WeatherService? weather})
+      {WeatherService? weather, SlopeStatusService? slopeStatus})
       : diagnostics = Diagnostics(db, source: 'app'),
-        weather = weather ?? WeatherService(Directory.systemTemp, enabled: false) {
+        weather = weather ?? WeatherService(Directory.systemTemp, enabled: false),
+        slopeStatus = slopeStatus ?? SlopeStatusService(Directory.systemTemp, enabled: false) {
     instance = this;
   }
 
@@ -65,7 +68,11 @@ class App {
     settings.addListener(() => weather.enabled = settings.weatherEnabled);
     format.useMiles = settings.useMiles;
     settings.addListener(() => format.useMiles = settings.useMiles);
-    final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather);
+    final slopeStatus = SlopeStatusService(support, enabled: settings.slopeStatusEnabled);
+    settings.addListener(() => slopeStatus.enabled = settings.slopeStatusEnabled);
+    unawaited(slopeStatus.load());
+    final app =
+        App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus);
     instance = app;
     // The forecast kept from last time, if any: no network here.
     unawaited(weather.load());

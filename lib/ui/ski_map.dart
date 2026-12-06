@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/format.dart';
 import '../core/motion_classifier.dart';
 import '../core/pistes.dart';
+import '../core/slope_status.dart';
 import '../data/settings.dart';
 import '../services/app.dart';
 import '../services/tile_cache.dart';
@@ -148,6 +149,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
   StreamSubscription<void>? _recovered;
   bool _reloadDue = false;
   Timer? _probeTimer;
+  Timer? _statusTimer;
 
   /// False on a tab that is not showing, or with the app in the background.
   bool _visible = true, _foreground = true;
@@ -170,6 +172,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
       if (mounted) _applyPrefs();
     });
     _refusalsSeen = _store.refusals;
+    if (!widget.preview) _statusTimer = Timer.periodic(const Duration(minutes: 1), (_) => _refreshStatus());
     _store.status.addListener(_onStore);
     _recovered = _store.networkRecovered.listen((_) {
       _reloadDue = true;
@@ -284,6 +287,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _store.status.removeListener(_onStore);
     _recovered?.cancel();
     _probeTimer?.cancel();
+    _statusTimer?.cancel();
     _reload.close();
     _notice.dispose();
     _animator.dispose();
@@ -344,7 +348,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
   Widget build(BuildContext context) {
     final app = App.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([MapPrefs.instance, app.pistes, app.settings]),
+      listenable: Listenable.merge([MapPrefs.instance, app.pistes, app.settings, app.slopeStatus]),
       builder: (context, _) {
         final prefs = MapPrefs.instance;
         final palette = prefs.style.palette;
@@ -353,6 +357,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
         final settings = app.settings;
         final index = settings.showPisteOverlay ? app.pistes.index : null;
         final scene = index == null || index.isEmpty ? null : PisteScene.of(index);
+        final closed = widget.preview || index == null ? const <int>{} : _closedWays(index, app.slopeStatus.board);
         final opening = _openingCamera();
         final pad = widget.overlayPadding;
         final hasRuns = widget.analyses.any((a) => a.segments.any((s) => s.type == SegmentType.run));
@@ -414,6 +419,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 onMapReady: () {
                   _ready = true;
                   _reportCoverage(widget.controller.camera);
+                  _refreshStatus();
                   widget.onMapReady?.call();
                 },
                 onTap: _onTap,
@@ -438,7 +444,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 base,
                 ?relief,
                 if (settings.showPisteOverlay) _RasterPisteFallback(provider: _pisteTiles, reset: _reload.stream),
-                if (scene != null) PisteLayer(scene: scene, palette: palette, dim: widget.highlight == null ? 0 : 1),
+                if (scene != null) PisteLayer(scene: scene, palette: palette, dim: widget.highlight == null ? 0 : 1, closed: closed),
                 TrackLayer(
                   analyses: widget.analyses,
                   palette: palette,
@@ -558,8 +564,37 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     );
   }
 
+  // The ways not open right now, worked out once per status board and map.
+  SlopeBoard? _closedBoard;
+  PisteIndex? _closedIndex;
+  Set<int> _closed = const {};
+
+  Set<int> _closedWays(PisteIndex index, SlopeBoard board) {
+    if (identical(board, _closedBoard) && identical(index, _closedIndex)) return _closed;
+    _closedBoard = board;
+    _closedIndex = index;
+    if (board.isEmpty) return _closed = const {};
+    final out = <int>{};
+    for (final w in index.ways) {
+      final s = board.forWay(w);
+      if (s != null && !s.isOpen) out.add(w.id);
+    }
+    return _closed = out;
+  }
+
+  /// Ask for fresh lift and piste status while someone is looking at a map of
+  /// the area it covers. The service itself decides whether it is due.
+  void _refreshStatus() {
+    if (!mounted || widget.preview || !_ready) return;
+    if (!_visible || !_foreground) return;
+    final c = widget.controller.camera.center;
+    if (!slopeStatusCovers(c.latitude, c.longitude)) return;
+    unawaited(App.instance.slopeStatus.refresh());
+  }
+
   Widget _wayCard(MapWay way, MapPalette palette) {
     final lift = way.kind == MapWayKind.lift;
+    final status = App.instance.slopeStatus.board.forWay(way);
     final colour = difficultyName(way.detail);
     // "Red piste", "Chairlift": the title of a way without a name, the
     // detail line of one with.
@@ -573,6 +608,14 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
       icon: lift ? Icons.cable : Icons.downhill_skiing,
       title: way.name.isEmpty ? kind : way.name,
       detail: way.name.isEmpty ? '' : kind,
+      status: status == null ? null : slopeStatusLine(status, nowMinutes: resortMinutesNow(App.instance.slopeStatus.now)),
+      statusColor: status == null
+          ? null
+          : switch (status.state) {
+              SlopeState.open => AppColors.start,
+              SlopeState.scheduled => AppColors.warning,
+              _ => AppColors.stop,
+            },
       onClose: () => setState(() => _tapped = null),
     );
   }

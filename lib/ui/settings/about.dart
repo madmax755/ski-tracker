@@ -76,6 +76,12 @@ List<DataCredit> dataCredits({required String baseTileUrl}) => [
         detail: 'Under CC BY 4.0, from the forecast models of national weather services.',
       ),
       const DataCredit(
+        use: 'Open lifts and pistes',
+        credit: 'open-piste and les3vallees.com',
+        detail: 'Unofficial: read from the open-piste service and the Three Valleys opening pages. It can be late or '
+            'wrong; the signs and the lift staff on the mountain are what counts.',
+      ),
+      const DataCredit(
         use: 'Height above sea level',
         credit: 'EGM96 geoid model, NGA and NASA',
         detail: 'Public domain. Built into the app; nothing is downloaded.',
@@ -132,6 +138,15 @@ List<DataFlow> dataFlows(AppSettings s) => [
         tells: 'The position of the ski area, rounded to about 1 km, and the heights of its base and top. '
             'Only while you are looking at the app, never from the recorder in your pocket.',
         off: s.weatherEnabled ? 'Switch off "Mountain weather" in Settings.' : 'Switched off in Settings: nothing is sent.',
+      ),
+      DataFlow(
+        icon: Icons.rule,
+        purpose: 'Open lifts and pistes',
+        hosts: const ['open-piste.raed.workers.dev', 'www.les3vallees.com'],
+        tells: 'Which resort of the Three Valleys to report on. No position. Only while a map of the area is on screen.',
+        off: s.slopeStatusEnabled
+            ? 'Switch off "Open lifts and pistes" in Settings.'
+            : 'Switched off in Settings: nothing is sent.',
       ),
       DataFlow(
         icon: Icons.groups_outlined,

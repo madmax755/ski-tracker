@@ -27,6 +27,10 @@ class AppSettings extends ChangeNotifier {
   /// about 1 km, to the weather provider.
   bool weatherEnabled = true;
 
+  /// Show which lifts and pistes are open (asks open-piste and the resort's
+  /// site; sends no position).
+  bool slopeStatusEnabled = true;
+
   /// Speeds in mph and distances in miles, instead of km/h and km.
   bool useMiles = false;
   GroupCredentials? group;
@@ -80,6 +84,7 @@ class AppSettings extends ChangeNotifier {
     sharingEnabled = _prefs.getBool('sharingEnabled') ?? true;
     weatherEnabled = _prefs.getBool('weatherEnabled') ?? true;
     useMiles = _prefs.getBool('useMiles') ?? false;
+    slopeStatusEnabled = _prefs.getBool('slopeStatusEnabled') ?? true;
     final typedOffset = _prefs.getDouble('geoidOffsetM');
     geoidOffsetIsManual = typedOffset != null;
     geoidOffsetM = typedOffset ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
@@ -108,6 +113,12 @@ class AppSettings extends ChangeNotifier {
   Future<void> setServerUrl(String v) async {
     serverUrl = v.trim().isEmpty ? defaultServerUrl : v.trim();
     await _prefs.setString('serverUrl', serverUrl);
+    notifyListeners();
+  }
+
+  Future<void> setSlopeStatusEnabled(bool v) async {
+    slopeStatusEnabled = v;
+    await _prefs.setBool('slopeStatusEnabled', v);
     notifyListeners();
   }
 

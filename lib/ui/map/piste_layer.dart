@@ -20,7 +20,10 @@ class PisteLayer extends StatelessWidget {
 
   /// 0..1: how much the pistes step back (a highlighted run is on show).
   final double dim;
-  const PisteLayer({super.key, required this.scene, required this.palette, this.dim = 0});
+
+  /// Ids of the ways known not to be open right now: drawn barred and grey.
+  final Set<int> closed;
+  const PisteLayer({super.key, required this.scene, required this.palette, this.dim = 0, this.closed = const {}});
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +32,7 @@ class PisteLayer extends StatelessWidget {
       child: RepaintBoundary(
         child: CustomPaint(
           size: camera.size,
-          painter: PistePainter(scene, palette, camera.zoom, camera.pixelOrigin, camera.size, dim),
+          painter: PistePainter(scene, palette, camera.zoom, camera.pixelOrigin, camera.size, dim, closed: closed),
           isComplex: true,
         ),
       ),
@@ -67,7 +70,8 @@ class PistePainter extends CustomPainter {
   final Offset origin;
   final Size size;
   final double dim;
-  PistePainter(this.scene, this.palette, this.zoom, this.origin, this.size, this.dim);
+  final Set<int> closed;
+  PistePainter(this.scene, this.palette, this.zoom, this.origin, this.size, this.dim, {this.closed = const {}});
 
   /// Ways drawn by the last [paint] (for the performance test).
   int drawnWays = 0;
@@ -98,6 +102,8 @@ class PistePainter extends CustomPainter {
     final lines = List<Path?>.filled(6, null);
     final casing = Path(), advancedCasing = Path();
     final liftLine = Path(), liftTicks = Path(), liftCabins = Path();
+    final closedLifts = Path(), closedBars = Path();
+    final anyClosed = closed.isNotEmpty;
     final stations = <double>[];
     final arrows = Path();
     final showArrows = zoom >= 15;
@@ -117,7 +123,11 @@ class PistePainter extends CustomPainter {
         pts[2 * i] = xy[k] * scale - ox;
         pts[2 * i + 1] = xy[k + 1] * scale - oy;
       }
-      if (w.isLift) {
+      final shut = anyClosed && closed.contains(w.way.id);
+      if (w.isLift && shut) {
+        // A closed lift: a faint broken line, no cabins or chairs on it.
+        _dashed(closedLifts, pts, n, 6, 5);
+      } else if (w.isLift) {
         if (w.lift == LiftClass.surface) {
           _dashed(liftLine, pts, n, 5, 3.5);
         } else {
@@ -143,7 +153,7 @@ class PistePainter extends CustomPainter {
             ..add(pts[2 * n - 1]);
         }
       } else if (w.isArea) {
-        if (zoom < 11) continue;
+        if (zoom < 11 || shut) continue;
         final path = areas[w.rank] ??= Path();
         _polyline(path, pts, n);
         path.close();
@@ -159,6 +169,12 @@ class PistePainter extends CustomPainter {
         }
         _polyline(path, pts, n);
         _polyline(w.rank == 4 ? advancedCasing : casing, pts, n);
+        if (shut) {
+          // Barred: dark stripes across the colour, so it still says which
+          // piste it is and plainly that it is not for today.
+          _dashed(closedBars, pts, n, 4.5, 4.5);
+          continue;
+        }
         if (showArrows) {
           final a = width * 0.5 + 1.2;
           _along(pts, n, 120, 60, (x, y, dx, dy) {
@@ -214,6 +230,15 @@ class PistePainter extends CustomPainter {
             ..strokeWidth = width
             ..color = f(palette.advanced));
     }
+    if (anyClosed) {
+      stroke.strokeCap = StrokeCap.butt;
+      canvas.drawPath(
+          closedBars,
+          stroke
+            ..strokeWidth = width + 0.6
+            ..color = f(palette.background, 0.82));
+      stroke.strokeCap = StrokeCap.round;
+    }
     if (showArrows) {
       canvas.drawPath(
           arrows,
@@ -224,6 +249,13 @@ class PistePainter extends CustomPainter {
 
     // Lifts over the pistes they cross.
     stroke.strokeCap = StrokeCap.butt;
+    if (anyClosed) {
+      canvas.drawPath(
+          closedLifts,
+          stroke
+            ..strokeWidth = liftWidth
+            ..color = f(palette.lift, 0.38));
+    }
     canvas.drawPath(
         liftLine,
         stroke
@@ -274,6 +306,7 @@ class PistePainter extends CustomPainter {
       old.origin != origin ||
       old.size != size ||
       old.dim != dim ||
+      !identical(old.closed, closed) ||
       !identical(old.scene, scene) ||
       !identical(old.palette, palette);
 }

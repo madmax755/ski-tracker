@@ -2,6 +2,9 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+import 'dart:io';
+
+import 'package:skitracker/core/slope_status.dart';
 import 'package:skitracker/main.dart';
 import 'package:skitracker/ui/map/chrome.dart';
 import 'package:skitracker/ui/map/map_style.dart';
@@ -110,6 +113,25 @@ void main() {
       }
     }, skip: skipShots != null);
   }
+
+  testWidgets('map: closed lifts and pistes are barred, and a tap says so', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester, zoom: 14.4);
+    // What both sources really said on 6 December 2026, early in the season.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    s.app.slopeStatus.setForTesting([
+      ...parseOpenPiste(File('test/fixtures/open_piste_les_menuires.json').readAsStringSync(), 'les-menuires', now),
+      ...parseResortPage(File('test/fixtures/l3v_les_menuires.html').readAsStringSync(), 'les-menuires', now),
+    ]);
+    final controller = MapController();
+    addTearDown(controller.dispose);
+    await pumpShot(tester, Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4)));
+    await _snap(tester, 'map_closed_pistes');
+    for (final style in [MapStyle.snow, MapStyle.classic]) {
+      MapPrefs.instance.style = style;
+      await _snap(tester, 'map_closed_pistes_${style.name}');
+    }
+  }, skip: skipShots != null);
 
   testWidgets('map: a highlighted run, as the Day screen will use it', (tester) async {
     shotPhone(tester);

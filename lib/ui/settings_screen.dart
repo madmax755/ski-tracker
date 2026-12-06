@@ -186,6 +186,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     },
                   ),
                   SwitchRow(
+                    icon: Icons.rule,
+                    title: 'Open lifts and pistes',
+                    subtitle: 'In the Three Valleys: closed ones are barred on the map, and a tap shows hours. '
+                        'Asks open-piste and les3vallees.com; sends no position.',
+                    value: s.slopeStatusEnabled,
+                    onChanged: s.setSlopeStatusEnabled,
+                  ),
+                  SwitchRow(
                     icon: Icons.cloud_outlined,
                     title: 'Mountain weather',
                     subtitle: 'Conditions on the Track screen. Sends the ski area\'s position, rounded to about 1 km, '

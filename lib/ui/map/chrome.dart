@@ -485,6 +485,10 @@ class MapInfoCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String detail;
+
+  /// Open or closed, and the hours: a line of its own in [statusColor].
+  final String? status;
+  final Color? statusColor;
   final VoidCallback onClose;
   const MapInfoCard({
     super.key,
@@ -493,6 +497,8 @@ class MapInfoCard extends StatelessWidget {
     required this.title,
     required this.detail,
     required this.onClose,
+    this.status,
+    this.statusColor,
   });
 
   @override
@@ -516,6 +522,28 @@ class MapInfoCard extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppType.mono.copyWith(fontSize: 12.5, height: 1.3)),
+                if (status != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(color: statusColor ?? AppColors.textDim, shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(status!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppType.mono.copyWith(
+                                  fontSize: 12.5, height: 1.3, fontWeight: FontWeight.w700, color: statusColor ?? AppColors.text)),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
