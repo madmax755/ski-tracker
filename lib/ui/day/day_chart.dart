@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
+import '../../core/heart_rate.dart';
 import '../../core/motion_classifier.dart';
 import '../../core/pistes.dart';
 import '../../core/track_point.dart';
@@ -14,9 +15,11 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'chart_paint.dart';
 import 'day_style.dart';
+import 'heart_card.dart' show heartColor;
 
 /// The whole day on one time axis: the altitude profile shaded by what was
-/// happening, and under it a timeline strip of runs, lifts and stops.
+/// happening, under it a timeline strip of runs, lifts and stops, and when a
+/// watch recorded it, the heart rate.
 ///
 /// Dragging across it scrubs through the day ([scrub] holds the index of the
 /// fix under the finger); tapping a run or lift selects it.
@@ -126,14 +129,29 @@ class _DayChartState extends State<DayChart> {
     return seg.name ?? 'Lift';
   }
 
+  /// The watch's heart rate over the day; empty without one.
+  HeartSeries _heart() {
+    final p = widget.profile;
+    final health = App.instance.health;
+    if (p.isEmpty || !health.enabled) return HeartSeries.empty;
+    final s = health.dayOf(dayKey(DateTime.fromMillisecondsSinceEpoch(p.startTime)));
+    return s.between(p.startTime, p.endTime) == null ? HeartSeries.empty : s;
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: App.instance.health,
+        builder: (context, _) => _chart(context, _heart()),
+      );
+
+  Widget _chart(BuildContext context, HeartSeries heart) {
     final p = widget.profile;
     final scaler = MediaQuery.textScalerOf(context);
     final scale = scaler.scale(10) / 10;
     final stripHeight = 24.0 * scale.clamp(1.0, 1.4);
     final axisHeight = 20.0 * scale.clamp(1.0, 1.4);
     const plotHeight = 132.0;
+    final heartHeight = heart.isEmpty ? 0.0 : 8 + 44.0;
     final clock = DateFormat('HH:mm');
     final selected = widget.selected;
     return GlassPanel(
@@ -169,7 +187,7 @@ class _DayChartState extends State<DayChart> {
                   onLongPressStart: (d) => _scrubTo(d.localPosition.dx, width),
                   onLongPressMoveUpdate: (d) => _scrubTo(d.localPosition.dx, width),
                   child: SizedBox(
-                    height: plotHeight + 8 + stripHeight + axisHeight,
+                    height: plotHeight + 8 + stripHeight + heartHeight + axisHeight,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -181,6 +199,8 @@ class _DayChartState extends State<DayChart> {
                               selected: selected,
                               plotHeight: plotHeight,
                               stripHeight: stripHeight,
+                              heart: heart,
+                              heartHeight: heartHeight,
                               scaler: scaler,
                               base: DefaultTextStyle.of(context).style,
                             ),
@@ -192,6 +212,8 @@ class _DayChartState extends State<DayChart> {
                             scrub: widget.scrub,
                             plotHeight: plotHeight,
                             stripBottom: plotHeight + 8 + stripHeight,
+                            heart: heart,
+                            heartHeight: heartHeight,
                           ),
                         ),
                       ],
@@ -283,7 +305,7 @@ class _Readout extends StatelessWidget {
           Text('${formatSpeed(profile.speed[i])} $speedUnit', style: monoStyle(size: 14, color: AppColors.text)),
           if (App.instance.health.at(profile.points[i].t) case final bpm?) ...[
             const SizedBox(width: Space.md),
-            const Icon(Icons.favorite, size: 12, color: Color(0xFFFF5C7A)),
+            const Icon(Icons.favorite, size: 12, color: heartColor),
             const SizedBox(width: 3),
             Text('$bpm', style: monoStyle(size: 14, color: AppColors.text)),
           ],
@@ -312,6 +334,10 @@ class _DayChartPainter extends CustomPainter {
   final Segment? selected;
   final double plotHeight;
   final double stripHeight;
+  final HeartSeries heart;
+
+  /// Room for the heart-rate lane under the strip; 0 without one.
+  final double heartHeight;
   final TextScaler scaler;
 
   /// The ambient text style: painted labels use the app's font, not the
@@ -324,6 +350,8 @@ class _DayChartPainter extends CustomPainter {
     required this.selected,
     required this.plotHeight,
     required this.stripHeight,
+    required this.heart,
+    required this.heartHeight,
     required this.scaler,
     required this.base,
   });
@@ -442,8 +470,10 @@ class _DayChartPainter extends CustomPainter {
       );
     }
 
+    if (heartHeight > 0) _heartLane(canvas, w, top + stripHeight + 8, heartHeight - 8, xt, labelStyle);
+
     // Clock times.
-    final axisTop = top + stripHeight + 4;
+    final axisTop = top + stripHeight + heartHeight + 4;
     final probe = layoutText('00:00', labelStyle, scaler);
     final ticks = timeTicks(profile.startTime, profile.endTime, math.max(2, (w / (probe.width + 18)).floor()));
     final clock = DateFormat('HH:mm');
@@ -453,10 +483,91 @@ class _DayChartPainter extends CustomPainter {
       final tp = layoutText(clock.format(DateTime.fromMillisecondsSinceEpoch(t)), labelStyle, scaler);
       final lx = (tx - tp.width / 2).clamp(0.0, w - tp.width);
       if (lx < lastRight + 6) continue;
-      canvas.drawLine(Offset(tx, top + stripHeight), Offset(tx, top + stripHeight + 3), grid);
+      canvas.drawLine(Offset(tx, axisTop - 4), Offset(tx, axisTop - 1), grid);
       tp.paint(canvas, Offset(lx, axisTop));
       lastRight = lx + tp.width;
     }
+  }
+
+  /// The heart rate as a line in its own lane, the day's peak named; breaks
+  /// where the watch said nothing for a while.
+  void _heartLane(Canvas canvas, double w, double top, double height, double Function(int) xt, TextStyle labelStyle) {
+    final t0 = profile.startTime, t1 = profile.endTime;
+    int lo = 1 << 30, hi = 0, hiAt = 0;
+    for (int i = 0; i < heart.length; i++) {
+      if (heart.t[i] < t0 || heart.t[i] > t1) continue;
+      final b = heart.bpm[i];
+      if (b < lo) lo = b;
+      if (b > hi) {
+        hi = b;
+        hiAt = heart.t[i];
+      }
+    }
+    if (hi == 0) return;
+    final range = math.max(20, hi - lo).toDouble();
+    final floor = (hi + lo) / 2 - range / 2;
+    double y(int b) => top + height - 3 - (b - floor) / range * (height - 8);
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, top, w, height), const Radius.circular(4)),
+        Paint()..color = heartColor.withValues(alpha: 0.05));
+    final line = Path();
+    final fill = Path();
+    double? lastX;
+    int lastT = 0;
+    void close() {
+      final x = lastX;
+      if (x == null) return;
+      fill
+        ..lineTo(x, top + height)
+        ..close();
+    }
+
+    for (int i = 0; i < heart.length; i++) {
+      final t = heart.t[i];
+      if (t < t0 || t > t1) continue;
+      final x = xt(t), yy = y(heart.bpm[i]);
+      if (lastX == null || t - lastT > 5 * 60 * 1000) {
+        close();
+        line.moveTo(x, yy);
+        fill
+          ..moveTo(x, top + height)
+          ..lineTo(x, yy);
+      } else {
+        line.lineTo(x, yy);
+        fill.lineTo(x, yy);
+      }
+      lastX = x;
+      lastT = t;
+    }
+    close();
+    canvas.drawPath(
+        fill,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [heartColor.withValues(alpha: 0.35), heartColor.withValues(alpha: 0.02)],
+          ).createShader(Rect.fromLTWH(0, top, w, height)));
+    canvas.drawPath(
+        line,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..strokeJoin = StrokeJoin.round
+          ..color = heartColor);
+    // The peak, marked where it happened.
+    final px = xt(hiAt), py = y(hi);
+    canvas.drawCircle(Offset(px, py), 2.5, Paint()..color = Colors.white);
+    final peak = layoutText('$hi', monoStyle(size: 11, weight: FontWeight.w800, color: AppColors.text), scaler);
+    final lx = (px - peak.width / 2).clamp(0.0, w - peak.width);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(lx - 3, top + 1, peak.width + 6, peak.height), const Radius.circular(3)),
+        Paint()..color = AppColors.surface.withValues(alpha: 0.85));
+    peak.paint(canvas, Offset(lx, top + 1));
+    final icon = layoutIcon(Icons.favorite, 11, heartColor);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(0, top + height - icon.height - 6, icon.width + 8, icon.height + 4), const Radius.circular(3)),
+        Paint()..color = AppColors.surface.withValues(alpha: 0.85));
+    icon.paint(canvas, Offset(4, top + height - icon.height - 4));
   }
 
   /// "Lunch 45m" inside a long stop, as much of it as fits.
@@ -489,6 +600,8 @@ class _DayChartPainter extends CustomPainter {
       !identical(old.curves, curves) ||
       !identical(old.selected, selected) ||
       old.stripHeight != stripHeight ||
+      !identical(old.heart, heart) ||
+      old.heartHeight != heartHeight ||
       old.scaler != scaler;
 }
 
@@ -498,9 +611,17 @@ class _CursorPainter extends CustomPainter {
   final ValueNotifier<int?> scrub;
   final double plotHeight;
   final double stripBottom;
+  final HeartSeries heart;
+  final double heartHeight;
 
-  _CursorPainter({required this.profile, required this.scrub, required this.plotHeight, required this.stripBottom})
-      : super(repaint: scrub);
+  _CursorPainter({
+    required this.profile,
+    required this.scrub,
+    required this.plotHeight,
+    required this.stripBottom,
+    required this.heart,
+    required this.heartHeight,
+  }) : super(repaint: scrub);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -512,7 +633,7 @@ class _CursorPainter extends CustomPainter {
     final y = plotHeight * (1 - (profile.altitude[i] - range.lo) / (range.hi - range.lo));
     canvas.drawLine(
       Offset(x, 0),
-      Offset(x, stripBottom),
+      Offset(x, stripBottom + heartHeight),
       Paint()
         ..color = Colors.white.withValues(alpha: 0.8)
         ..strokeWidth = 1,
@@ -523,5 +644,9 @@ class _CursorPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CursorPainter old) =>
-      !identical(old.profile, profile) || old.plotHeight != plotHeight || old.stripBottom != stripBottom;
+      !identical(old.profile, profile) ||
+      old.plotHeight != plotHeight ||
+      old.stripBottom != stripBottom ||
+      !identical(old.heart, heart) ||
+      old.heartHeight != heartHeight;
 }

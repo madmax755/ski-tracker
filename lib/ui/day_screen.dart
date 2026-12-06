@@ -21,6 +21,8 @@ import 'day/day_chart.dart';
 import 'day/day_hero.dart';
 import 'day/heart_card.dart';
 import 'day/day_map_screen.dart';
+import 'day/pistes_card.dart';
+import 'day/runs_compared.dart';
 import 'day/segment_cards.dart';
 import 'day/share_card.dart';
 import 'ski_map.dart';
@@ -335,13 +337,25 @@ class _DayScreenState extends State<DayScreen> {
         children: [
           DayHero(date: _date, stats: a.stats, live: _live),
           const SizedBox(height: Space.md),
-          HeartRateCard(day: widget.day, fromMs: a.stats.firstTime, toMs: a.stats.lastTime),
           _mapPanel(a, mapHeight),
           const SizedBox(height: Space.xl),
           const SectionHeader('THE DAY'),
           DayChart(profile: profile, selected: selected, onSelect: _select, scrub: _scrub),
+          HeartRateCard(day: widget.day, fromMs: a.stats.firstTime, toMs: a.stats.lastTime, profile: profile),
           const SizedBox(height: Space.sm),
-          DayNumbers(stats: a.stats, longestRunM: profile.bests.longest?.distanceM),
+          // With the runs compared below, the longest is there already.
+          DayNumbers(stats: a.stats, longestRunM: profile.runs.length > 1 ? null : profile.bests.longest?.distanceM),
+          if (profile.runs.length > 1) ...[
+            const SizedBox(height: Space.xl),
+            const SectionHeader('RUNS COMPARED'),
+            RunsCompared(profile: profile, selected: selected?.type == SegmentType.run ? selected : null, onSelect: _select),
+          ],
+          if (_pistesOf(profile) case final pistes when pistes.isNotEmpty || PistesCard.hasColours(profile)) ...[
+            const SizedBox(height: Space.xl),
+            SectionHeader('PISTES',
+                trailing: pistes.isEmpty ? null : '${pistes.length} ${pistes.length == 1 ? 'PISTE' : 'PISTES'}'),
+            PistesCard(profile: profile, pistes: pistes),
+          ],
           const SizedBox(height: Space.xl),
           // The counts beside the title only where both fit in full.
           SectionHeader('RUNS AND LIFTS', trailing: size.width / ReadoutScale.of(context) >= 380 ? _countsLabel(a.stats) : null),
@@ -549,6 +563,10 @@ class _DayScreenState extends State<DayScreen> {
     }
     return out;
   }
+
+  final Expando<List<PisteSkied>> _pistes = Expando();
+
+  List<PisteSkied> _pistesOf(DayProfile profile) => _pistes[profile] ??= pistesSkied(profile);
 
   final Expando<SegmentProfile> _segmentProfiles = Expando();
 

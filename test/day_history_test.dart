@@ -15,13 +15,17 @@ import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
 import 'package:skitracker/services/app.dart';
 import 'package:skitracker/services/friends_service.dart';
+import 'package:skitracker/services/health_service.dart';
 import 'package:skitracker/services/piste_service.dart';
 import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/day/day_chart.dart';
 import 'package:skitracker/ui/day/day_hero.dart';
 import 'package:skitracker/ui/day/day_map_screen.dart';
+import 'package:skitracker/ui/day/heart_card.dart';
+import 'package:skitracker/ui/day/pistes_card.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
+import 'package:skitracker/ui/day/runs_compared.dart';
 import 'package:skitracker/ui/day/segment_cards.dart';
 import 'package:skitracker/ui/day/share_card.dart';
 import 'package:skitracker/ui/day_screen.dart';
@@ -58,6 +62,23 @@ class _SlowTracking extends LiveTracking {
 
 /// The Day screen and History with synthetic days behind them (no plugins,
 /// no database, no fonts: text is as wide as it can get).
+/// A watch that recorded [samples].
+class _Watch implements HealthBackend {
+  final List<(int, num)> samples;
+  _Watch(this.samples);
+  @override
+  Future<bool> available() async => true;
+  @override
+  Future<bool> requestAccess() async => true;
+  @override
+  Future<List<(int, num)>> heartRate(DateTime from, DateTime to) async => samples;
+  @override
+  Future<bool> writeWorkout(SkiWorkout w) async => false;
+}
+
+/// A run's card by its name (the pistes list names the pistes too).
+Finder _run(String name) => find.descendant(of: find.byType(RunCard), matching: find.text(name));
+
 void main() {
   Future<ShotApp> makeApp(
     WidgetTester tester, {
@@ -163,7 +184,7 @@ void main() {
       expect(find.byType(RunCard), findsNWidgets(day.stats.runCount));
       expect(find.byType(LiftRow), findsNWidgets(day.stats.liftCount));
       expect(find.byType(StopRow), findsWidgets);
-      expect(find.text('Léo Lacroix'), findsOneWidget);
+      expect(_run('Léo Lacroix'), findsOneWidget);
       // Not recording: no live light.
       expect(find.bySemanticsLabel('Recording now'), findsNothing);
     });
@@ -173,7 +194,7 @@ void main() {
       await pumpDay(tester, app, named(syntheticDay()));
       expect(find.byType(RunChart), findsNothing);
 
-      await tapVisible(tester, find.text('Léo Lacroix'));
+      await tapVisible(tester, _run('Léo Lacroix'));
       expect(find.byType(RunChart), findsOneWidget);
       expect(find.text('Show on map'), findsOneWidget);
       // The fastest run of the day says so.
@@ -181,13 +202,98 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // Another run takes over: only one is open at a time.
-      await tapVisible(tester, find.text('Petit Creux'));
+      await tapVisible(tester, _run('Petit Creux'));
       expect(find.byType(RunChart), findsOneWidget);
-      await tapVisible(tester, find.text('Petit Creux'));
+      await tapVisible(tester, _run('Petit Creux'));
       await settle(tester);
       expect(find.byType(RunChart), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('runs side by side: the best named, any one a tap away', (tester) async {
+      final app = await makeApp(tester);
+      final day = named(syntheticDay());
+      await pumpDay(tester, app, day);
+      final compared = find.byType(RunsCompared);
+      await tester.ensureVisible(compared);
+      await tester.pump();
+      Finder inside(String text) => find.descendant(of: compared, matching: find.text(text));
+      // Vertical first: the second run went furthest down.
+      expect(inside('Best of 4 runs'), findsOneWidget);
+      expect(inside('Run 2 · Grand Lac · Pelozet · Gros Tougne'), findsOneWidget);
+      await tester.tap(inside('Top speed'));
+      await settle(tester);
+      expect(inside('Run 4 · Léo Lacroix'), findsOneWidget);
+      expect(inside(formatSpeed(day.sessions.first.stats.topSpeed)), findsOneWidget);
+
+      // A tap on the first column opens that run and ranks it.
+      final chart = tester.getRect(find.descendant(of: compared, matching: find.byType(CustomPaint)).last);
+      await tester.tapAt(Offset(chart.left + 12, chart.bottom - 30));
+      await settle(tester);
+      expect(inside('Run 1 · Jerusalem · Biolley'), findsOneWidget);
+      expect(find.descendant(of: compared, matching: find.textContaining(RegExp(r'^\dnd of 4 · best'))), findsOneWidget);
+      expect(find.byType(RunChart), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('pistes skied, their colours, and stars to give them', (tester) async {
+      final app = await makeApp(tester);
+      await pumpDay(tester, app, named(syntheticDay()));
+      final card = find.byType(PistesCard);
+      await tester.ensureVisible(card);
+      await tester.pump();
+      // A run linking three pistes counts for each.
+      for (final p in ['Jerusalem', 'Biolley', 'Grand Lac', 'Pelozet', 'Gros Tougne', 'Petit Creux', 'Léo Lacroix']) {
+        expect(find.descendant(of: card, matching: find.text(p)), findsOneWidget, reason: p);
+      }
+      expect(find.text('7 PISTES'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp(r'^Vertical by piste colour: .*Black \d+%')), findsOneWidget);
+
+      await tester.tap(find.descendant(of: card, matching: find.bySemanticsLabel('Rate 4 stars')).first);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      expect(app.app.ratings.all.single.name, 'Jerusalem');
+      expect(app.app.ratings.all.single.stars, 4);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (size, scale) in const [(Size(412, 892), 1.0), (Size(320, 568), 1.3)]) {
+      testWidgets(
+          'a watch adds the heart rate: in the chart, skiing against lifts, the hardest run '
+          '(${size.width.round()} wide, text $scale)', (tester) async {
+        final app = await makeApp(tester, size: size, textScale: scale);
+        final day = named(syntheticDay());
+        final a = app.app;
+        final dir = Directory.systemTemp.createTempSync('ski-heart-');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        // Calm on lifts, hard on the runs, hardest on the fourth.
+        final runs = [for (final s in day.sessions.first.segments) if (s.type == SegmentType.run) s];
+        final samples = <(int, num)>[];
+        for (final p in day.sessions.first.points) {
+          final run = runs.indexWhere((r) => p.t >= r.startTime && p.t <= r.endTime);
+          samples.add((p.t, run < 0 ? 100 : 130 + run * 8));
+        }
+        App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
+            health: HealthService(dir, backend: _Watch(samples), enabled: true));
+        await pumpDay(tester, app, day);
+        await tester.pump();
+        expect(find.byType(HeartRateCard), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp('Hardest run: run 4, Léo Lacroix, average 154')), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp(r'skiing average \d+, on lifts 100, day average \d+, highest 154 ')), findsOneWidget);
+        expect(find.text('100'), findsOneWidget, reason: 'on lifts');
+        expect(tester.takeException(), isNull);
+        // Scrubbing reads it out too.
+        await tester.ensureVisible(find.byType(DayChart));
+        await tester.pump();
+        final chart = tester.getRect(find.byType(DayChart));
+        final g = await tester.startGesture(chart.center);
+        await g.moveBy(const Offset(20, 0));
+        await tester.pump();
+        expect(find.descendant(of: find.byType(DayChart), matching: find.byIcon(Icons.favorite)), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await g.up();
+      });
+    }
 
     testWidgets('a selection is named under the map and can be cleared', (tester) async {
       final app = await makeApp(tester);
@@ -307,11 +413,11 @@ void main() {
     testWidgets('with animations off a run opens at once', (tester) async {
       final app = await makeApp(tester, reducedMotion: true);
       await pumpDay(tester, app, named(syntheticDay()));
-      await tester.ensureVisible(find.text('Léo Lacroix'));
+      await tester.ensureVisible(_run('Léo Lacroix'));
       await tester.pump();
-      final card = find.ancestor(of: find.text('Léo Lacroix'), matching: find.byType(RunCard));
+      final card = find.ancestor(of: _run('Léo Lacroix'), matching: find.byType(RunCard));
       final closed = tester.getSize(card);
-      await tester.tap(find.text('Léo Lacroix'));
+      await tester.tap(_run('Léo Lacroix'));
       await tester.pump();
       // Open in the very next frame, at its final size.
       expect(find.byType(RunChart), findsOneWidget);
@@ -333,7 +439,7 @@ void main() {
           await tapVisible(tester, find.byType(LiftRow).first);
           expect(tester.takeException(), isNull, reason: '$name, lift selected');
           final scroll = find.byType(Scrollable).first;
-          for (int i = 0; i < 6; i++) {
+          for (int i = 0; i < 10; i++) {
             await tester.drag(scroll, const Offset(0, -500));
             await tester.pump(const Duration(milliseconds: 100));
             expect(tester.takeException(), isNull, reason: '$name, scrolled $i');
