@@ -67,8 +67,8 @@ workflow artifacts (*Actions* → the run → *Artifacts*).
 1. Download `ski-tracker-X.Y.Z-arm64.apk` from the Release on the phone and open it; allow "install
    unknown apps" for the browser or file manager you used. Updating: install over the existing app.
    **Always update with the arm64 APK, not the universal one**: the per-ABI build numbers its
-   versionCode `build × 1000 + 2` (1.0.2 is 10002002) while the universal APK is just `build`
-   (10002), so Android sees the universal APK as older than the arm64 one already installed and
+   versionCode `2 × 1000 + build` (1.0.3 is 12003) while the universal APK is just `build`
+   (10003), so Android sees the universal APK as older than the arm64 one already installed and
    refuses it. If Android refuses the update for another reason the APK was signed with a different
    key; **do not uninstall** (that deletes the recorded days), use an APK signed with the original
    key instead.
@@ -89,23 +89,37 @@ workflow artifacts (*Actions* → the run → *Artifacts*).
 
 Do a 20-minute test walk with the screen off before relying on it for a ski day.
 
-### iPhone (sideloaded, free Apple ID)
+### iPhone (SideStore)
 
-The GitHub Actions workflow (`.github/workflows/ios.yml`) builds an **unsigned** IPA
-(`ski-tracker-X.Y.Z-ios-unsigned.ipa`: attached to each Release, and the artifact
-`ski-tracker-ios-unsigned-ipa` on every run). To install it:
+Each GitHub Release includes an unsigned IPA. Because this repo is private, SideStore cannot
+download it from GitHub, so each version tag also publishes the IPA and an [AltStore / SideStore
+source](https://faq.altstore.io/developers/make-a-source) to:
 
-1. On a Mac or PC install [Sideloadly](https://sideloadly.io) or [AltStore](https://altstore.io).
-2. Plug in the iPhone, pick the IPA, sign in with a (free) Apple ID. The tool re-signs the app with
-   your personal certificate and installs it.
-3. On the iPhone: *Settings → General → VPN & Device Management* → tap your Apple ID → **Trust**.
-4. iOS 16+: *Settings → Privacy & Security → Developer Mode* → on, then restart the phone.
-5. Open the app, press START, choose **Allow While Using App** and keep **Precise** on. If iOS later
-   asks about background use, choose **Always Allow**.
+- Source: `https://ski-tracker.maxkendall.com/ios/source.json`
+- IPA: `https://ski-tracker.maxkendall.com/ios/ski-tracker-X.Y.Z.ipa`
+- Deep link: `sidestore://source?url=https://ski-tracker.maxkendall.com/ios/source.json`
 
-Free Apple IDs sign for **7 days** only: re-sign with the same tool before it expires (AltStore can
-refresh automatically over Wi-Fi). Re-signing keeps your recorded days as long as you don't delete
-the app. A free Apple ID allows at most 3 sideloaded apps per device.
+The source lists `bundleIdentifier` `com.maxkendall.skitracker`, which is the IPA's
+`CFBundleIdentifier`. SideStore re-signs with your Apple ID and may append a Team ID suffix to the
+*installed* bundle id; leave the source as it is.
+
+**One-time, from a Linux PC** (Impactor, iloader, or AltServer-Linux): plug the iPhone in over USB,
+trust the computer, install [SideStore](https://sidestore.io), and finish SideStore's pairing /
+VPN (StosVPN) setup. Then on the phone: *Settings → General → VPN & Device Management* → trust
+your Apple ID, and on iOS 16+ turn on *Settings → Privacy & Security → Developer Mode* and restart.
+
+**Add the source once:** in SideStore, add
+`https://ski-tracker.maxkendall.com/ios/source.json` (or open the `sidestore://` link above while
+SideStore is already installed). Install Ski Tracker from that source.
+
+**Updates:** after you push a version tag, SideStore shows an Update button. One tap, no PC.
+SideStore also re-signs the app every 7 days on the phone. Do not delete the app to update — that
+wipes recorded days. A free Apple ID allows at most three sideloaded apps (SideStore counts as one).
+
+**Permissions, or recording stops when the phone is locked:** open Ski Tracker, press START, choose
+**Allow While Using App** and keep **Precise** on. When iOS asks about background use, choose
+**Change to Always Allow** (or *Settings → Ski Tracker → Location → Always*, Precise on). Always
+is required for recording in a pocket and for sharing your position with a ski group.
 
 ## How lift / run detection works
 
@@ -192,12 +206,12 @@ git tag v1.0.3 && git push origin v1.0.3
 ```
 
 or *Actions → Build → Run workflow* with **tag** set to `v1.0.3`. Either builds that commit and
-publishes the Release `v1.0.3` with the arm64 APK, the universal APK and the unsigned IPA (a manual
+publishes the Release `v1.0.3` with the arm64 APK, the universal APK and the unsigned IPA, and updates the SideStore source at `https://ski-tracker.maxkendall.com/ios/source.json` (a manual
 run creates the tag if it does not exist). Leave the tag blank to only build. Pushes to `main` and
 pull requests never publish a Release.
 
 **Version numbers.** CI builds `vX.Y.Z` as build name `X.Y.Z` and build number
-`X×10000 + Y×100 + Z` (v1.0.2 → 10002, so the arm64 versionCode is 10002002); runs without a tag
+`X×10000 + Y×100 + Z` (v1.0.3 → 10003, so the arm64 versionCode is 12003); runs without a tag
 take X.Y.Z from `version:` in `pubspec.yaml` (`tool/ci_version.sh`). Minor and patch must stay
 below 100 and each release must be a higher version than the last, or Android refuses the update.
 Keep `pubspec.yaml` at `X.Y.Z+<same build number>` so local builds number the same way.

@@ -191,3 +191,40 @@ jobs:
             dist/ski-tracker-${{ needs.android.outputs.build_name }}-arm64.apk
             dist/ski-tracker-${{ needs.android.outputs.build_name }}-universal.apk
             dist/ski-tracker-${{ needs.android.outputs.build_name }}-ios-unsigned.ipa
+
+  # The macOS job cannot write to server1. It hands the IPA to this job, which
+  # runs on the repo-scoped self-hosted runner there and publishes the SideStore
+  # source under /var/www/ski-tracker-ios (owned by ski-tracker-gha; no extra sudo).
+  publish-ios-source:
+    name: Publish SideStore source
+    needs: [ios]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: [self-hosted, server1, ski-tracker]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ski-tracker-ios-unsigned-ipa
+          path: dist
+
+      - name: Publish IPA and source.json
+        env:
+          RELEASE_TAG: ${{ env.RELEASE_TAG }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ipas=(dist/ski-tracker-*-ios-unsigned.ipa)
+          if [[ ${#ipas[@]} -ne 1 ]]; then
+            echo "expected one unsigned IPA in dist/, found: ${ipas[*]-none}"
+            ls -la dist || true
+            exit 1
+          fi
+          python3 tool/publish-ios-source.py \
+            --ipa "${ipas[0]}" \
+            --dir /var/www/ski-tracker-ios \
+            --keep 5 \
+            --base-url https://ski-tracker.maxkendall.com/ios \
+            --icon ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png \
+            --notes "Release ${RELEASE_TAG}"

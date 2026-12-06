@@ -80,3 +80,24 @@ journalctl -u ski-tracker.service -n 100 --no-pager
 ```
 
 The `DEPLOYED` file in `/opt/ski-tracker-server` records the commit and UTC time of the last successful deploy.
+
+## SideStore / iOS source
+
+Unsigned IPAs and the AltStore-format source JSON are served as static files, not through the
+Node service:
+
+| What | Where |
+|------|--------|
+| Files | `/var/www/ski-tracker-ios` (owner `ski-tracker-gha`, mode 755; nginx reads as `www-data`) |
+| Public source | `https://ski-tracker.maxkendall.com/ios/source.json` |
+| Public IPA | `https://ski-tracker.maxkendall.com/ios/ski-tracker-<version>.ipa` |
+| Icon | `https://ski-tracker.maxkendall.com/ios/icon.png` |
+| nginx | `location /ios/` and `location = /ios/source.json` on the existing vhost (CORS enabled; `source.json` cached 60s) |
+| Publisher | `tool/publish-ios-source.py` (run by the self-hosted runner; no sudo) |
+
+A version tag (or *Run workflow* with a tag) on the **Build** workflow builds the IPA on GitHub's
+macOS runner, then the `server1-ski-tracker` runner publishes it and updates `source.json`, keeping
+the last five versions. To publish an already-cut Release without rebuilding, run **Publish iOS
+source** and pass the tag (for example `v1.0.3`).
+
+The directory is writable only by `ski-tracker-gha`. Do not point `/ios/` at `/opt/ski-tracker-server`.
