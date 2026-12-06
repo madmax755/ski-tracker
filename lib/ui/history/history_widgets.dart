@@ -396,13 +396,60 @@ class DayCard extends StatelessWidget {
 
 /// Nothing recorded yet: say what will appear here and how to start.
 class EmptyHistory extends StatelessWidget {
-  const EmptyHistory({super.key});
+  /// Bring in days recorded elsewhere.
+  final VoidCallback? onImport;
+  const EmptyHistory({super.key, this.onImport});
 
   @override
-  Widget build(BuildContext context) => const EmptyState(
+  Widget build(BuildContext context) => EmptyState(
         icon: Icons.downhill_skiing,
         title: 'Your season starts here',
         message: 'Press START on the Track tab when you head out. Each day lands here with its runs, vertical and top '
-            'speed, and they add up to your season and your personal bests.',
+            'speed, and they add up to your season and your personal bests.\n\nSkied with another app before? '
+            'Bring those days in.',
+        actionLabel: onImport == null ? null : 'Import GPX files',
+        actionIcon: Icons.file_download_outlined,
+        onAction: onImport,
       );
+}
+
+/// The top of History: its title, how much is in it, and the way to bring in
+/// more (the same shape as the Friends tab's header).
+class HistoryHeader extends StatelessWidget {
+  final int days;
+  final int seasons;
+  final VoidCallback onImport;
+  const HistoryHeader({super.key, required this.days, required this.seasons, required this.onImport});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: Space.xs, bottom: Space.md),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(header: true, child: Text('History', maxLines: 1, style: AppType.title)),
+                const SizedBox(height: Space.xs),
+                Text(
+                  '$days ${days == 1 ? 'day' : 'days'} · $seasons ${seasons == 1 ? 'season' : 'seasons'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.mono.copyWith(fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Import GPX files',
+            constraints: const BoxConstraints(minWidth: Sizes.tap + 4, minHeight: Sizes.tap + 4),
+            icon: const Icon(Icons.file_download_outlined, size: 26, color: AppColors.accent),
+            onPressed: onImport,
+          ),
+        ],
+      ),
+    );
+  }
 }

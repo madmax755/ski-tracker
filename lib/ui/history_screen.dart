@@ -7,6 +7,7 @@ import '../data/database.dart';
 import '../services/app.dart';
 import 'day_screen.dart';
 import 'history/history_widgets.dart';
+import 'history/import_sheet.dart';
 import 'history/season_header.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -16,7 +17,11 @@ import 'widgets.dart';
 class HistoryScreen extends StatefulWidget {
   /// Bumped by the shell whenever this tab is shown.
   final ValueNotifier<int> reload;
-  const HistoryScreen({super.key, required this.reload});
+
+  /// How files are chosen for an import (tests; the app uses the system's
+  /// file browser).
+  final PickImports? pickImports;
+  const HistoryScreen({super.key, required this.reload, this.pickImports});
 
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
@@ -130,6 +135,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
+  /// Bring in days from GPX files. They show up as soon as they are stored
+  /// and are computed by the next pass, like any day without a summary.
+  Future<void> _import() async {
+    await showImportSheet(context, pick: widget.pickImports, onImported: _load);
+    if (mounted) _load();
+  }
+
   Future<void> _open(int day) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DayScreen(day: day)));
     _load();
@@ -159,7 +171,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   onAction: _load,
                 ))
           : days.isEmpty
-              ? const EmptyHistory()
+              ? EmptyHistory(onImport: _import)
               : RefreshIndicator(onRefresh: _load, child: _list(days)),
     );
   }
@@ -192,7 +204,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final today = dayKey(DateTime.now());
 
     // Built lazily: a few seasons are a few hundred cards.
-    final items = <Widget Function()>[];
+    final items = <Widget Function()>[
+      () => HistoryHeader(days: days.length, seasons: seasons.length, onImport: _import),
+    ];
     if (pending.isNotEmpty) {
       items.add(() => UpdatingDays(left: pending.length, total: _updating));
     }
