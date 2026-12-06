@@ -7,6 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
+import '../../core/pistes.dart';
+import '../../core/track_point.dart';
+import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'chart_paint.dart';
@@ -226,6 +229,15 @@ class _Readout extends StatelessWidget {
   final int? index;
   const _Readout({required this.profile, required this.index});
 
+  /// "Gaston · Run 3": the piste under the cursor, which changes along a run
+  /// that links several; the run's own name where the map has nothing close.
+  static String _runLabel(int number, Segment run, TrackPoint at) {
+    final here = App.instance.pistes.index?.nearest(at.lat, at.lon, MapWayKind.piste, maxDistanceM: 60)?.name;
+    final name = here != null && here.isNotEmpty ? here : run.name;
+    // The name first: on a narrow screen it is the run number that gives way.
+    return name == null || name.isEmpty ? 'Run $number' : '$name · Run $number';
+  }
+
   @override
   Widget build(BuildContext context) {
     final i = index;
@@ -255,7 +267,7 @@ class _Readout extends StatelessWidget {
       final kind = span?.kind ?? SpanKind.stop;
       final seg = span?.segment;
       final what = switch (kind) {
-        SpanKind.run => 'Run ${profile.runNumber(seg!)}',
+        SpanKind.run => _runLabel(profile.runNumber(seg!), seg, profile.points[i]),
         SpanKind.lift => seg?.name ?? 'Lift',
         SpanKind.stop => 'Stopped',
         SpanKind.gap => 'Not recording',
