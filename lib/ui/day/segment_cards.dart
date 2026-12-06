@@ -3,12 +3,23 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
+import '../../core/heart_zones.dart';
 import '../../core/motion_classifier.dart';
 import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'day_style.dart';
 import 'run_chart.dart';
+
+/// The hardest heart-rate zone reached on [run]; null without a maximum
+/// heart rate or a watch.
+HeartZone? _topZone(Segment run) {
+  final app = App.instance;
+  final max = app.settings.heartMax;
+  if (max == null || !app.health.enabled) return null;
+  final series = app.health.dayOf(dayKey(DateTime.fromMillisecondsSinceEpoch(run.startTime)));
+  return zoneTimes(series, run.startTime, run.endTime, max).top;
+}
 
 String _clock(int ms) => DateFormat('HH:mm').format(DateTime.fromMillisecondsSinceEpoch(ms));
 
@@ -277,6 +288,7 @@ class RunDetail extends StatelessWidget {
       if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
       if (App.instance.health.between(run.startTime, run.endTime) case final h?)
         (label: 'Heart rate', value: 'avg ${h.avg} · max ${h.max} bpm'),
+      if (_topZone(run) case final z?) (label: 'Top zone', value: z.label),
     ];
     return Padding(
       padding: padding,

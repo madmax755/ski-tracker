@@ -10,6 +10,7 @@ import 'settings/about.dart';
 import 'settings/advanced_screen.dart';
 import 'settings/altitude.dart';
 import 'settings/haptics_setting.dart';
+import 'settings/heart_max.dart';
 import 'settings/offline_maps_row.dart';
 import 'settings/setting_rows.dart';
 import 'setup_screen.dart';
@@ -202,6 +203,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       }
                     },
                   ),
+                  if (s.healthEnabled)
+                    ListRow(
+                      subtitleLines: 6,
+                      leading: const Icon(Icons.monitor_heart_outlined),
+                      title: 'Maximum heart rate',
+                      subtitle: heartMaxSummary(),
+                      onTap: () => showHeartMaxSheet(context),
+                    ),
                 ],
               ),
               // Saving maps (and pistes) belongs to OfflineMapsScreen; map

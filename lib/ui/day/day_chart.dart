@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/heart_rate.dart';
+import '../../core/heart_zones.dart';
 import '../../core/motion_classifier.dart';
 import '../../core/pistes.dart';
 import '../../core/track_point.dart';
@@ -16,6 +17,7 @@ import '../widgets.dart';
 import 'chart_paint.dart';
 import 'day_style.dart';
 import 'heart_card.dart' show heartColor;
+import 'heart_zones_view.dart' show zoneColor;
 
 /// The whole day on one time axis: the altitude profile shaded by what was
 /// happening, under it a timeline strip of runs, lifts and stops, and when a
@@ -140,7 +142,7 @@ class _DayChartState extends State<DayChart> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: App.instance.health,
+        listenable: Listenable.merge([App.instance.health, App.instance.settings]),
         builder: (context, _) => _chart(context, _heart()),
       );
 
@@ -201,6 +203,7 @@ class _DayChartState extends State<DayChart> {
                               stripHeight: stripHeight,
                               heart: heart,
                               heartHeight: heartHeight,
+                              heartMax: App.instance.settings.heartMax,
                               scaler: scaler,
                               base: DefaultTextStyle.of(context).style,
                             ),
@@ -338,6 +341,9 @@ class _DayChartPainter extends CustomPainter {
 
   /// Room for the heart-rate lane under the strip; 0 without one.
   final double heartHeight;
+
+  /// Maximum heart rate, to colour the line by zone; null leaves it plain.
+  final int? heartMax;
   final TextScaler scaler;
 
   /// The ambient text style: painted labels use the app's font, not the
@@ -352,6 +358,7 @@ class _DayChartPainter extends CustomPainter {
     required this.stripHeight,
     required this.heart,
     required this.heartHeight,
+    this.heartMax,
     required this.scaler,
     required this.base,
   });
@@ -547,13 +554,18 @@ class _DayChartPainter extends CustomPainter {
             end: Alignment.bottomCenter,
             colors: [heartColor.withValues(alpha: 0.35), heartColor.withValues(alpha: 0.02)],
           ).createShader(Rect.fromLTWH(0, top, w, height)));
-    canvas.drawPath(
-        line,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..strokeJoin = StrokeJoin.round
-          ..color = heartColor);
+    final max = heartMax;
+    if (max == null) {
+      canvas.drawPath(
+          line,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..strokeJoin = StrokeJoin.round
+            ..color = heartColor);
+    } else {
+      _zoneLine(canvas, t0, t1, max, xt, y);
+    }
     // The peak, marked where it happened.
     final px = xt(hiAt), py = y(hi);
     canvas.drawCircle(Offset(px, py), 2.5, Paint()..color = Colors.white);
@@ -568,6 +580,45 @@ class _DayChartPainter extends CustomPainter {
         RRect.fromRectAndRadius(Rect.fromLTWH(0, top + height - icon.height - 6, icon.width + 8, icon.height + 4), const Radius.circular(3)),
         Paint()..color = AppColors.surface.withValues(alpha: 0.85));
     icon.paint(canvas, Offset(4, top + height - icon.height - 4));
+  }
+
+  /// The heart-rate line coloured by zone, each stretch by the zone of the
+  /// reading it starts from; below the zones it stays faint.
+  void _zoneLine(Canvas canvas, int t0, int t1, int max, double Function(int) xt, double Function(int) y) {
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    Path? path;
+    Color? color;
+    void flush() {
+      if (path != null) canvas.drawPath(path!, paint..color = color!);
+      path = null;
+    }
+
+    int? lastT;
+    for (int i = 0; i < heart.length; i++) {
+      final t = heart.t[i];
+      if (t < t0 || t > t1) continue;
+      final x = xt(t), yy = y(heart.bpm[i]);
+      final z = HeartZone.of(heart.bpm[i], max);
+      final c = z == null ? AppColors.textFaint : zoneColor(z);
+      if (lastT == null || t - lastT > 5 * 60 * 1000) {
+        flush();
+        path = Path()..moveTo(x, yy);
+        color = c;
+      } else {
+        path!.lineTo(x, yy);
+        if (c != color) {
+          flush();
+          path = Path()..moveTo(x, yy);
+          color = c;
+        }
+      }
+      lastT = t;
+    }
+    flush();
   }
 
   /// "Lunch 45m" inside a long stop, as much of it as fits.
@@ -602,6 +653,7 @@ class _DayChartPainter extends CustomPainter {
       old.stripHeight != stripHeight ||
       !identical(old.heart, heart) ||
       old.heartHeight != heartHeight ||
+      old.heartMax != heartMax ||
       old.scaler != scaler;
 }
 

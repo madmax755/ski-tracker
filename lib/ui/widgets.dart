@@ -101,7 +101,13 @@ Future<bool> confirm(BuildContext context,
 }
 
 Future<String?> promptText(BuildContext context,
-    {required String title, String? initial, String? hint, String action = 'OK', int maxLength = 40, bool capitals = false}) {
+    {required String title,
+    String? initial,
+    String? hint,
+    String action = 'OK',
+    int maxLength = 40,
+    bool capitals = false,
+    TextInputType? keyboardType}) {
   final controller = TextEditingController(text: initial ?? '');
   return showDialog<String>(
     context: context,
@@ -111,6 +117,7 @@ Future<String?> promptText(BuildContext context,
         controller: controller,
         autofocus: true,
         maxLength: maxLength,
+        keyboardType: keyboardType,
         textCapitalization: capitals ? TextCapitalization.characters : TextCapitalization.words,
         autocorrect: false,
         style: const TextStyle(fontSize: 20),

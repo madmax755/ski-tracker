@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/friends/models.dart';
+import '../core/heart_zones.dart';
 
 const defaultServerUrl = 'https://ski-tracker.maxkendall.com';
 const defaultBaseTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -34,6 +35,18 @@ class AppSettings extends ChangeNotifier {
   /// Read heart rate from, and save ski days to, Health Connect or Apple
   /// Health. Off until the skier switches it on and gives access.
   bool healthEnabled = false;
+
+  /// Maximum heart rate the skier typed in; wins over [heartAge].
+  int? heartMaxBpm;
+
+  /// Age, to estimate the maximum heart rate from when none was typed in.
+  int? heartAge;
+
+  /// The maximum heart rate the zones are worked out from; null when unset.
+  int? get heartMax => heartMaxBpm ?? (heartAge == null ? null : estimatedMaxHeartRate(heartAge!));
+
+  /// Whether [heartMax] is only estimated from age.
+  bool get heartMaxEstimated => heartMaxBpm == null && heartAge != null;
 
   /// Speeds in mph and distances in miles, instead of km/h and km.
   bool useMiles = false;
@@ -90,6 +103,8 @@ class AppSettings extends ChangeNotifier {
     useMiles = _prefs.getBool('useMiles') ?? false;
     healthEnabled = _prefs.getBool('healthEnabled') ?? false;
     slopeStatusEnabled = _prefs.getBool('slopeStatusEnabled') ?? true;
+    heartMaxBpm = _prefs.getInt('heartMaxBpm');
+    heartAge = _prefs.getInt('heartAge');
     final typedOffset = _prefs.getDouble('geoidOffsetM');
     geoidOffsetIsManual = typedOffset != null;
     geoidOffsetM = typedOffset ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
@@ -130,6 +145,28 @@ class AppSettings extends ChangeNotifier {
   Future<void> setHealthEnabled(bool v) async {
     healthEnabled = v;
     await _prefs.setBool('healthEnabled', v);
+    notifyListeners();
+  }
+
+  /// A maximum heart rate, or null to go back to the estimate (if any).
+  Future<void> setHeartMaxBpm(int? v) async {
+    heartMaxBpm = v;
+    if (v == null) {
+      await _prefs.remove('heartMaxBpm');
+    } else {
+      await _prefs.setInt('heartMaxBpm', v);
+    }
+    notifyListeners();
+  }
+
+  /// An age to estimate the maximum heart rate from, or null.
+  Future<void> setHeartAge(int? v) async {
+    heartAge = v;
+    if (v == null) {
+      await _prefs.remove('heartAge');
+    } else {
+      await _prefs.setInt('heartAge', v);
+    }
     notifyListeners();
   }
 

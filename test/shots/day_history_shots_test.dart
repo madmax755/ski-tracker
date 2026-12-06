@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -61,16 +62,20 @@ class _Watch implements HealthBackend {
     final out = <(int, num)>[];
     double bpm = 92;
     for (final a in day.sessions) {
-      int next = 0;
+      int next = 0, last = a.points.isEmpty ? 0 : a.points.first.t;
       for (int i = 0; i < a.points.length; i++) {
         final p = a.points[i];
+        // Settles with time, however far apart the fixes are.
+        final pull = 1 - math.pow(0.92, (p.t - last) / 1000);
+        last = p.t;
         final seg = a.segments.where((s) => i >= s.startIndex && i <= s.endIndex).firstOrNull;
         final target = switch (seg?.type) {
-          SegmentType.run => 128 + a.speed[i] * 1.6,
+          // A stop inside a run (lunch) rests the heart too.
+          SegmentType.run when a.speed[i] > 1.5 => 128 + a.speed[i] * 1.6,
           SegmentType.lift => 104.0,
-          _ => 90.0,
+          _ => 84.0,
         };
-        bpm += (target - bpm) * 0.08;
+        bpm += (target - bpm) * pull;
         if (p.t >= next) {
           out.add((p.t, bpm));
           next = p.t + 10000;
@@ -324,6 +329,41 @@ void main() {
     await shot(tester, 'day_compare_speed');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -420));
     await shot(tester, 'day_pistes');
+  }, skip: skipShots != null);
+
+  testWidgets('day screen: heart-rate zones', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester);
+    final day = named(syntheticDayAnalysis());
+    s.tracking.day = day;
+    await _wearWatch(tester, s, day);
+    await tester.runAsync(() => s.app.settings.setHeartAge(40));
+    await pumpShot(tester, DayScreen(day: day.day));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -560));
+    await shot(tester, 'day_zones_chart');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await shot(tester, 'day_zones');
+    await tester.ensureVisible(_run('Léo Lacroix'));
+    await tester.pump();
+    await tester.tap(_run('Léo Lacroix'));
+    await shot(tester, 'day_zones_run');
+  }, skip: skipShots != null);
+
+  testWidgets('day screen: heart-rate zones, small phone, large text', (tester) async {
+    shotPhone(tester, size: const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final s = await _app(tester);
+    s.tracking.day = named(syntheticDayAnalysis());
+    await _wearWatch(tester, s, s.tracking.day);
+    await tester.runAsync(() => s.app.settings.setHeartMaxBpm(186));
+    await pumpShot(tester, DayScreen(day: s.tracking.day.day));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -640));
+    await shot(tester, 'day_zones_small_chart');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -480));
+    await shot(tester, 'day_zones_small');
   }, skip: skipShots != null);
 
   testWidgets('day screen: small phone, large text', (tester) async {

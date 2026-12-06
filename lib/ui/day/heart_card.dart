@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/day_profile.dart';
 import '../../core/heart_rate.dart';
+import '../../core/heart_zones.dart';
 import '../../core/motion_classifier.dart';
 import '../../services/app.dart';
+import '../settings/heart_max.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'day_style.dart';
+import 'heart_zones_view.dart';
 
 /// Heart rate, wherever it is drawn.
 const Color heartColor = Color(0xFFFF5C7A);
@@ -67,13 +70,17 @@ class HeartRateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final health = App.instance.health;
+    final settings = App.instance.settings;
     return ListenableBuilder(
-      listenable: health,
+      listenable: Listenable.merge([health, settings]),
       builder: (context, _) {
         if (!health.enabled) return const SizedBox.shrink();
         // Asking is what makes it load.
-        final h = HeartDay.of(health.dayOf(day), fromMs, toMs, profile);
+        final series = health.dayOf(day);
+        final h = HeartDay.of(series, fromMs, toMs, profile);
         if (h == null) return const SizedBox.shrink();
+        final max = settings.heartMax;
+        final zones = max == null ? null : zoneTimes(series, fromMs, toMs, max);
         final hardest = h.hardest;
         final label = StringBuffer('Heart rate: ');
         if (h.skiingAvg != null) label.write('skiing average ${h.skiingAvg}, ');
@@ -87,74 +94,117 @@ class HeartRateCard extends StatelessWidget {
           padding: const EdgeInsets.only(top: Space.sm),
           child: SurfaceCard(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            child: Semantics(
-              label: label.toString(),
-              excludeSemantics: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  label: label.toString(),
+                  excludeSemantics: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(Icons.favorite, color: heartColor, size: Sizes.icon),
-                      const SizedBox(width: Space.md),
-                      Expanded(
-                        child: StatStrip(
-                          framed: false,
-                          stats: [
-                            if (h.skiingAvg != null)
-                              InlineStat(label: 'Skiing', value: '${h.skiingAvg}', unit: 'bpm', size: size)
-                            else
-                              InlineStat(label: 'Average', value: '${h.day.avg}', unit: 'bpm', size: size),
-                            if (h.liftAvg != null) InlineStat(label: 'Lifts', value: '${h.liftAvg}', unit: 'bpm', size: size),
-                            InlineStat(label: 'Peak', value: '${h.day.max}', unit: 'bpm', color: heartColor, size: size),
+                      Row(
+                        children: [
+                          const Icon(Icons.favorite, color: heartColor, size: Sizes.icon),
+                          const SizedBox(width: Space.md),
+                          Expanded(
+                            child: StatStrip(
+                              framed: false,
+                              stats: [
+                                if (h.skiingAvg != null)
+                                  InlineStat(label: 'Skiing', value: '${h.skiingAvg}', unit: 'bpm', size: size)
+                                else
+                                  InlineStat(label: 'Average', value: '${h.day.avg}', unit: 'bpm', size: size),
+                                if (h.liftAvg != null) InlineStat(label: 'Lifts', value: '${h.liftAvg}', unit: 'bpm', size: size),
+                                InlineStat(label: 'Peak', value: '${h.day.max}', unit: 'bpm', color: heartColor, size: size),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (hardest != null) ...[
+                        const SizedBox(height: Space.sm + 2),
+                        const Hairline(),
+                        const SizedBox(height: Space.sm + 2),
+                        Row(
+                          children: [
+                            const SizedBox(width: 2),
+                            const Icon(Icons.local_fire_department, color: heartColor, size: Sizes.iconSm + 2),
+                            const SizedBox(width: Space.md),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('HARDEST RUN', style: AppType.label.copyWith(fontSize: 12, letterSpacing: 1)),
+                                  Text('Run ${h.hardestNumber}${hardest.name == null ? '' : ' · ${hardest.name}'}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppType.body.copyWith(fontWeight: FontWeight.w700, height: 1.3)),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: Space.sm),
+                            ReadoutScale(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Text('${h.hardestAvg}', style: figureStyle(size: 20)),
+                                  const SizedBox(width: 3),
+                                  Text('bpm', style: AppType.unit.copyWith(fontSize: 13)),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
-                      ),
+                      ],
                     ],
                   ),
-                  if (hardest != null) ...[
-                    const SizedBox(height: Space.sm + 2),
-                    const Hairline(),
-                    const SizedBox(height: Space.sm + 2),
-                    Row(
-                      children: [
-                        const SizedBox(width: 2),
-                        const Icon(Icons.local_fire_department, color: heartColor, size: Sizes.iconSm + 2),
-                        const SizedBox(width: Space.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('HARDEST RUN', style: AppType.label.copyWith(fontSize: 12, letterSpacing: 1)),
-                              Text('Run ${h.hardestNumber}${hardest.name == null ? '' : ' · ${hardest.name}'}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppType.body.copyWith(fontWeight: FontWeight.w700, height: 1.3)),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: Space.sm),
-                        ReadoutScale(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Text('${h.hardestAvg}', style: figureStyle(size: 20)),
-                              const SizedBox(width: 3),
-                              Text('bpm', style: AppType.unit.copyWith(fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                ),
+                if (max != null && zones != null && !zones.isEmpty) ...[
+                  const SizedBox(height: Space.sm + 2),
+                  const Hairline(),
+                  const SizedBox(height: Space.sm + 2),
+                  HeartZonesView(zones: zones, maxBpm: max, source: heartMaxLabel()!),
+                ] else if (max == null) ...[
+                  const SizedBox(height: Space.xs),
+                  const _ZonesInvite(),
                 ],
-              ),
+              ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// One quiet line: the maximum heart rate turns on the zones.
+class _ZonesInvite extends StatelessWidget {
+  const _ZonesInvite();
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(AppType.caption).copyWith(fontSize: 13);
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: () => showHeartMaxSheet(context),
+        borderRadius: BorderRadius.circular(Radii.sm),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              const SizedBox(width: 2),
+              const Icon(Icons.monitor_heart_outlined, size: Sizes.iconSm, color: AppColors.textFaint),
+              const SizedBox(width: Space.md),
+              Expanded(child: Text('Add your maximum heart rate to see time in zones', style: style)),
+              const Icon(Icons.chevron_right, size: Sizes.iconSm + 2, color: AppColors.textFaint),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
