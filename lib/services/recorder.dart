@@ -11,12 +11,14 @@ import '../core/friends/position_queue.dart';
 import '../core/geo.dart';
 import '../core/geoid.dart';
 import '../core/incremental_analyzer.dart';
+import '../core/lift_lines.dart';
 import '../core/motion_classifier.dart';
 import '../core/track_point.dart';
 import '../data/database.dart';
 import '../data/settings.dart';
 import 'barometer.dart';
 import 'diagnostics.dart';
+import 'piste_service.dart';
 
 /// A location as delivered by the platform, before any filtering.
 class RawFix {
@@ -129,6 +131,10 @@ class Recorder {
   /// platform already reports height above sea level (iOS).
   final GeoidModel? geoid;
 
+  /// Reads the lift lines of the map the classifier finds lifts by; null to
+  /// read the piste data downloaded to [supportDir].
+  final Future<LiftLines?> Function()? liftLines;
+
   Recorder({
     required this.db,
     required this.settings,
@@ -138,6 +144,7 @@ class Recorder {
     this.pressureSource,
     this.diagnostics,
     this.geoid,
+    this.liftLines,
     FriendsApi Function()? apiFactory,
   }) : apiFactory = apiFactory ?? (() => HttpFriendsApi(userAgent: 'SkiTracker/1.0 (com.maxkendall.skitracker)'));
 
@@ -227,12 +234,7 @@ class Recorder {
       _log(DiagKind.recStart, 'Recording #$sid started by $by');
     }
     try {
-      final today = dayKey(DateTime.now());
-      const classifier = MotionClassifier();
-      _earlierToday = DayStats.combine([
-        for (final t in await db.tracksForDay(today))
-          if (t.sessionId != sid) classifier.analyze(t.points).stats,
-      ]);
+      _earlierToday = await _statsBefore(sid, null);
     } catch (_) {
       _earlierToday = DayStats.empty;
     }
@@ -243,6 +245,44 @@ class Recorder {
     _startBarometer();
     _subscribe();
     emit({RecorderEvents.type: RecorderEvents.started, 'session': sid});
+    // Beside the recording, never before it: reading the map takes a moment.
+    unawaited(_useLiftLines(sid));
+  }
+
+  /// Today's finished recordings, classified.
+  Future<DayStats> _statsBefore(int sid, LiftLines? lines) async {
+    const classifier = MotionClassifier();
+    return DayStats.combine([
+      for (final t in await db.tracksForDay(dayKey(DateTime.now())))
+        if (t.sessionId != sid) classifier.analyze(t.points, lines: lines).stats,
+    ]);
+  }
+
+  /// With the lift lines of the downloaded piste data the totals are the ones
+  /// the app shows. No piste data, or anything wrong with it: the recording
+  /// is classified without, as it was until they arrived.
+  Future<void> _useLiftLines(int sid) async {
+    try {
+      final lines = await (liftLines ?? _readLiftLines)();
+      if (lines == null || lines.isEmpty || !_running || _sessionId != sid) return;
+      analyzer.lines = lines;
+      analyzer.update();
+      _earlierToday = await _statsBefore(sid, lines);
+    } catch (_) {
+      // Classified without the lines, or with them for this recording only.
+    }
+  }
+
+  Future<LiftLines?> _readLiftLines() async {
+    final pistes = PisteService(supportDir);
+    try {
+      // Skips what it cannot read, and decodes off this isolate.
+      await pistes.load();
+    } finally {
+      pistes.client.close();
+    }
+    final index = pistes.index;
+    return index == null ? null : LiftLines(index.ways);
   }
 
   Future<void> _setUpSharing({required bool fresh}) async {

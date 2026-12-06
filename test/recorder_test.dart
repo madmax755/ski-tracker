@@ -8,7 +8,9 @@ import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
 import 'package:skitracker/core/geoid.dart';
+import 'package:skitracker/core/lift_lines.dart';
 import 'package:skitracker/core/motion_classifier.dart';
+import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
@@ -17,6 +19,8 @@ import 'package:skitracker/services/diagnostics.dart';
 import 'package:skitracker/services/recorder.dart';
 import 'package:skitracker/services/recorder_link.dart';
 import 'package:skitracker/services/tracking_service.dart';
+
+import 'support/track_sketch.dart';
 
 /// In-memory stand-in for the SQLite database (same contract, no plugin).
 class FakeDb implements AppDatabase {
@@ -163,6 +167,7 @@ void main() {
   late StreamController<double> baro;
   PressureSource? pressureSource;
   GeoidModel? geoid;
+  Future<LiftLines?> Function()? liftLines;
   late CountingApi api;
   late int t0;
 
@@ -186,6 +191,7 @@ void main() {
         pressureSource: pressureSource,
         diagnostics: Diagnostics(db, source: 'service'),
         geoid: geoid,
+        liftLines: liftLines,
       );
 
   Future<void> feed(Iterable<RawFix> fixes) async {
@@ -205,6 +211,7 @@ void main() {
     baro = StreamController<double>.broadcast();
     pressureSource = null;
     geoid = null;
+    liftLines = null;
     api = CountingApi();
     // Recent timestamps: the recorder refuses fixes replayed from long ago.
     t0 = DateTime.now().millisecondsSinceEpoch - 100000;
@@ -629,6 +636,173 @@ void main() {
       await ui.init();
       expect(ui.isRecording, isFalse);
       expect(db.ended[sid], isNotNull);
+      ui.dispose();
+    });
+  });
+
+  group('Lift lines of the map', () {
+    // One run, then down to the valley in a gentle gondola (9 %): without
+    // the map the ride down looks like another 135 m of skiing.
+    late List<TrackPoint> day;
+    late List<MapWay> ways;
+
+    setUp(() {
+      // Around noon of today, whenever the test runs.
+      final now = DateTime.now();
+      final k = TrackSketch(seed: 5, start: DateTime(now.year, now.month, now.day, 12));
+      k.stand(60);
+      k.ski(dropM: 300, speed: 13, bearing: 240);
+      k.stand(90);
+      final top = k.here;
+      k.straight(alongM: 1500, gainM: -135, speed: 4.5, bearing: 200);
+      ways = [
+        liftLine('Valley gondola', 'gondola', [k.here, top]),
+        liftLine('', 'chair_lift', [towards(top, 90, 3000), towards(top, 90, 4000)]),
+      ];
+      k.walk(40, bearing: 90);
+      k.stand(90);
+      day = k.points;
+    });
+
+    Future<int> stored({required bool open}) async {
+      final sid = await db.createSession(day.first.t);
+      for (final p in day) {
+        await db.insertPoint(sid, p);
+      }
+      if (!open) await db.endSession(sid, day.last.t);
+      return sid;
+    }
+
+    void expectWithLines(DayStats s) {
+      expect(s.runCount, 1);
+      expect(s.liftCount, 1);
+      expect(s.verticalDescentM, closeTo(300, 30));
+    }
+
+    void expectWithout(DayStats s) {
+      expect(s.liftCount, 0);
+      expect(s.verticalDescentM, greaterThan(400));
+    }
+
+    test('the sketched day needs the map to be read right', () {
+      const classifier = MotionClassifier();
+      expectWithout(classifier.analyze(day).stats);
+      final a = classifier.analyze(day, lines: LiftLines(ways));
+      expectWithLines(a.stats);
+      expect(a.lifts.single.name, 'Valley gondola');
+    });
+
+    test('the recorder and the app count a continued recording alike once both have the map', () async {
+      await stored(open: true);
+      liftLines = () async => LiftLines(ways);
+      final link = FakeServiceLink(recorder);
+      await link.start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expectWithLines(link.recorder!.todayStats);
+
+      final ui = TrackingService(db, settings, link: link);
+      await ui.init();
+      expect(ui.isRecording, isTrue);
+      expectWithout(ui.todayAnalysis.stats);
+      // The piste data finishes loading after the recording was picked up.
+      ui.pisteIndex = PisteIndex(ways);
+      expectWithLines(ui.todayAnalysis.stats);
+      expect(ui.live.lifts.single.name, 'Valley gondola');
+      expect(ui.todayAnalysis.stats.verticalDescentM, closeTo(link.recorder!.todayStats.verticalDescentM, 0.01));
+
+      await ui.stop();
+      expectWithLines(ui.todayAnalysis.stats);
+      ui.dispose();
+    });
+
+    test('earlier recordings of the day are counted with the map too', () async {
+      await stored(open: false);
+      liftLines = () async => LiftLines(ways);
+      final r = recorder((_) {});
+      await r.start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expectWithLines(r.todayStats);
+      await r.stop();
+    });
+
+    test('the recorder reads the downloaded piste data by itself', () async {
+      await stored(open: true);
+      File('${dir.path}/pistes_three_valleys.json').writeAsStringSync(encodeWays(ways));
+      final r = recorder((_) {});
+      await r.start();
+      expectWithout(r.todayStats);
+      for (int i = 0; i < 100 && r.analyzer.lines == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expectWithLines(r.todayStats);
+      await r.stop();
+    });
+
+    test('no piste data, a damaged file or a reader that fails: recorded and classified as without a map', () async {
+      final sid = await stored(open: true);
+      final readers = <Future<LiftLines?> Function()?>[
+        null, // nothing downloaded
+        null, // a damaged download, see below
+        () async => null,
+        () async => throw const FileSystemException('unreadable'),
+        () => throw StateError('broken'),
+        () => Completer<LiftLines?>().future, // never answers
+        () async => LiftLines(const []),
+      ];
+      for (int i = 0; i < readers.length; i++) {
+        if (i == 1) {
+          File('${dir.path}/pistes_three_valleys.json').writeAsStringSync('{"v":1,"ways":[{"id":');
+          Directory('${dir.path}/piste_regions').createSync();
+          File('${dir.path}/piste_regions/r1.json').writeAsStringSync('not json');
+        }
+        liftLines = readers[i];
+        final events = <Map<String, Object?>>[];
+        final r = recorder(events.add);
+        await r.start();
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(r.analyzer.lines, isNull, reason: 'reader $i');
+        expectWithout(r.todayStats);
+        final before = db.points[sid]!.length;
+        final next = db.points[sid]!.last.t + 1000;
+        await feed([
+          for (int j = 0; j < 3; j++)
+            RawFix(t: next + j * 1000, lat: 45.3, lon: 6.5, alt: 1300, speed: 0, heading: 0, accuracy: 5),
+        ]);
+        expect(db.points[sid]!.length, before + 3, reason: 'reader $i');
+        await r.stop(endSession: false);
+      }
+    });
+
+    test('the app classifies again when piste data arrives, changes or is removed', () async {
+      await stored(open: false);
+      final today = dayKey(DateTime.now());
+      final ui = TrackingService(db, settings);
+      await ui.init();
+      expectWithout(ui.todayAnalysis.stats);
+      expectWithout((await ui.analyseDay(today)).stats);
+
+      int notified = 0;
+      ui.addListener(() => notified++);
+      final index = PisteIndex(ways);
+      ui.pisteIndex = index;
+      expect(notified, 1);
+      expectWithLines(ui.todayAnalysis.stats);
+      expect(ui.todayAnalysis.lifts.single.name, 'Valley gondola');
+      final stored1 = await ui.analyseDay(today);
+      expectWithLines(stored1.stats);
+      expect(stored1.lifts.single.name, 'Valley gondola');
+      // The piste service announces every change of state, not only new data.
+      ui.pisteIndex = index;
+      expect(notified, 1);
+
+      // Data for somewhere else only: nothing to find lifts by here.
+      ui.pisteIndex = PisteIndex([ways[1]]);
+      expectWithout(ui.todayAnalysis.stats);
+      ui.pisteIndex = index;
+      expectWithLines(ui.todayAnalysis.stats);
+      ui.pisteIndex = null;
+      expectWithout(ui.todayAnalysis.stats);
+      expectWithout((await ui.analyseDay(today)).stats);
       ui.dispose();
     });
   });

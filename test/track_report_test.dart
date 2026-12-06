@@ -228,8 +228,13 @@ void main() {
     });
 
     test('a classifier that sees no lifts is caught: all rides missed', () {
+      // The classifier is kept from using the lines itself: this is about the
+      // check, which must not depend on what it checks.
       final blind = TrackReport.of(gpx,
-          classifier: const MotionClassifier(ClassifierConfig(minLiftVerticalM: 1e9)), map: lines, utcOffset: cet);
+          classifier: const MotionClassifier(ClassifierConfig(minLiftVerticalM: 1e9)),
+          map: lines,
+          liftLines: false,
+          utcOffset: cet);
       expect(blind.stats.liftCount, 0);
       final checks = blind.oracle!.single;
       expect(checks.checks, hasLength(4));

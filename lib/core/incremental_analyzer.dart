@@ -1,3 +1,4 @@
+import 'lift_lines.dart';
 import 'motion_classifier.dart';
 import 'track_point.dart';
 
@@ -11,13 +12,15 @@ import 'track_point.dart';
 /// for the smoothing windows), so the cost depends on how long ago the last
 /// settled lift ended, not on the length of the day.
 ///
-/// The result matches [MotionClassifier.analyze] on the full recording.
+/// The result matches [MotionClassifier.analyze] on the full recording, with
+/// the same [lines].
 class IncrementalAnalyzer {
   final MotionClassifier classifier;
 
   /// A lift is settled when it ended at least this long before the newest fix.
   /// Must exceed every look-back of the classifier (the longest is the 5 min
-  /// lift-stoppage merge).
+  /// lift-stoppage merge). With lift lines a lift can depend on more than
+  /// what lies before its end: see [TrackAnalysis.liftDecidedAt].
   final int settleMs;
 
   /// How much recording before the frozen boundary is given as context.
@@ -27,7 +30,24 @@ class IncrementalAnalyzer {
     this.classifier = const MotionClassifier(),
     this.settleMs = 10 * 60 * 1000,
     this.contextMs = 3 * 60 * 1000,
+    this._lines,
   }) : _cleaner = TrackCleaner(classifier.config);
+
+  LiftLines? _lines;
+
+  /// The mapped lift lines of the area, when known. They may arrive or change
+  /// in the middle of a recording (the map loads after tracking starts):
+  /// what was frozen was classified without them, so the next [update]
+  /// classifies the whole recording once more.
+  LiftLines? get lines => _lines;
+  set lines(LiftLines? value) {
+    if (identical(value, _lines)) return;
+    _lines = value;
+    _frozen.clear();
+    _frozenStats = DayStats.empty;
+    _cut = 0;
+    _dirty = _points.isNotEmpty;
+  }
 
   final TrackCleaner _cleaner;
   final List<TrackPoint> _points = [];
@@ -86,7 +106,7 @@ class IncrementalAnalyzer {
     final n = _points.length;
     final ctx = _contextStart();
     final tailPoints = ctx == 0 ? _points : _points.sublist(ctx);
-    final tail = classifier.analyzeClean(tailPoints, start: _cut - ctx);
+    final tail = classifier.analyzeClean(tailPoints, start: _cut - ctx, lines: _lines);
 
     // Global per-fix arrays: frozen values stay, the tail is replaced.
     _altitude.length = _cut;
@@ -113,11 +133,13 @@ class IncrementalAnalyzer {
     // Freeze up to the end of the newest settled uphill lift.
     final newest = _points.last.t;
     int freezeUpTo = -1;
+    int lift = tail.liftDecidedAt.length;
     for (int i = live.length - 1; i >= 0; i--) {
       final s = live[i];
-      if (s.type == SegmentType.lift &&
-          s.verticalGainM >= classifier.config.minLiftVerticalM &&
-          newest - s.endTime >= settleMs) {
+      if (s.type != SegmentType.lift) continue;
+      lift--;
+      final decidedAt = lift >= 0 ? tail.liftDecidedAt[lift] : s.endTime;
+      if (s.verticalGainM >= classifier.config.minLiftVerticalM && newest - decidedAt >= settleMs) {
         freezeUpTo = i;
         break;
       }

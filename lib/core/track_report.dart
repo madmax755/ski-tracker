@@ -1,5 +1,6 @@
 import 'format.dart';
 import 'gpx_import.dart';
+import 'lift_lines.dart';
 import 'lift_oracle.dart';
 import 'motion_classifier.dart';
 import 'pistes.dart';
@@ -48,16 +49,21 @@ class TrackReport {
   List<Segment> get runs => [for (final s in segments) if (s.type == SegmentType.run) s];
   List<Segment> get lifts => [for (final s in segments) if (s.type == SegmentType.lift) s];
 
-  /// Classify [gpx]. With [map] the runs and lifts are named and the lifts
-  /// are checked against the mapped lift lines.
+  /// Classify [gpx]. With [map] the lifts are found with the help of the
+  /// mapped lift lines (as the app does once it has the map of the area), the
+  /// runs and lifts are named, and the lifts are checked against the lines.
+  /// [liftLines] false keeps the lines out of the classification itself, to
+  /// see what the classifier does on a day without a map.
   factory TrackReport.of(
     GpxImport gpx, {
     MotionClassifier classifier = const MotionClassifier(),
     List<MapWay>? map,
+    bool liftLines = true,
     Duration utcOffset = Duration.zero,
   }) {
     final recordings = gpx.recordings;
-    final analyses = [for (final r in recordings) classifier.analyze(r)];
+    final lines = map == null || !liftLines ? null : LiftLines(map);
+    final analyses = [for (final r in recordings) classifier.analyze(r, lines: lines)];
     final index = map == null ? null : PisteIndex(map);
     List<LiftComparison>? oracle;
     if (map != null) {
