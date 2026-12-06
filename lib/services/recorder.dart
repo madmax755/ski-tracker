@@ -337,22 +337,26 @@ class Recorder {
     _lastFixSeenAt = DateTime.now();
     _lastFixAccuracy = f.accuracy;
     final speed = (f.speed.isFinite && f.speed >= 0) ? f.speed : -1.0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final accurate = f.accuracy <= maxAccuracyM;
+    final inOrder = f.t > _lastStoredT;
+    // A fix replayed from long ago (cached by the OS) must not enter the track.
+    final recent = now - f.t <= 120000;
+    final accepted = accurate && inOrder && recent;
+    // The correction is fixed for the whole recording, so it is only taken
+    // from a position we trust: never from a stale or wild first fix.
+    final altOffset = accepted ? (_altOffset ??= _chooseAltOffset(f.lat, f.lon)) : (_altOffset ?? settings.geoidOffsetM);
     final pt = TrackPoint(
       t: f.t,
       lat: f.lat,
       lon: f.lon,
-      alt: f.alt - (_altOffset ??= _chooseAltOffset(f.lat, f.lon)),
+      alt: f.alt - altOffset,
       speed: speed,
       accuracy: f.accuracy,
       heading: (f.heading.isFinite && f.heading >= 0 && speed > 0.5) ? f.heading : -1,
       pressure: _pressureFor(f.t),
     );
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final accurate = f.accuracy <= maxAccuracyM;
-    final inOrder = pt.t > _lastStoredT;
-    // A fix replayed from long ago (cached by the OS) must not enter the track.
-    final recent = now - pt.t <= 120000;
-    if (!(accurate && inOrder && recent)) {
+    if (!accepted) {
       _reject((r) {
         if (!accurate) {
           r.inaccurate++;
@@ -366,7 +370,6 @@ class Recorder {
       emit(RecorderEvents.fixEvent(pt, stored: false, count: _stored));
       return;
     }
-    _noteStored(pt);
     _lastStoredT = pt.t;
     final sid = _sessionId;
     if (sid != null) {
@@ -379,6 +382,11 @@ class Recorder {
       });
     }
     _stored++;
+    try {
+      _noteStored(pt);
+    } catch (_) {
+      // Bookkeeping for the diagnostics log only: never worth a fix.
+    }
     analyzer.add(pt);
     emit(RecorderEvents.fixEvent(pt, stored: true, count: _stored));
 
@@ -473,7 +481,7 @@ class Recorder {
       b.write(', no fix received yet');
     } else {
       b.write(', last fix ${formatSpan(DateTime.now().difference(seen).inMilliseconds)} ago');
-      if (_lastFixAccuracy >= 0) b.write(' at ${_lastFixAccuracy.round()} m accuracy');
+      if (_lastFixAccuracy.isFinite && _lastFixAccuracy >= 0) b.write(' at ${_lastFixAccuracy.round()} m accuracy');
     }
     if (batteryPercent != null) b.write(', battery $batteryPercent %');
     if (dbErrors > 0) b.write(', $dbErrors POINTS COULD NOT BE SAVED');
