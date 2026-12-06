@@ -66,10 +66,10 @@ workflow artifacts (*Actions* → the run → *Artifacts*).
 
 1. Download `ski-tracker-X.Y.Z-arm64.apk` from the Release on the phone and open it; allow "install
    unknown apps" for the browser or file manager you used. Updating: install over the existing app.
-   **Always update with the arm64 APK, not the universal one**: the per-ABI build numbers its
-   versionCode `build × 1000 + 2` (1.0.2 is 10002002) while the universal APK is just `build`
-   (10002), so Android sees the universal APK as older than the arm64 one already installed and
-   refuses it. If Android refuses the update for another reason the APK was signed with a different
+   **Always update with the arm64 APK, not the universal one**: Flutter's split-per-abi build
+   numbers the arm64 versionCode as `2 × 1000 + build` (1.0.2 is 12002, 1.0.3 is 12003) while
+   the universal APK is just `build` (10002 / 10003), so Android sees the universal APK as older
+   than the arm64 one already installed and refuses it. If Android refuses the update for another reason the APK was signed with a different
    key; **do not uninstall** (that deletes the recorded days), use an APK signed with the original
    key instead.
 2. Open Ski Tracker. A new install walks through a short introduction; an existing one goes
@@ -182,8 +182,9 @@ node --test server/test/*.test.js
 ```
 
 `.github/workflows/ios.yml` does all of this on every push to `main`, on pull requests and on
-demand (*Run workflow*, any branch): the unsigned IPA, the tests, the arm64 and universal APKs, and
-the server tests.
+demand (*Run workflow*, any branch): the unsigned IPA, the tests, the signed arm64 and universal
+APKs (using the repo signing secrets), and the server tests. A manual run on any branch, even with
+the tag left blank, still signs and uploads those APKs as artifacts.
 
 **Cutting a release** (one line):
 
@@ -197,10 +198,12 @@ run creates the tag if it does not exist). Leave the tag blank to only build. Pu
 pull requests never publish a Release.
 
 **Version numbers.** CI builds `vX.Y.Z` as build name `X.Y.Z` and build number
-`X×10000 + Y×100 + Z` (v1.0.2 → 10002, so the arm64 versionCode is 10002002); runs without a tag
-take X.Y.Z from `version:` in `pubspec.yaml` (`tool/ci_version.sh`). Minor and patch must stay
-below 100 and each release must be a higher version than the last, or Android refuses the update.
-Keep `pubspec.yaml` at `X.Y.Z+<same build number>` so local builds number the same way.
+`X×10000 + Y×100 + Z` (v1.0.3 → 10003). Flutter then sets the arm64 versionCode to
+`2 × 1000 + build number` (12003) and the universal APK to the build number alone (10003).
+Runs without a tag take X.Y.Z from `version:` in `pubspec.yaml` (`tool/ci_version.sh`). Minor
+and patch must stay below 100 and each release must be a higher version than the last, or
+Android refuses the update. Keep `pubspec.yaml` at `X.Y.Z+<same build number>` so local builds
+number the same way.
 
 **Screens without a phone.** `tool/shots.sh <out-dir> [test-file...]` renders every screen in its
 main states to PNG files (412×892 at 2x, plus small-phone and large-text variants) from the tests
