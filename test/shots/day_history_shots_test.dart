@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skitracker/core/day_import.dart';
 import 'package:skitracker/core/day_profile.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
@@ -314,6 +315,27 @@ void main() {
     tester.widget<DayMapScreen>(find.byType(DayMapScreen)).onSelect(null);
     await tester.pump();
     await shot(tester, 'day_map_whole');
+  }, skip: skipShots != null);
+
+  testWidgets('day screen: the recordings of the day', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester);
+    final day = named(syntheticDayAnalysis());
+    s.tracking.day = day;
+    final first = day.sessions.first.points.first.t, last = day.sessions.first.points.last.t;
+    s.db.spans = [
+      StoredSpan(1, first, last, day.sessions.first.points.length),
+      StoredSpan(2, last + 5400000, last + 5520000, 37),
+    ];
+    await pumpShot(tester, DayScreen(day: day.day));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Recordings'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shot(tester, 'day_recordings');
   }, skip: skipShots != null);
 
   testWidgets('day screen: with a watch, pistes rated', (tester) async {

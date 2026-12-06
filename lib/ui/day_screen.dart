@@ -22,6 +22,7 @@ import 'day/day_hero.dart';
 import 'day/heart_card.dart';
 import 'day/day_map_screen.dart';
 import 'day/pistes_card.dart';
+import 'day/recordings_sheet.dart';
 import 'day/runs_compared.dart';
 import 'day/segment_cards.dart';
 import 'day/share_card.dart';
@@ -40,7 +41,7 @@ class DayScreen extends StatefulWidget {
   State<DayScreen> createState() => _DayScreenState();
 }
 
-enum _Menu { shareGpx, saveGpx, delete }
+enum _Menu { shareGpx, saveGpx, recordings, delete }
 
 class _DayScreenState extends State<DayScreen> {
   final MapController _map = MapController();
@@ -264,6 +265,21 @@ class _DayScreenState extends State<DayScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// The recordings that make up this day, each of which can be deleted.
+  Future<void> _recordings() async {
+    final a = _analysis;
+    if (a == null) return;
+    final changed = await showRecordingsSheet(context, day: widget.day, sessions: a.sessions, recordingNow: _isLive);
+    if (!changed || !mounted) return;
+    await App.instance.tracking.reloadToday();
+    if (!mounted) return;
+    if ((await App.instance.db.recordingSpans(widget.day)).isEmpty) {
+      if (mounted) Navigator.of(context).pop();
+    } else {
+      await _load();
+    }
+  }
+
   void _shareCard() {
     final a = _analysis;
     if (a == null || a.isEmpty) return;
@@ -291,6 +307,7 @@ class _DayScreenState extends State<DayScreen> {
             onSelected: (v) => switch (v) {
               _Menu.shareGpx => _shareGpx(),
               _Menu.saveGpx => _saveGpx(),
+              _Menu.recordings => _recordings(),
               _Menu.delete => _delete(),
             },
             itemBuilder: (_) => [
@@ -299,6 +316,7 @@ class _DayScreenState extends State<DayScreen> {
                 _menuItem(_Menu.saveGpx, Icons.save_alt, 'Save GPX to a file…'),
                 const PopupMenuDivider(),
               ],
+              _menuItem(_Menu.recordings, Icons.fiber_manual_record_outlined, 'Recordings'),
               _menuItem(_Menu.delete, Icons.delete_outline, 'Delete day', color: AppColors.stop),
             ],
           ),

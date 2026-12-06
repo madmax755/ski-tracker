@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/day_profile.dart';
+import 'package:skitracker/core/day_import.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/season.dart';
@@ -366,6 +367,43 @@ void main() {
       expect(find.text('Share GPX file'), findsOneWidget);
       expect(find.text('Save GPX to a file…'), findsOneWidget);
       expect(find.text('Delete day'), findsOneWidget);
+    });
+
+    testWidgets('the recordings of a day are listed, and a stray one can be deleted', (tester) async {
+      final app = await makeApp(tester);
+      final day = named(syntheticDay());
+      final first = day.sessions.first.points.first.t, last = day.sessions.first.points.last.t;
+      app.db.spans = [
+        StoredSpan(1, first, last, day.sessions.first.points.length),
+        StoredSpan(2, last + 3600000, last + 3720000, 37),
+      ];
+      await pumpDay(tester, app, day);
+      await tester.tap(find.byTooltip('More'));
+      await settle(tester);
+      await tester.tap(find.text('Recordings'));
+      await settle(tester);
+      expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
+      expect(find.textContaining('no runs or lifts'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Cancel changes nothing.
+      await tester.tap(find.byIcon(Icons.delete_outline).last);
+      await settle(tester);
+      expect(find.textContaining('37 GPS points'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(app.db.deleted, isEmpty);
+
+      await tester.tap(find.byIcon(Icons.delete_outline).last);
+      await settle(tester);
+      await tester.tap(find.text('Delete'));
+      await settle(tester);
+      expect(app.db.deleted, [2]);
+      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      // The last one says the day goes with it.
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await settle(tester);
+      expect(find.textContaining('the day goes with it'), findsOneWidget);
     });
 
     testWidgets('a day with nothing stored says so and can still be deleted', (tester) async {

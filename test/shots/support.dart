@@ -16,6 +16,7 @@ import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/friends/models.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/track_point.dart';
+import 'package:skitracker/core/day_import.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
 import 'package:skitracker/services/app.dart';
@@ -63,6 +64,20 @@ class FakeDb extends AppDatabase {
   Future<List<DayRow>> listDays() async => days;
   @override
   Future<List<SessionTrack>> tracksForDay(int day) async => [];
+
+  /// The recordings of whatever day is asked about.
+  List<StoredSpan> spans = [];
+  final deleted = <int>[];
+  @override
+  Future<List<StoredSpan>> recordingSpans(int day) async => spans;
+  @override
+  Future<bool> deleteSession(int id) async {
+    final span = spans.where((s) => s.sessionId == id).firstOrNull;
+    if (span == null || span.active) return false;
+    spans = [for (final s in spans) if (s.sessionId != id) s];
+    deleted.add(id);
+    return true;
+  }
 }
 
 /// Tiles come from disk only; anything missing is recorded, never downloaded.
