@@ -132,8 +132,9 @@ void main() {
         await pump(tester, const SettingsScreen(), size);
         expect(tester.takeException(), isNull);
         for (final row in [
-          'YOU', 'Name', 'RECORDING', 'Background recording', 'Altitude', 'FRIENDS', 'Share my position',
-          'MAP', 'Offline maps', 'DISPLAY AND FEEL', 'Mountain weather', 'Vibration',
+          'RECORDING', 'Background recording', 'Altitude', 'UNITS AND VIBRATION', 'Miles and mph', 'Vibration',
+          'LIFTS AND WEATHER', 'Open lifts and pistes', 'Mountain weather', 'HEALTH', 'Health Connect',
+          'MAP', 'Offline maps', 'FRIENDS', 'Name', 'Share my position',
           'YOUR DATA', 'Export all days', 'Share diagnostics',
           'ABOUT', 'What leaves this phone', 'Map and data credits', 'Open-source licences', 'Advanced',
         ]) {
@@ -143,6 +144,8 @@ void main() {
         // The server address is one level down now, with the other knobs
         // almost nobody needs.
         expect(find.text('https://ski-tracker.maxkendall.com', skipOffstage: false), findsNothing);
+        // Let the last scroll lay out before tapping.
+        await tester.pump();
         await tester.tap(find.text('Advanced'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));

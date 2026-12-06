@@ -678,6 +678,12 @@ class _BackgroundPage extends StatelessWidget {
           const SizedBox(height: Space.lg),
           // The first of the maker's notes is the one about closing the app:
           // what is and is not safe to do while recording.
+          // The worry that comes with "turn off battery optimisation".
+          const _Note(
+            icon: Icons.battery_std_outlined,
+            text: 'GPS, the part that costs battery, is only on between START and STOP. Press STOP at the '
+                'end of the day.',
+          ),
           if (g.goodToKnow.isNotEmpty) _Note(text: g.goodToKnow.first),
           const _Note(text: 'This checklist is always in Settings › Background recording.'),
         ],
@@ -688,7 +694,8 @@ class _BackgroundPage extends StatelessWidget {
 
 class _Note extends StatelessWidget {
   final String text;
-  const _Note({required this.text});
+  final IconData icon;
+  const _Note({required this.text, this.icon = Icons.info_outline});
 
   @override
   Widget build(BuildContext context) {
@@ -697,9 +704,9 @@ class _Note extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
-            child: Icon(Icons.info_outline, size: 18, color: AppColors.textDim),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 18, color: AppColors.textDim),
           ),
           const SizedBox(width: Space.md),
           Expanded(

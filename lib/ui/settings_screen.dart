@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -115,18 +113,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           child: ListView(
             padding: Space.screen.copyWith(top: Space.lg),
             children: [
-              SettingsGroup(
-                title: 'YOU',
-                children: [
-                  ListRow(
-                    subtitleLines: 6,
-                    leading: const Icon(Icons.badge_outlined),
-                    title: 'Name',
-                    subtitle: s.displayName.isEmpty ? 'Not set. Friends see it next to you on the map.' : s.displayName,
-                    onTap: _editName,
-                  ),
-                ],
-              ),
+              // Most looked-for first: is the recording safe, then the
+              // switches changed mid-trip, then the rarer things.
               SettingsGroup(
                 title: 'RECORDING',
                 children: [
@@ -141,35 +129,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ],
               ),
               SettingsGroup(
-                title: 'FRIENDS',
-                children: [
-                  SwitchRow(
-                    icon: Icons.share_location,
-                    title: 'Share my position',
-                    subtitle: 'Only while recording and in a group',
-                    value: s.sharingEnabled,
-                    onChanged: (v) => app.friends.setSharing(v),
-                  ),
-                  ListRow(
-                    subtitleLines: 6,
-                    leading: const Icon(Icons.groups_outlined),
-                    title: groupName ?? 'No group yet',
-                    subtitle: groupName == null
-                        ? 'Create or join one in the Friends tab'
-                        : 'Invite friends or leave the group in the Friends tab',
-                    onTap: widget.onOpenFriends,
-                  ),
-                ],
-              ),
-              // Saving maps (and pistes) belongs to OfflineMapsScreen; map
-              // style and the piste overlay to the map's own layers sheet.
-              const SettingsGroup(
-                title: 'MAP',
-                footnote: 'Map style and the piste overlay are under the layers button on the map.',
-                children: [OfflineMapsRow()],
-              ),
-              SettingsGroup(
-                title: 'DISPLAY AND FEEL',
+                title: 'UNITS AND VIBRATION',
                 children: [
                   SwitchRow(
                     icon: Icons.speed,
@@ -188,10 +148,46 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     },
                   ),
                   SwitchRow(
+                    icon: Icons.vibration,
+                    title: 'Vibration',
+                    subtitle: 'A double buzz when you board a lift or start a run, and a tick on buttons',
+                    value: s.hapticsEnabled,
+                    onChanged: (v) => setHapticsEnabled(s, v),
+                  ),
+                ],
+              ),
+              SettingsGroup(
+                title: 'LIFTS AND WEATHER',
+                footnote: 'Both are asked only while the app is on screen. Lift status is unofficial: the signs and '
+                    'lift staff on the mountain are what counts.',
+                children: [
+                  SwitchRow(
+                    icon: Icons.rule,
+                    title: 'Open lifts and pistes',
+                    subtitle: 'Three Valleys: closed ones are barred on the map, and a tap shows hours. '
+                        'Sends no position.',
+                    value: s.slopeStatusEnabled,
+                    onChanged: s.setSlopeStatusEnabled,
+                  ),
+                  SwitchRow(
+                    icon: Icons.cloud_outlined,
+                    title: 'Mountain weather',
+                    subtitle: 'Conditions on the Track screen. Sends the ski area\'s position, rounded to about 1 km, '
+                        'to Open-Meteo.',
+                    value: s.weatherEnabled,
+                    onChanged: s.setWeatherEnabled,
+                  ),
+                ],
+              ),
+              SettingsGroup(
+                title: 'HEALTH',
+                footnote: 'Stays on this phone: heart rate is read, ski days are written, nothing is sent anywhere.',
+                children: [
+                  SwitchRow(
                     icon: Icons.favorite_border,
-                    title: Platform.isIOS ? 'Apple Health' : 'Health Connect',
-                    subtitle: 'Heart rate from your watch on each day and run, and ski days saved as workouts. '
-                        'The heart rate appears once the watch\'s own app has synced.',
+                    title: healthStoreName,
+                    subtitle: 'Heart rate from your watch on each day and run, once the watch\'s own app has synced. '
+                        'Each ski day is saved there as a workout.',
                     value: s.healthEnabled,
                     onChanged: (v) async {
                       if (!v) {
@@ -206,37 +202,46 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       }
                     },
                   ),
-                  SwitchRow(
-                    icon: Icons.rule,
-                    title: 'Open lifts and pistes',
-                    subtitle: 'In the Three Valleys: closed ones are barred on the map, and a tap shows hours. '
-                        'Asks open-piste and les3vallees.com; sends no position.',
-                    value: s.slopeStatusEnabled,
-                    onChanged: s.setSlopeStatusEnabled,
+                ],
+              ),
+              // Saving maps (and pistes) belongs to OfflineMapsScreen; map
+              // style and the piste overlay to the map's own layers sheet.
+              const SettingsGroup(
+                title: 'MAP',
+                footnote: 'Map style and the piste overlay are under the layers button on the map.',
+                children: [OfflineMapsRow()],
+              ),
+              SettingsGroup(
+                title: 'FRIENDS',
+                children: [
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.badge_outlined),
+                    title: 'Name',
+                    subtitle: s.displayName.isEmpty ? 'Not set. Friends see it next to you on the map.' : s.displayName,
+                    onTap: _editName,
                   ),
                   SwitchRow(
-                    icon: Icons.cloud_outlined,
-                    title: 'Mountain weather',
-                    subtitle: 'Conditions on the Track screen. Sends the ski area\'s position, rounded to about 1 km, '
-                        'to Open-Meteo.',
-                    value: s.weatherEnabled,
-                    onChanged: s.setWeatherEnabled,
+                    icon: Icons.share_location,
+                    title: 'Share my position',
+                    subtitle: 'Only while recording and in a group',
+                    value: s.sharingEnabled,
+                    onChanged: (v) => app.friends.setSharing(v),
                   ),
-                  SwitchRow(
-                    icon: Icons.vibration,
-                    title: 'Vibration',
-                    subtitle: 'A double buzz when you board a lift or start a run, and a tick on buttons',
-                    value: s.hapticsEnabled,
-                    onChanged: (v) => setHapticsEnabled(s, v),
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.groups_outlined),
+                    title: groupName ?? 'No group yet',
+                    subtitle: groupName == null
+                        ? 'Create or join one in the Friends tab'
+                        : 'Invite friends or leave the group in the Friends tab',
+                    onTap: widget.onOpenFriends,
                   ),
-                  // UNITS GO HERE: a ListRow whose subtitle is the current
-                  // choice (metric / imperial) and whose onTap opens a sheet.
                 ],
               ),
               const _DataSection(),
               SettingsGroup(
                 title: 'ABOUT',
-                footnote: 'Your recorded days stay on this phone until you export them yourself.',
                 children: [
                   ListRow(
                     subtitleLines: 6,
@@ -443,6 +448,8 @@ class _DataSectionState extends State<_DataSection> {
   Widget build(BuildContext context) {
     return SettingsGroup(
       title: 'YOUR DATA',
+      footnote: 'Your days are kept only on this phone. Export them now and then, so a lost or broken phone '
+          'does not take the trip with it.',
       children: [
         ListRow(
           subtitleLines: 6,

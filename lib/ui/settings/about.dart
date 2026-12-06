@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -8,6 +10,9 @@ import '../theme.dart';
 import '../widgets.dart';
 
 const appDisplayName = 'Ski Tracker';
+
+/// The phone's own health store, by the name the skier knows it by.
+String get healthStoreName => Platform.isIOS ? 'Apple Health' : 'Health Connect';
 
 /// "1.0.1 (2)", or null when the platform will not say (widget tests).
 Future<String?> loadAppVersion() async {
@@ -81,6 +86,12 @@ List<DataCredit> dataCredits({required String baseTileUrl}) => [
         detail: 'Unofficial: read from the open-piste service and the Three Valleys opening pages. It can be late or '
             'wrong; the signs and the lift staff on the mountain are what counts.',
       ),
+      DataCredit(
+        use: 'Heart rate and workouts',
+        credit: healthStoreName,
+        detail: 'The phone\'s own health store, used only when switched on in Settings. Heart rate comes from '
+            'whatever watch or band writes to it.',
+      ),
       const DataCredit(
         use: 'Height above sea level',
         credit: 'EGM96 geoid model, NGA and NASA',
@@ -95,7 +106,7 @@ class DataFlow {
   /// What it is for.
   final String purpose;
 
-  /// The servers asked, as host names.
+  /// The servers asked, as host names. Empty for what stays on the phone.
   final List<String> hosts;
 
   /// What the request gives away, and when it is made.
@@ -106,8 +117,9 @@ class DataFlow {
   const DataFlow({required this.icon, required this.purpose, required this.hosts, required this.tells, this.off});
 }
 
-/// Every server the app talks to, with what each one learns. Nothing else
-/// leaves the phone: this list is checked against the code in the tests.
+/// Every server the app talks to, with what each one learns, and last the
+/// phone's health store, which nothing is sent on from. Nothing else leaves
+/// the phone: this list is checked against the code in the tests.
 List<DataFlow> dataFlows(AppSettings s) => [
       DataFlow(
         icon: Icons.map_outlined,
@@ -161,6 +173,16 @@ List<DataFlow> dataFlows(AppSettings s) => [
                 ? 'Switch off "Share my position" in Settings, or leave the group.'
                 : 'Sharing is switched off: your position is not sent.',
       ),
+      DataFlow(
+        icon: Icons.favorite_border,
+        purpose: healthStoreName,
+        hosts: const [],
+        tells: 'Heart rate is read from it for your days and runs, and each ski day is written to it as a workout '
+            '(start, end and distance). It stays on this phone: the app sends none of it anywhere, friends included.',
+        off: s.healthEnabled
+            ? 'Switch off "$healthStoreName" in Settings.'
+            : 'Switched off in Settings: nothing is read or written.',
+      ),
     ];
 
 /// What leaves the phone, as a sheet.
@@ -186,8 +208,12 @@ Future<void> showDataFlowsSheet(BuildContext context, AppSettings settings) {
               ],
             ),
             const SizedBox(height: Space.xs),
-            Text('TO ${flows[i].hosts.join(', ')}'.toUpperCase(),
-                style: base.merge(AppType.monoLabel).copyWith(height: 1.5)),
+            if (flows[i].hosts.isEmpty)
+              Text('STAYS ON THIS PHONE',
+                  style: base.merge(AppType.monoLabel).copyWith(height: 1.5, color: AppColors.start))
+            else
+              Text('TO ${flows[i].hosts.join(', ')}'.toUpperCase(),
+                  style: base.merge(AppType.monoLabel).copyWith(height: 1.5)),
             const SizedBox(height: Space.xs),
             Text(flows[i].tells, style: base.merge(AppType.caption).copyWith(color: AppColors.text)),
             if (flows[i].off != null) ...[
