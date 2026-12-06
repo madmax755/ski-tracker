@@ -84,8 +84,10 @@ void main() {
       final app = await makeApp(tester);
       await pump(tester, FriendsScreen(onShowOnMap: (_) {}), size);
       expect(tester.takeException(), isNull);
+      final page = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Create a group'), 100, scrollable: page);
       expect(find.text('Create a group'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Join with a code'), 100);
+      await tester.scrollUntilVisible(find.text('Join with a code'), 100, scrollable: page);
       expect(find.text('Join with a code'), findsOneWidget);
 
       await tester.runAsync(() async {
@@ -102,12 +104,21 @@ void main() {
       app.friends.notifyListeners();
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
-      expect(find.text('7KQ2-M4XD'), findsOneWidget);
+      expect(find.text('Menuires crew'), findsOneWidget);
       expect(find.text('Max (you)'), findsOneWidget);
-      expect(find.text('Offline'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Alex'), 100);
+      // Nothing has been heard from the server yet: that is "connecting"
+      // until a request has actually failed, and "offline" after.
+      final failed = app.friends.engine.consecutiveFailures > 0;
+      expect(find.text('Connecting…'), failed ? findsNothing : findsOneWidget);
+      expect(find.text('Offline'), failed ? findsOneWidget : findsNothing);
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Alex'), 100, scrollable: list);
       expect(tester.takeException(), isNull);
-      expect(find.text('MEMBERS (3)'), findsOneWidget);
+      expect(find.text('FRIENDS'), findsOneWidget);
+      expect(find.text('Samantha with a very long display name'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('7KQ2-M4XD'), 100, scrollable: list);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Leave group', skipOffstage: false), findsOneWidget);
     });
 
     testWidgets('settings and setup screens build ($label)', (tester) async {
