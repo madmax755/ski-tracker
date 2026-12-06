@@ -2,7 +2,7 @@
 
 A free, private ski-day tracker for Android and iOS, built with Flutter. It records your day by GPS
 with the screen off, works out by itself which parts were lifts and which were runs, shows the track
-on a piste map, and lets a group of friends see each other on that map.
+on a piste map it draws itself, and lets a group of friends see each other on that map.
 
 Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-location server in
 `server/`.
@@ -14,39 +14,62 @@ Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-lo
   the app is swiped away from Recents or Android destroys the activity; reopening the app picks the
   recording up from the database. The ongoing notification shows "Recording · 6 runs · 3120 m
   vertical" and has a **Stop** button. iOS: background location updates with the blue indicator.
-- **Automatic lift / run / idle detection** from altitude trend and speed (details below).
-- **Stats, live and per day:** runs, top speed, vertical descent, ski distance, lifts, max altitude,
-  lift vertical, time skiing / on lifts / idle, and a per-run list (vertical, distance, max and
-  average speed, duration, piste name when known).
-- **Map:** OpenStreetMap base + OpenSnowMap piste overlay; runs coloured by speed with a legend,
-  lifts dashed grey. Tiles are stored as you view them, and *Settings → Download Three Valleys for
-  offline* pre-fetches the whole area (zoom 11–16).
-- **Piste names:** piste and lift lines for the Three Valleys are fetched once from OpenStreetMap
-  (Overpass) and used to name each run ("Jerusalem · Biolley") and lift, with the piste colour.
-- **Friends:** create a group, share the 8-character code, see everyone on the map with name, state
-  (skiing / on a lift / idle) and "2 min ago". Works through patchy signal.
-- **GPX export** of any day: share sheet or save to a file.
-- Dark, high-contrast UI with big numbers. Everything except friends and fetching new map tiles
-  works with no signal at all.
+  Each fix also stores barometric pressure (where the phone has a barometer) and GPS accuracy.
+- **Automatic lift / run / idle detection** from altitude trend, speed and, where the area's piste
+  data is saved, the mapped lift lines. See [docs/detection.md](docs/detection.md).
+- **Track screen:** a ready panel that agrees with the background checklist, live speed and state,
+  the run or lift in progress (with the piste name), today's totals, the mountain forecast, and a
+  hold-to-stop button sized for gloves.
+- **Map:** pistes and lifts are drawn from OpenStreetMap vector data (difficulty colours, lift
+  types, names), over an OSM base map in three styles (Night, Snow, Classic) with relief shading.
+  Your track is coloured by speed; tap a run, a lift or a piste for its card. Follow-me, "show
+  everyone", and a "use saved maps only" switch for roaming.
+- **Offline maps for any resort:** frame an area, or find ski areas near the view, and save its
+  base map, relief, pistes and lifts. Tiles are also stored as you view them.
+- **The day, afterwards:** a hero with the day's numbers, an altitude profile with a timeline you
+  can scrub (the map follows), run cards with speed and altitude profiles, a full-screen map that
+  steps through runs, and a share picture with no map or place names on it.
+- **History:** season totals with a cumulative chart against last season, personal bests, days by
+  month. **Import GPX** brings in days recorded elsewhere, or this app's own export after a
+  reinstall; nothing already stored is changed.
+- **Friends:** create a group, invite with a link, a code or a QR code. See where everyone is in
+  words ("Skiing Jerusalem (red)", "On Masse 1"), how far and which way, today's leaderboard, a
+  shared meet-up point with a time, and one-tap statuses ("Lunch", "Last run"). Friends, their
+  trails and the meet-up pin are on the map. Works through patchy signal.
+- **Mountain conditions** (Open-Meteo): temperature and wind chill at the top and the base, wind at
+  summit height, fresh and expected snow, an hourly strip. For the Three Valleys only so far; the
+  card names its place and is not shown to someone known to be elsewhere.
+- **Your data:** GPX export per day, **Export all days** as one zip, and **Share diagnostics**, a
+  text log of what the recorder did. Settings → About → *What leaves this phone* lists every server
+  the app talks to and what each request tells it.
+- A first-run introduction (never shown to an existing install) and a background-recording
+  checklist with steps for the phone in hand (OnePlus/Oppo/Realme, Xiaomi, Samsung, Huawei/Honor,
+  generic Android, iPhone).
+- Dark, high-contrast UI with big numbers. Everything except friends, the forecast and fetching new
+  map data works with no signal at all.
 
 ## Install
 
 ### Android (OnePlus and others)
 
 1. Copy `app-release.apk` to the phone and open it; allow "install unknown apps" for the file manager
-   or browser you used.
-2. Open Ski Tracker, press **START** once and accept the location and notification prompts.
-3. Open **Settings → Background recording checklist** and get every line green. The important one is
-   **No battery optimisation**.
-4. OnePlus / OxygenOS is aggressive about killing background apps. Also do these by hand:
-   - *Settings → Apps → App management → Ski Tracker → Battery usage*: enable **Allow background
-     activity** (and **Allow auto-launch** if shown).
-   - *Settings → Battery → Battery optimisation*: set Ski Tracker to **Don't optimise**.
-   - In Recents, long-press the Ski Tracker card (or tap ⋮) and choose **Lock**.
-   - Swiping the app away from Recents is fine (the notification stays and recording continues),
-     but **Force stop** ends it, and extreme power-saving mode may too.
-5. Before the trip, on Wi-Fi: **Settings → Download Three Valleys for offline** and **Piste and lift
-   names**.
+   or browser you used. Updating: install over the existing app. If Android refuses the update the
+   APK was signed with a different key; **do not uninstall** (that deletes the recorded days), build
+   with the original key instead.
+2. Open Ski Tracker. A new install walks through a short introduction; an existing one goes
+   straight to the Track screen.
+3. Open **Settings → Background recording** and work through the checklist until it says
+   **Ready**. It checks what it can (location, precise location, notification, battery
+   optimisation) and lists the settings that have to be changed by hand on your make of phone. On
+   OnePlus / OxygenOS those are *Allow background activity*, *Don't optimise* and locking the app
+   in Recents.
+4. Swiping the app away from Recents is fine (the notification stays and recording continues), but
+   **Force stop** ends it, and extreme power-saving mode may too.
+5. Before the trip, on Wi-Fi: **Settings → Offline maps**, frame your resort and download it. Check
+   that the saved area lists pistes and lifts.
+6. After an update, run **Settings → Export all days** once and keep the zip somewhere else: it is
+   the only copy of your days outside the phone (Android's cloud backup stops working once the
+   app's data passes 25 MB, about a week of skiing).
 
 Do a 20-minute test walk with the screen off before relying on it for a ski day.
 
@@ -69,78 +92,65 @@ the app. A free Apple ID allows at most 3 sideloaded apps per device.
 
 ## How lift / run detection works
 
-All of it is pure Dart in `lib/core/motion_classifier.dart` (no Flutter imports). History and the
-saved day totals always come from classifying the whole stored day. While recording, the live view
-uses `lib/core/incremental_analyzer.dart`: everything up to the last lift that finished more than
-10 minutes ago is frozen and only the part after it is re-classified (tests check that this gives
-the same result as the full pass). It runs at most every 3 s and only while the app is on screen;
-the recording service refreshes its own copy every 30 s for the notification.
+In short: clean the fixes, smooth the altitude, find lifts by their climb and (with saved piste
+data) by the mapped lift lines, call what lies between two lifts a run if it really descends, and
+count standing still inside a run as idle. The steps, the thresholds, an evaluation against twelve
+real ski days with 200 map-proven lift rides, and the known limits are in
+[docs/detection.md](docs/detection.md).
 
-1. **Clean.** Drop fixes with accuracy worse than 40 m, out-of-order timestamps and "teleports"
-   (implied speed above 70 m/s).
-2. **Smooth altitude.** GPS altitude is noisy (±10 m wander, occasional 50–100 m spikes). Spikes are
-   removed with a Hampel-style filter (a fix far from the median of the surrounding 12 s is replaced
-   by the median; the tolerance grows with the trend so real steep descents are kept), then a local
-   linear fit over ±10 s smooths the rest.
-3. **Find lifts.** Vertical rate is measured over a ±15 s window. A climb faster than 0.35 m/s starts
-   a lift candidate, and it continues until the climb has stalled below 0.10 m/s for 25 s
-   (hysteresis). Candidates separated by a short gap (≤ 90 s: gondola mid-station) or by a longer
-   pause without movement (≤ 5 min: the lift stopped) are merged, as long as there was no real
-   descent in between. A candidate becomes a lift only if it gains ≥ 25 m, lasts ≥ 40 s, averages
-   0.8–15 m/s and is reasonably straight (net displacement / path ≥ 0.7), which rejects short
-   uphill skates and zig-zag hikes.
-4. **Runs.** Everything between two lifts is one potential run. It counts if it descends ≥ 30 m
-   (summed with a 3 m dead band so noise doesn't add up) over ≥ 100 m. So a run is "top of one lift
-   to the bottom of the next", including cat tracks and short uphill bits.
-5. **Idle.** Inside a run, intervals where you were not moving (net displacement under 1 m/s over a
-   30 s window: lunch, waiting, lift queue) count as idle rather than skiing, and altitude drift
-   during a stop is not counted as descent.
-6. **Speed.** Uses the receiver's Doppler speed, median-filtered over 5 fixes and capped by what the
-   positions imply, so a bad reading can't become your top speed. Top speed only counts inside runs.
-7. **Lifts ridden down.** A descent is labelled a lift (shown with ↓, not counted as a run) only
-   when it looks mechanical: at least 3 minutes and 80 m down at a near-constant 2.5–8.5 m/s, on a
-   dead-straight line (90 % of fixes within 12 m of it), steeper than 15 %. Skiers do not hold a
-   constant speed on a ruler-straight line for that long, so real runs are not at risk; a gondola
-   with a bend or a mid-station slowdown is simply left as a run.
-8. **Live state.** The newest segment plus a provisional rule (climbing for the last 20 s → "on a
-   lift") so the display reacts before a lift is formally confirmed.
+To look at a recording yourself:
 
-Tested against a synthetic ski day (`test/support/synthetic_day.dart`): chairlift, gondola with
-mid-station, long drag lift, four runs, a 45-minute lunch mid-run, a 90 s GPS outage, a cat track, an
-uphill skate, altitude wander and spikes, speed spikes and bad-accuracy fixes, across many random
-seeds.
+```sh
+dart run tool/analyze_gpx.dart day.gpx            # lifts, runs, gaps, suspicious spots
+dart run tool/analyze_gpx.dart day.gpx --json     # the same for scripts
+```
+
+`test/corpus/README.md` says how to add a real day with what really happened (`<name>.expect.json`)
+so it is checked on every test run.
 
 ## Friend groups
 
-- **Friends tab → Create a group** gives a code like `7KQ2-M4XD`; friends use **Join with a code**.
-  No accounts. Anyone with the code can join, so share it privately.
+- **Friends tab → Create a group** gives a code like `7KQ2-M4XD` and an invite link; friends tap the
+  link, scan the QR code or use **Join with a code**. No accounts. Anyone with the code can join, so
+  share it privately.
 - Your position is sent only while you are **recording**, in a group, and **Share my position** is on.
   It is sent by the recorder itself (so also with the app swiped away) from the recording's GPS
   stream: one update every 20 s, every 60 s when the battery is under 20 %. While you stand still a
-  heartbeat keeps your "last seen" fresh.
+  heartbeat keeps your "last seen" fresh. Each update carries your day so far (runs, vertical,
+  distance, top speed) for the leaderboard.
+- **Meet-up point:** anyone in the group can set one (where they are, a lift or piste by name, or a
+  pin on the map) with an optional time; everyone sees it with distance, direction and countdown.
 - **Offline:** updates go into a small queue stored on the phone. Failed sends back off (5 s, 10 s,
   … up to 5 min). When signal returns only the newest 5 queued positions are sent and the rest are
-  dropped. The Friends tab and the map show *Online* or *Offline · last synced …*.
+  dropped. The Friends tab and the map say when the list is stale.
 - The friend list is refreshed every 20 s while the map or Friends tab is on screen. No two requests
   are ever sent less than 3 s apart, so a phone stays far below the server's rate limit.
-  Tap a friend in the list or on the map to centre on them.
-- The server keeps only the latest position and a 15-minute trail per member, forgets positions
-  after 2 hours, members after 3 idle days and groups after 14 idle days. Your recorded tracks never
-  leave the phone.
-- Server address is editable in Settings (default `https://ski-tracker.maxkendall.com`). See
-  [`server/README.md`](server/README.md) for the API and deployment.
+- The server keeps only the latest position, a short trail, the day's totals, a status and the
+  meet-up point per group; it forgets positions after 2 hours, members after 3 idle days and groups
+  after 14 idle days. Your recorded tracks never leave the phone.
+- An older server keeps working with a newer app and the other way round: features the server does
+  not have are simply not shown.
+- Server address is under Settings → Advanced (default `https://ski-tracker.maxkendall.com`). See
+  [`server/README.md`](server/README.md) for the API and deployment (copy `server.js` and restart;
+  no migration).
 
 ## Project layout
 
 ```
-lib/core/        pure Dart, unit tested: classifier, stats, GPX, piste matching, tile maths,
-                 friends (API client, persistent queue, sync engine)
-lib/data/        SQLite (sqflite) and settings (shared_preferences)
+lib/core/        pure Dart, unit tested: classifier, lift lines, stats, season, GPX in and out,
+                 piste data and matching, tile maths, geoid, weather, friends (API client,
+                 persistent queue, sync engine, whereabouts, leaderboard, invites)
+lib/data/        SQLite (sqflite, schema v3) and settings (shared_preferences)
 lib/services/    recorder (GPS → SQLite → sharing), its Android service and the UI's link to it,
-                 friend list, tile cache + offline download, piste data
-lib/ui/          screens: Track, Map, History/Day, Friends, Settings, background checklist
+                 barometer, diagnostics log, export, friends, tile cache, offline regions,
+                 piste data, weather
+lib/ui/design/   the design system: tokens, panels, stats, buttons, rows, sheets, motion, haptics
+lib/ui/          screens: Track, Map (map/), History and Day (history/, day/), Friends (friends/),
+                 Settings (settings/), background checklist (setup/), introduction (onboarding/)
 server/          Node 20 friend server (zero dependencies), tests, simulator
-test/            Dart tests and the synthetic ski-day generator
+docs/            how detection works and how it was evaluated
+tool/            analyze_gpx.dart (inspect a recording), shots.sh (render every screen)
+test/            Dart tests, the synthetic ski-day generator, screenshot tests (test/shots/)
 ```
 
 ## Build and test
@@ -152,6 +162,15 @@ flutter test
 flutter build apk --release        # build/app/outputs/flutter-apk/app-release.apk
 node --test server/test/*.test.js
 ```
+
+`.github/workflows/ios.yml` does all of this on every push to `main`, on pull requests and on
+demand (*Run workflow*, any branch): the unsigned IPA, the tests and the release APK, and the
+server tests.
+
+**Screens without a phone.** `tool/shots.sh <out-dir> [test-file...]` renders every screen in its
+main states to PNG files (412×892 at 2x, plus small-phone and large-text variants) from the tests
+in `test/shots/`. Set `TILE_DIR` to a folder of map tiles (`base/z/x/y.png`) for real map
+backgrounds. Look at them before and after changing a screen.
 
 **Signing.** If `android/key.properties` exists (it is gitignored) the release build is signed with
 that key, otherwise with the debug key so it still installs:
@@ -171,25 +190,37 @@ run `./gradlew --stop` in `android/` after building.
 
 ## Known limits
 
-- **Not tested on a real phone or on snow yet.** Detection thresholds were tuned on synthetic data.
-- **The swipe-away behaviour has not been verified on a device.** It is built on Android's
-  documented foreground-service behaviour, but OxygenOS can still kill a process it considers
-  abusive; if that happens the service restarts itself and continues the same recording with a gap.
-  A **Force stop**, a reboot, or (on iOS) force-quitting the app ends recording until the app is
-  reopened, which resumes the same recording if less than 6 hours have passed.
-- Riding a lift **down** is recognised only in the clear-cut case (see above); otherwise it counts
-  as a run.
+- **Built on CI for both platforms, used on a phone very little.** The barometer, the diagnostics
+  log, the vector map, offline areas, the friends features and GPX import have tests but have not
+  been through a ski day yet.
+- **Detection** is checked against synthetic days and twelve public recordings from other devices;
+  none of them is from this app. The limits that remain (gentle gondolas ridden down, lifts under
+  25 m of gain away from a mapped line, two lifts back to back) are listed in
+  [docs/detection.md](docs/detection.md).
+- **The notification and the screen can count differently** for a while when an area's piste data
+  is saved during a recording: the screen uses the lift lines at once, the recording service from
+  its next start. Stored totals always come from the full classification.
+- **The swipe-away behaviour depends on the phone.** It is built on Android's documented
+  foreground-service behaviour, but OxygenOS and others can still kill a process; if that happens
+  the service restarts itself and continues the same recording with a gap, and the diagnostics log
+  says so. A **Force stop**, a reboot, or (on iOS) force-quitting the app ends recording until the
+  app is reopened, which resumes the same recording if less than 6 hours have passed.
 - A recording that runs past midnight is shown whole on the live screen; History splits it by day.
-- Two lifts taken back to back with less than 90 s and no descent between them count as one lift.
 - A run is lift-to-lift: skiing down, hiking up and skiing again without a lift is one run.
-- Altitude: Android reports height above the ellipsoid, so a fixed correction (default 51 m, right
-  for the northern French Alps) is subtracted; change it in Settings elsewhere. Vertical totals are
-  unaffected by this offset.
+- Altitude: Android reports height above the ellipsoid; the app subtracts the geoid height for
+  where you are (EGM96, chosen once per recording). A fixed value can be set under Settings →
+  Advanced. Vertical totals are unaffected.
 - Walking around at more than 1 m/s between lifts counts towards "skiing" time.
 - Days are split at local midnight; phone time-zone changes mid-trip can move a late run to the
   neighbouring day.
-- Map tiles come from the public OpenStreetMap and OpenSnowMap servers. The offline download is
-  throttled (2 connections, pauses) but OSM's tile usage policy discourages bulk downloads: use it
-  once, on Wi-Fi, or set another tile URL in Settings.
+- **Map tiles** come from the public OpenStreetMap servers. Their tile usage policy does not allow
+  bulk downloading for offline use, which is what saving an area does for the base map; downloads
+  are throttled to about 2 requests a second and capped at 4000 tiles, but a block would affect
+  every install. `allowBulkBaseTilesFromOsm` in `lib/services/offline_regions.dart` turns the
+  base-map part off (pistes, lifts and relief are still saved), and Settings → Advanced takes
+  another tile URL. Relief comes from the Mapzen Terrain Tiles on AWS Open Data, piste data from
+  Overpass.
+- Piste colours follow the European convention (green, blue, red, black).
+- The mountain forecast covers the Three Valleys only.
 - The friend server has no accounts: the join code is the only secret.
 - Speeds are km/h and heights metres only.
