@@ -197,7 +197,9 @@ List<int> pressureLevelsFor(double elevationM) {
 
 /// The Open-Meteo forecast request for [place] (already rounded). Two
 /// locations with the same coordinates and different `elevation` make the
-/// service downscale temperature to the base and to the top.
+/// service downscale temperature to the base and to the top. It also answers
+/// each from the nearby grid cell closest to that height, so the two answers
+/// can differ in more than temperature (snow depth, cloud, sunrise by a minute).
 Uri openMeteoUri(WeatherPlace place) {
   final hourly = [
     'temperature_2m',

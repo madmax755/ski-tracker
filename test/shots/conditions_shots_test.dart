@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -104,6 +105,17 @@ void main() {
     shotPhone(tester, size: const Size(360, 820));
     await pumpShot(tester, page(ConditionsCard(service: s, units: const WeatherUnits.imperial(), initiallyExpanded: true)));
     await shot(tester, 'conditions_sunny_imperial_360');
+  }, skip: skipShots != null);
+
+  testWidgets('conditions card: the saved real answer, mid-morning', (tester) async {
+    final saved = jsonDecode(File('test/fixtures/open_meteo_forecast.json').readAsStringSync()) as Map;
+    // 10:30 in the resort on the day it was fetched.
+    final fetched = DateTime.parse(saved['fetched'] as String);
+    final now = DateTime.utc(fetched.year, fetched.month, fetched.day, 9, 30);
+    final s = await service(tester, saved['response'], now: now, age: const Duration(minutes: 25));
+    shotPhone(tester, size: const Size(412, 820));
+    await pumpShot(tester, page(ConditionsCard(service: s, initiallyExpanded: true)));
+    await shot(tester, 'conditions_real_answer');
   }, skip: skipShots != null);
 
   // Stand-ins for the Track screen's own (private) blocks, built from the same
