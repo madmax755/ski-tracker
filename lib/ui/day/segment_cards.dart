@@ -286,8 +286,6 @@ class RunDetail extends StatelessWidget {
       if (showAverage) (label: 'Average', value: '${formatSpeed(run.avgSpeed)} $speedUnit'),
       (label: 'Average slope', value: '${(p.gradient * 100).round()} %'),
       if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
-      if (App.instance.health.between(run.startTime, run.endTime) case final h?)
-        (label: 'Heart rate', value: 'avg ${h.avg} · max ${h.max} bpm'),
       if (_topZone(run) case final z?) (label: 'Top zone', value: z.label),
     ];
     return Padding(

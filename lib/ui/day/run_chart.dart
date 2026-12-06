@@ -6,9 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
+import '../../core/heart_rate.dart';
+import '../../services/app.dart';
 import '../theme.dart';
 import 'chart_paint.dart';
 import 'day_style.dart';
+import 'heart_card.dart';
 
 final TextStyle _legend = AppType.caption.copyWith(fontSize: 13, fontWeight: FontWeight.w600);
 
@@ -35,6 +38,46 @@ class _RunChartState extends State<RunChart> {
   Float32List _alt = Float32List(0);
   Float32List _speed = Float32List(0);
 
+  // Heart rate along the run as (distance, bpm) pairs; NaN bpm where the
+  // watch said nothing. Empty without the health link or a synced watch.
+  HeartSeries? _heartFor;
+  Float32List _heart = Float32List(0);
+  _HeartScale? _heartScale;
+
+  SegmentProfile? _heartProfile;
+
+  void _reduceHeart(HeartSeries series) {
+    const width = 240.0;
+    if (identical(_heartProfile, widget.profile) && identical(_heartFor, series)) return;
+    _heartProfile = widget.profile;
+    _heartFor = series;
+    _heart = Float32List(0);
+    _heartScale = null;
+    final p = widget.profile;
+    if (series.isEmpty || p.length < 2) return;
+    final a = p.analysis;
+    final s = p.segment.startIndex;
+    final n = math.min(p.length, math.max(2, width.ceil()));
+    final out = Float32List(n * 2);
+    int lo = 1 << 30, hi = 0, peakAt = -1, sum = 0, count = 0;
+    for (int j = 0; j < n; j++) {
+      final k = (j * (p.length - 1) / (n - 1)).round();
+      final bpm = series.at(a.points[s + k].t);
+      out[2 * j] = p.distance[k];
+      out[2 * j + 1] = bpm?.toDouble() ?? double.nan;
+      if (bpm == null) continue;
+      if (bpm < lo) lo = bpm;
+      if (bpm > hi) {
+        hi = bpm;
+        peakAt = j;
+      }
+      sum += bpm;
+      count++;
+    }
+    if (count < 2) return;
+    _heart = out;
+    _heartScale = _HeartScale(lo: lo, hi: hi, avg: (sum / count).round(), peakDistance: out[2 * peakAt]);
+  }
   /// Reduce the run to what [width] pixels can show: (distance, value) pairs.
   void _reduce(double width) {
     final p = widget.profile;
@@ -72,12 +115,24 @@ class _RunChartState extends State<RunChart> {
     final scale = scaler.scale(10) / 10;
     const plotHeight = 118.0;
     final axisHeight = 18.0 * scale.clamp(1.0, 1.4);
+    final health = App.instance.health;
+    return ListenableBuilder(
+      listenable: health,
+      builder: (context, _) => _chart(context, p, scaler, plotHeight, axisHeight,
+          p.length == 0 ? HeartSeries.empty : health.dayOf(dayKey(DateTime.fromMillisecondsSinceEpoch(p.segment.startTime)))),
+    );
+  }
+
+  Widget _chart(
+      BuildContext context, SegmentProfile p, TextScaler scaler, double plotHeight, double axisHeight, HeartSeries series) {
+    _reduceHeart(series);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ValueListenableBuilder<int?>(
           valueListenable: widget.scrub,
-          builder: (context, flat, _) => _RunReadout(profile: p, local: _local(flat)),
+          builder: (context, flat, _) =>
+              _RunReadout(profile: p, local: _local(flat), heart: _heartScale == null ? null : series, heartAvg: _heartScale?.avg, heartMax: _heartScale?.hi),
         ),
         const SizedBox(height: 6),
         LayoutBuilder(
@@ -106,6 +161,8 @@ class _RunChartState extends State<RunChart> {
                             profile: p,
                             alt: _alt,
                             speed: _speed,
+                            heart: _heart,
+                            heartScale: _heartScale,
                             plotHeight: plotHeight,
                             scaler: scaler,
                             base: DefaultTextStyle.of(context).style,
@@ -118,6 +175,8 @@ class _RunChartState extends State<RunChart> {
                           scrub: widget.scrub,
                           flatStart: widget.flatStart,
                           plotHeight: plotHeight,
+                          heart: _heartScale == null ? null : series,
+                          heartScale: _heartScale,
                         ),
                       ),
                     ],
@@ -135,6 +194,20 @@ class _RunChartState extends State<RunChart> {
     if (flat == null) return null;
     final k = flat - widget.flatStart;
     return k < 0 || k >= widget.profile.length ? null : k;
+  }
+}
+
+/// The run's heart rate and how it sits on the plot: its own scale, kept to
+/// the middle of the plot so it reads as a second line, not a second axis.
+class _HeartScale {
+  final int lo, hi, avg;
+  final double peakDistance;
+  const _HeartScale({required this.lo, required this.hi, required this.avg, required this.peakDistance});
+
+  double y(num bpm, double plotHeight) {
+    final span = math.max(30, hi - lo);
+    final mid = (hi + lo) / 2;
+    return plotHeight * (0.5 - (bpm - mid) / span * 0.72);
   }
 }
 
@@ -158,7 +231,9 @@ double _speedTop(SegmentProfile p) {
 class _RunReadout extends StatelessWidget {
   final SegmentProfile profile;
   final int? local;
-  const _RunReadout({required this.profile, required this.local});
+  final HeartSeries? heart;
+  final int? heartAvg, heartMax;
+  const _RunReadout({required this.profile, required this.local, this.heart, this.heartAvg, this.heartMax});
 
   @override
   Widget build(BuildContext context) {
@@ -179,6 +254,13 @@ class _RunReadout extends StatelessWidget {
           Container(width: 12, height: 8, color: AppColors.textDim.withValues(alpha: 0.3)),
           const SizedBox(width: 6),
           Text('Altitude', style: _legend),
+          if (heartAvg != null) ...[
+            const SizedBox(width: 14),
+            const Icon(Icons.favorite, size: 12, color: HeartRateCard.heart),
+            const SizedBox(width: 5),
+            Text('avg $heartAvg · max $heartMax', style: _legend),
+          ],
+          const SizedBox(width: 14),
           const Spacer(),
           const Icon(Icons.swipe, size: Sizes.iconSm, color: AppColors.textDim),
           const SizedBox(width: 5),
@@ -196,6 +278,13 @@ class _RunReadout extends StatelessWidget {
           Text('${formatMetres(a.altitude[i])} m', style: white),
           const SizedBox(width: 12),
           Text('${formatSpeed(a.speed[i])} $speedUnit', style: monoStyle(size: 14, weight: FontWeight.w800, color: speedColor(a.speed[i]))),
+          if (heart?.at(a.points[i].t) case final bpm?) ...[
+            const SizedBox(width: 12),
+            const Icon(Icons.favorite, size: 12, color: HeartRateCard.heart),
+            const SizedBox(width: 4),
+            Text('$bpm', style: monoStyle(size: 14, weight: FontWeight.w800, color: HeartRateCard.heart)),
+          ],
+          const SizedBox(width: 12),
           const Spacer(),
           Text(time, style: monoStyle(size: 13)),
         ],
@@ -213,6 +302,8 @@ class _RunChartPainter extends CustomPainter {
   final SegmentProfile profile;
   final Float32List alt;
   final Float32List speed;
+  final Float32List heart;
+  final _HeartScale? heartScale;
   final double plotHeight;
   final TextScaler scaler;
   final TextStyle base;
@@ -221,6 +312,8 @@ class _RunChartPainter extends CustomPainter {
     required this.profile,
     required this.alt,
     required this.speed,
+    required this.heart,
+    required this.heartScale,
     required this.plotHeight,
     required this.scaler,
     required this.base,
@@ -277,6 +370,32 @@ class _RunChartPainter extends CustomPainter {
     }
     canvas.drawLine(Offset(0, plotHeight), Offset(w, plotHeight), grid);
 
+    // Heart rate under the speed: one soft line, broken where the watch was silent.
+    final hs = heartScale;
+    if (hs != null) {
+      final path = Path();
+      bool pen = false;
+      for (int k = 0; k < heart.length ~/ 2; k++) {
+        final bpm = heart[2 * k + 1];
+        if (bpm.isNaN) {
+          pen = false;
+          continue;
+        }
+        final o = Offset(x(heart[2 * k]), hs.y(bpm, plotHeight));
+        pen ? path.lineTo(o.dx, o.dy) : path.moveTo(o.dx, o.dy);
+        pen = true;
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round
+          ..color = HeartRateCard.heart.withValues(alpha: 0.85),
+      );
+    }
+
     // Speed, each piece in its colour on the map's scale.
     final line = Paint()
       ..style = PaintingStyle.stroke
@@ -311,6 +430,12 @@ class _RunChartPainter extends CustomPainter {
     );
     flag.paint(canvas, Offset(fx, fy));
 
+    // The heart's peak; its figure is in the legend, clear of the speed flag.
+    if (hs != null) {
+      final px = x(hs.peakDistance), py = hs.y(hs.hi, plotHeight);
+      drawMarker(canvas, Offset(px, py), HeartRateCard.heart, radius: 3);
+    }
+
     // Distance axis.
     final probe = layoutText('0.0 $distanceUnit', labelStyle, scaler);
     // Stepped in thousandths of the unit shown, so miles get round numbers too.
@@ -328,7 +453,7 @@ class _RunChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RunChartPainter old) =>
-      !identical(old.profile, profile) || !identical(old.alt, alt) || !identical(old.speed, speed) || old.scaler != scaler;
+      !identical(old.profile, profile) || !identical(old.alt, alt) || !identical(old.speed, speed) || !identical(old.heart, heart) || old.scaler != scaler;
 }
 
 class _RunCursorPainter extends CustomPainter {
@@ -336,8 +461,11 @@ class _RunCursorPainter extends CustomPainter {
   final ValueNotifier<int?> scrub;
   final int flatStart;
   final double plotHeight;
+  final HeartSeries? heart;
+  final _HeartScale? heartScale;
 
-  _RunCursorPainter({required this.profile, required this.scrub, required this.flatStart, required this.plotHeight})
+  _RunCursorPainter(
+      {required this.profile, required this.scrub, required this.flatStart, required this.plotHeight, this.heart, this.heartScale})
       : super(repaint: scrub);
 
   @override
@@ -360,10 +488,13 @@ class _RunCursorPainter extends CustomPainter {
         ..strokeWidth = 1,
     );
     canvas.drawCircle(Offset(x, ya), 3, Paint()..color = AppColors.textDim);
+    if (heart?.at(a.points[i].t) case final bpm?) {
+      drawMarker(canvas, Offset(x, heartScale!.y(bpm, plotHeight)), HeartRateCard.heart, radius: 3);
+    }
     drawMarker(canvas, Offset(x, ys), speedColor(a.speed[i]));
   }
 
   @override
   bool shouldRepaint(_RunCursorPainter old) =>
-      !identical(old.profile, profile) || old.flatStart != flatStart || old.plotHeight != plotHeight;
+      !identical(old.profile, profile) || old.flatStart != flatStart || old.plotHeight != plotHeight || !identical(old.heart, heart);
 }
