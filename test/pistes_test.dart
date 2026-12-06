@@ -173,4 +173,88 @@ void main() {
     expect(threeValleysBounds.contains(45.325, 6.54), isTrue); // Les Menuires
     expect(threeValleysBounds.contains(45.92, 6.87), isFalse); // Chamonix
   });
+
+  test('a closed piste way is an area; a closed lift or an open piste is not', () {
+    const ring = [45.30, 6.50, 45.30, 6.51, 45.31, 6.51, 45.30, 6.50];
+    const open = [45.30, 6.50, 45.30, 6.51, 45.31, 6.51, 45.31, 6.50];
+    MapWay way(MapWayKind kind, List<double> coords) => MapWay(id: 1, kind: kind, name: '', detail: 'easy', coords: coords);
+    expect(way(MapWayKind.piste, ring).isArea, isTrue);
+    expect(way(MapWayKind.piste, open).isArea, isFalse);
+    expect(way(MapWayKind.lift, ring).isClosed, isTrue);
+    expect(way(MapWayKind.lift, ring).isArea, isFalse);
+    // Out and back along the same two points is a line, not a surface.
+    expect(way(MapWayKind.piste, const [45.30, 6.50, 45.31, 6.51, 45.30, 6.50]).isArea, isFalse);
+  });
+
+  test('lift types group into the three ways they are drawn', () {
+    expect(liftClass('gondola'), LiftClass.cabin);
+    expect(liftClass('cable_car'), LiftClass.cabin);
+    expect(liftClass('chair_lift'), LiftClass.chair);
+    expect(liftClass('drag_lift'), LiftClass.surface);
+    expect(liftClass('magic_carpet'), LiftClass.surface);
+    expect(liftClass('something_new'), LiftClass.surface);
+    expect(liftTypeName('chair_lift'), 'Chairlift');
+    expect(liftTypeName('platter'), 'Drag lift');
+    expect(liftTypeName('something_new'), 'Lift');
+  });
+
+  test('resort lookup: the query asks for named ski areas, the answer is one box per name, nearest first', () {
+    final q = resortsQuery(lat: 45.32, lon: 6.54);
+    expect(q, contains('"landuse"="winter_sports"'));
+    expect(q, contains('"site"="piste"'));
+    expect(q, contains('around:40000,45.32,6.54'));
+    expect(q, contains('out tags bb'));
+
+    Map<String, Object> area(String? name, double s, double w, double n, double e) => {
+          'type': 'relation',
+          'id': 1,
+          'tags': {'name': ?name},
+          'bounds': {'minlat': s, 'minlon': w, 'maxlat': n, 'maxlon': e},
+        };
+    final body = jsonEncode({
+      'elements': [
+        area('Val Thorens', 45.27, 6.55, 45.31, 6.61),
+        area('Les Menuires', 45.30, 6.50, 45.35, 6.56),
+        area('Les Menuires', 45.31, 6.52, 45.33, 6.54), // a smaller duplicate
+        area('Snowpark', 45.3200, 6.5400, 45.3210, 6.5410), // one slope
+        area(null, 45.0, 6.0, 45.1, 6.1),
+        {'type': 'way', 'id': 9, 'tags': {'name': 'No box'}},
+      ],
+    });
+    final found = parseResorts(body, lat: 45.32, lon: 6.54);
+    expect(found.map((r) => r.name), ['Les Menuires', 'Val Thorens']);
+    expect(found.first.south, 45.30);
+    expect(found.first.east, 6.56);
+    expect(parseResorts(body).map((r) => r.name), ['Les Menuires', 'Val Thorens']); // by name without a position
+    expect(parseResorts('{"elements": []}'), isEmpty);
+  });
+
+  test('bounds helpers, Mercator round trip and tile counts', () {
+    const b = GeoBounds(south: 45.24, west: 6.44, north: 45.37, east: 6.64);
+    expect(b.centerLat, closeTo(45.305, 1e-9));
+    expect(b.widthKm, closeTo(15.66, 0.1));
+    expect(b.heightKm, closeTo(14.47, 0.1));
+    expect(b.intersects(threeValleysBounds), isTrue);
+    expect(b.intersects(const GeoBounds(south: 46, west: 7, north: 47, east: 8)), isFalse);
+    final grown = b.expanded(0.5);
+    expect(grown.south, closeTo(45.175, 1e-9));
+    expect(grown.east, closeTo(6.74, 1e-9));
+    final back = GeoBounds.fromJson(jsonDecode(jsonEncode(b.toJson())))!;
+    expect([back.south, back.west, back.north, back.east], [b.south, b.west, b.north, b.east]);
+    expect(GeoBounds.fromJson([1, 2, 3]), isNull);
+    expect(GeoBounds.fromJson([46.0, 6.0, 45.0, 7.0]), isNull); // upside down
+    expect(GeoBounds.fromJson('x'), isNull);
+
+    for (final (lat, lon) in [(45.3215, 6.5375), (-33.9, 151.2), (0.0, 0.0), (71.0, -156.8)]) {
+      expect(latFromMercatorY(mercatorY(lat)), closeTo(lat, 1e-9));
+      expect(lonFromMercatorX(mercatorX(lon)), closeTo(lon, 1e-9));
+    }
+    // The fraction of the world agrees with the tile numbering.
+    expect((mercatorX(6.54) * 1024).floor(), lonToTileX(6.54, 10));
+    expect((mercatorY(45.325) * 1024).floor(), latToTileY(45.325, 10));
+
+    for (final (lo, hi) in [(6, 14), (8, 12), (11, 16)]) {
+      expect(tileCountForBounds(b, lo, hi), tilesForBounds(b, lo, hi).length);
+    }
+  });
 }
