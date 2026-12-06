@@ -14,6 +14,7 @@ import 'package:skitracker/services/app.dart';
 import 'package:skitracker/services/health_service.dart';
 import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/day/day_chart.dart';
+import 'package:skitracker/ui/day/day_map_screen.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
 import 'package:skitracker/ui/day/segment_cards.dart';
 import 'package:skitracker/ui/day/share_card.dart';
@@ -309,6 +310,10 @@ void main() {
     await shot(tester, 'day_map_full');
     await tester.tap(find.byTooltip('Next run or lift'));
     await shot(tester, 'day_map_full_next');
+    // Nothing picked: the whole day's track over pistes that step back.
+    tester.widget<DayMapScreen>(find.byType(DayMapScreen)).onSelect(null);
+    await tester.pump();
+    await shot(tester, 'day_map_whole');
   }, skip: skipShots != null);
 
   testWidgets('day screen: with a watch, pistes rated', (tester) async {

@@ -374,6 +374,11 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     return (center: fallbackMapCenter, zoom: widget.initialZoom ?? fallbackMapZoom);
   }
 
+  /// How far the pistes step back: behind a highlighted run, and further
+  /// when looking back on a day, where the track is the subject and the
+  /// pistes are only there to say where it went.
+  double get _pisteDim => (!widget.liveStatus || widget.preview) && widget.analyses.isNotEmpty ? 1.3 : (widget.highlight == null ? 0 : 1);
+
   @override
   Widget build(BuildContext context) {
     final app = App.instance;
@@ -475,15 +480,20 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 base,
                 ?relief,
                 if (settings.showPisteOverlay) _RasterPisteFallback(provider: _pisteTiles, reset: _reload.stream),
-                if (scene != null) PisteLayer(scene: scene, palette: palette, dim: widget.highlight == null ? 0 : 1, closed: closed),
+                if (scene != null) PisteLayer(scene: scene, palette: palette, dim: _pisteDim, closed: closed),
                 TrackLayer(
                   analyses: widget.analyses,
                   palette: palette,
                   highlight: widget.highlight,
                   current: widget.live ? currentSegment(widget.analyses) : null,
                 ),
-                if (scene != null && !widget.preview) PisteLabelLayer(
-                      scene: scene, palette: palette, closed: closed, stars: index == null ? const {} : _starredWays(index)),
+                if (scene != null && !widget.preview)
+                  Opacity(
+                    // Names step back with their pistes.
+                    opacity: _pisteDim > 1 ? 0.5 : 1,
+                    child: PisteLabelLayer(
+                        scene: scene, palette: palette, closed: closed, stars: index == null ? const {} : _starredWays(index)),
+                  ),
                 MarkerLayer(
                   markers: [
                     if (marks.start != null)
