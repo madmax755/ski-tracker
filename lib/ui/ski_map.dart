@@ -17,6 +17,7 @@ import '../services/terrain_heights.dart';
 import '../services/tile_cache.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
+import 'map/directions.dart';
 import 'map/map_style.dart';
 import 'map/me_layer.dart';
 import 'map/piste_layer.dart';
@@ -735,7 +736,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
               stars: ratings.starsFor(way.name, lat, lon),
               onRate: (s) => ratings.rate(way.name, lat, lon, s),
             ),
-      footer: RouteHereAction(way: way, onStart: () => setState(() => _tapped = null)),
+      footer: DirectionsScope.maybeOf(context) == null || destinationOf(way) == null
+          ? null
+          : RouteHereAction(way: way, onStart: () => setState(() => _tapped = null)),
       onClose: () => setState(() => _tapped = null),
     );
   }
