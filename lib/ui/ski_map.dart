@@ -1,110 +1,52 @@
+import 'dart:math' as math;
+
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
-import '../core/friends/models.dart';
 import '../core/motion_classifier.dart';
 import '../core/pistes.dart';
 import '../data/settings.dart';
 import '../services/app.dart';
 import '../services/tile_cache.dart';
+import 'map/camera.dart';
+import 'map/chrome.dart';
+import 'map/map_style.dart';
+import 'map/me_layer.dart';
+import 'map/piste_layer.dart';
+import 'map/piste_scene.dart';
+import 'map/track_layer.dart';
 import 'theme.dart';
-import 'widgets.dart';
 
-/// Les Menuires (La Croisette).
-const defaultMapCenter = LatLng(45.3245, 6.5385);
+export 'friend_markers.dart' show FriendMarkerData;
 
-/// A friend to draw on the map.
-class FriendMarkerData {
-  final GroupMember member;
-  final int? ageMs;
-  const FriendMarkerData(this.member, this.ageMs);
-}
+/// Where the map opens when nothing is known yet (no position, no earlier
+/// view, no downloaded region): the Alps as a whole.
+const fallbackMapCenter = LatLng(46.3, 9.2);
+const fallbackMapZoom = 6.0;
 
-/// Build the polylines for classified recordings: runs coloured by speed,
-/// lifts dashed grey.
-List<Polyline> trackPolylines(List<TrackAnalysis> analyses) => [
-  for (final a in analyses) ..._polylinesFor(a),
-];
+/// Bounds of the recordings, padded so a single point still has a size.
+LatLngBounds? boundsOf(List<TrackAnalysis> analyses) => boundsOfAnalyses(analyses);
 
-/// A segment never changes once built (and the incremental live analysis keeps
-/// the finished ones), so each segment's polylines are built once and reused
-/// across the frequent rebuilds while recording.
-final Expando<List<Polyline>> _polylineCache = Expando();
-
-List<Polyline> _polylinesFor(TrackAnalysis a) => [
-  for (final seg in a.segments) ...(_polylineCache[seg] ??= _segmentPolylines(a, seg)),
-];
-
-List<Polyline> _segmentPolylines(TrackAnalysis a, Segment seg) {
-  final out = <Polyline>[];
-  const buckets = 16;
-  {
-    {
-      if (seg.endIndex <= seg.startIndex) return out;
-      if (seg.type == SegmentType.lift) {
-        out.add(
-          Polyline(
-            points: [for (int i = seg.startIndex; i <= seg.endIndex; i++) LatLng(a.points[i].lat, a.points[i].lon)],
-            strokeWidth: 3.5,
-            color: AppColors.liftLine,
-            pattern: StrokePattern.dashed(segments: const [10, 8]),
-          ),
-        );
-      } else if (seg.type == SegmentType.run) {
-        // Consecutive points in the same speed bucket share one polyline.
-        int bucketOf(int i) => ((a.speed[i] / speedScaleMax).clamp(0.0, 1.0) * (buckets - 1)).round();
-        int start = seg.startIndex;
-        int bucket = bucketOf(start);
-        for (int i = seg.startIndex + 1; i <= seg.endIndex; i++) {
-          final b = bucketOf(i);
-          if (b != bucket || i == seg.endIndex) {
-            out.add(
-              Polyline(
-                points: [for (int k = start; k <= i; k++) LatLng(a.points[k].lat, a.points[k].lon)],
-                strokeWidth: 4.5,
-                color: speedColor(bucket / (buckets - 1) * speedScaleMax),
-                borderStrokeWidth: 1,
-                borderColor: Colors.black.withValues(alpha: 0.55),
-              ),
-            );
-            start = i;
-            bucket = b;
-          }
-        }
-      }
-    }
-  }
-  return out;
-}
-
-LatLngBounds? boundsOf(List<TrackAnalysis> analyses) {
-  double? s, w, n, e;
-  for (final a in analyses) {
-    for (final p in a.points) {
-      s = s == null || p.lat < s ? p.lat : s;
-      n = n == null || p.lat > n ? p.lat : n;
-      w = w == null || p.lon < w ? p.lon : w;
-      e = e == null || p.lon > e ? p.lon : e;
-    }
-  }
-  if (s == null) return null;
-  // Avoid a zero-size box for a single point.
-  const pad = 0.0015;
-  return LatLngBounds(LatLng(s - pad, w! - pad), LatLng(n! + pad, e! + pad));
-}
-
-/// The piste map: OSM base, OpenSnowMap overlay, tracks, friends.
-class SkiMap extends StatelessWidget {
+/// The ski map: a quiet base with relief, pistes and lifts drawn from vector
+/// data, my track coloured by speed, friends and my position.
+class SkiMap extends StatefulWidget {
   final MapController controller;
   final List<TrackAnalysis> analyses;
-  final List<FriendMarkerData> friends;
   final LatLng? myPosition;
+
+  /// Course over ground in degrees (null: no direction shown) and accuracy in
+  /// metres of [myPosition].
+  final double? myHeading;
+  final double? myAccuracyM;
   final LatLngBounds? initialBounds;
   final LatLng? initialCenter;
+  final double? initialZoom;
   final bool showLegend;
-  final void Function(GroupMember member)? onFriendTap;
+  /// Map layers of the host screen (friends, a meet-up pin), drawn above the
+  /// track and under my own position.
+  final List<Widget> layers;
   final VoidCallback? onUserGesture;
 
   /// A run or lift (one of the [analyses]' segments) to emphasise: it is drawn
@@ -115,221 +57,371 @@ class SkiMap extends StatelessWidget {
   /// The user tapped a run or lift of the track.
   final void Function(Segment segment)? onSegmentTap;
 
+  /// The user tapped the map somewhere that is not a run or lift of the track.
+  final VoidCallback? onMapTap;
+
+  /// Recording: the run (or lift) in progress is drawn bold, earlier ones as
+  /// usual, and the track has no finish marker.
+  final bool live;
+
+  /// Keep this map's camera as "where the map was last looking" (the main
+  /// map; not a map showing some other day).
+  final bool rememberCamera;
+
+  /// Space at the edges taken by the host screen's own controls: the map's
+  /// legend, attribution and info card keep clear of it.
+  final EdgeInsets overlayPadding;
+
+  /// Called once the camera can be moved through [controller].
+  final VoidCallback? onMapReady;
+
+  /// Whether piste and lift data covers the middle of the view; called when
+  /// that changes (and once at the start).
+  final ValueChanged<bool>? onCoverageChanged;
+
   const SkiMap({
     super.key,
     required this.controller,
     this.analyses = const [],
-    this.friends = const [],
     this.myPosition,
+    this.myHeading,
+    this.myAccuracyM,
     this.initialBounds,
     this.initialCenter,
+    this.initialZoom,
     this.showLegend = false,
-    this.onFriendTap,
+    this.layers = const [],
     this.onUserGesture,
     this.highlight,
     this.onSegmentTap,
+    this.onMapTap,
+    this.live = false,
+    this.rememberCamera = false,
+    this.overlayPadding = EdgeInsets.zero,
+    this.onMapReady,
+    this.onCoverageChanged,
   });
+
+  @override
+  State<SkiMap> createState() => _SkiMapState();
+}
+
+class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
+  late final MapAnimator _animator = MapAnimator(widget.controller, this);
+  late final CachedTileProvider _baseTiles = CachedTileProvider(App.instance.tiles, baseLayerName);
+  late final CachedTileProvider _reliefTiles = CachedTileProvider(App.instance.tiles, terrainLayerName, hillshade: true);
+  late final CachedTileProvider _pisteTiles = CachedTileProvider(App.instance.tiles, pisteLayerName);
+  bool _ready = false;
+  bool? _covered;
+
+  /// A piste or lift of the map the user tapped.
+  MapWay? _tapped;
+
+  @override
+  void initState() {
+    super.initState();
+    MapPrefs.instance.load();
+  }
+
+  @override
+  void didUpdateWidget(SkiMap old) {
+    super.didUpdateWidget(old);
+    final h = widget.highlight;
+    if (h != null && !identical(old.highlight, h)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fitSegment(h));
+    }
+  }
+
+  void _fitSegment(Segment seg) {
+    if (!mounted || !_ready) return;
+    final g = geometryOf(widget.analyses, seg);
+    if (g == null || g.pointCount < 2) return;
+    final pad = widget.overlayPadding;
+    // Clear of what floats over the map: an info card at the top, the legend
+    // (taller when open) at the bottom.
+    final legend = !widget.showLegend ? 44.0 : (MapPrefs.instance.legendOpen ? 200.0 : 104.0);
+    _animator.fit(CameraFit.bounds(
+      bounds: g.bounds,
+      padding: EdgeInsets.fromLTRB(36 + pad.left, 84 + pad.top, 36 + pad.right, legend + pad.bottom),
+      maxZoom: 16.5,
+    ));
+  }
+
+  @override
+  void dispose() {
+    if (widget.rememberCamera) MapPrefs.instance.persist();
+    _animator.dispose();
+    super.dispose();
+  }
+
+  void _onTap(TapPosition position, LatLng at) {
+    final camera = widget.controller.camera;
+    final where = position.relative;
+    if (where != null && widget.onSegmentTap != null) {
+      final seg = hitTestTrack(widget.analyses, camera.zoom, camera.pixelOrigin, where);
+      if (seg != null) {
+        if (_tapped != null) setState(() => _tapped = null);
+        widget.onSegmentTap!(seg);
+        return;
+      }
+    }
+    // Not my track: maybe a piste or lift of the map.
+    MapWay? way;
+    final index = App.instance.pistes.index;
+    if (index != null && App.instance.settings.showPisteOverlay && camera.zoom >= 12) {
+      final metresPerPixel = 40075016.686 * math.cos(at.latitude * math.pi / 180) / (256 * math.pow(2, camera.zoom));
+      final reach = (22 * metresPerPixel).clamp(12.0, 150.0);
+      way = index.nearest(at.latitude, at.longitude, MapWayKind.lift, maxDistanceM: reach * 0.8) ??
+          index.nearest(at.latitude, at.longitude, MapWayKind.piste, maxDistanceM: reach);
+    }
+    if (!identical(way, _tapped)) setState(() => _tapped = way);
+    widget.onMapTap?.call();
+  }
+
+  void _reportCoverage(MapCamera camera) {
+    final covered = App.instance.pistes.covers(camera.center.latitude, camera.center.longitude);
+    if (covered == _covered) return;
+    _covered = covered;
+    widget.onCoverageChanged?.call(covered);
+  }
+
+  ({LatLng center, double zoom}) _openingCamera() {
+    final prefs = MapPrefs.instance;
+    final given = widget.initialCenter ?? widget.myPosition;
+    if (given != null) return (center: given, zoom: widget.initialZoom ?? 14);
+    final fix = prefs.lastFix, seen = prefs.lastCenter;
+    if (widget.rememberCamera || widget.initialZoom == null) {
+      // The map as it was left, if that was around where I last was (or I
+      // have never been anywhere); otherwise my last known position.
+      if (seen != null &&
+          (fix == null || const Distance().as(LengthUnit.Kilometer, fix, seen) < 30)) {
+        return (center: seen, zoom: (prefs.lastZoom ?? 13).clamp(4.0, 18.0));
+      }
+      if (fix != null) return (center: fix, zoom: 14);
+    }
+    return (center: fallbackMapCenter, zoom: widget.initialZoom ?? fallbackMapZoom);
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = App.instance;
-    final settings = app.settings;
-    final index = app.pistes.index;
-    return Stack(
-      children: [
-        FlutterMap(
-          mapController: controller,
-          options: MapOptions(
-            initialCenter: initialCenter ?? myPosition ?? defaultMapCenter,
-            initialZoom: 14,
-            initialCameraFit: initialBounds == null
-                ? null
-                : CameraFit.bounds(bounds: initialBounds!, padding: const EdgeInsets.all(36), maxZoom: 16),
-            minZoom: 3,
-            maxZoom: 18,
-            backgroundColor: const Color(0xFF1B2026),
-            interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
-            onPositionChanged: (camera, hasGesture) {
-              if (hasGesture) onUserGesture?.call();
-            },
-          ),
+    return ListenableBuilder(
+      listenable: Listenable.merge([MapPrefs.instance, app.pistes, app.settings]),
+      builder: (context, _) {
+        final prefs = MapPrefs.instance;
+        final palette = prefs.style.palette;
+        // The opening camera depends on what the map remembers.
+        if (!prefs.loaded) return ColoredBox(color: palette.background, child: const SizedBox.expand());
+        final settings = app.settings;
+        final index = settings.showPisteOverlay ? app.pistes.index : null;
+        final scene = index == null || index.isEmpty ? null : PisteScene.of(index);
+        final opening = _openingCamera();
+        final pad = widget.overlayPadding;
+        final hasRuns = widget.analyses.any((a) => a.segments.any((s) => s.type == SegmentType.run));
+        final marks = TrackMarks.of(widget.analyses, highlight: widget.highlight, live: widget.live);
+        final baseUrl = settings.baseTileUrl;
+
+        Widget base = TileLayer(
+          urlTemplate: baseUrl,
+          userAgentPackageName: 'com.maxkendall.skitracker',
+          tileProvider: _baseTiles,
+          maxNativeZoom: 16,
+          // Sharper tiles only from servers that offer them ({r} in the URL):
+          // faking it would quadruple the load on the free OSM servers.
+          retinaMode: baseUrl.contains('{r}') && RetinaMode.isHighDensity(context),
+          // A stand-in tile enlarged from a lower zoom is swapped for the
+          // real one without a flash.
+          tileDisplay: const TileDisplay.fadeIn(duration: Duration(milliseconds: 120), reloadStartOpacity: 1),
+        );
+        final filter = palette.baseFilter;
+        if (filter != null) base = ColorFiltered(colorFilter: ColorFilter.matrix(filter), child: base);
+
+        Widget relief = TileLayer(
+          urlTemplate: terrainTileUrl,
+          userAgentPackageName: 'com.maxkendall.skitracker',
+          tileProvider: _reliefTiles,
+          maxNativeZoom: terrainMaxZoom,
+          tileDisplay: const TileDisplay.fadeIn(duration: Duration(milliseconds: 200), reloadStartOpacity: 1),
+        );
+        if (palette.reliefOpacity < 1) relief = Opacity(opacity: palette.reliefOpacity, child: relief);
+
+        return Stack(
           children: [
-            TileLayer(
-              urlTemplate: settings.baseTileUrl,
-              userAgentPackageName: 'com.maxkendall.skitracker',
-              tileProvider: CachedTileProvider(app.tiles, 'base'),
-              maxNativeZoom: 16,
-            ),
-            if (settings.showPisteOverlay)
-              TileLayer(
-                urlTemplate: pisteTileUrl,
-                userAgentPackageName: 'com.maxkendall.skitracker',
-                tileProvider: CachedTileProvider(app.tiles, 'pistes'),
-                maxNativeZoom: 16,
+            FlutterMap(
+              mapController: widget.controller,
+              options: MapOptions(
+                initialCenter: opening.center,
+                initialZoom: opening.zoom,
+                initialCameraFit: widget.initialBounds == null
+                    ? null
+                    : CameraFit.bounds(
+                        bounds: widget.initialBounds!,
+                        padding: EdgeInsets.fromLTRB(32 + pad.left, 32 + pad.top, 32 + pad.right, 64 + pad.bottom),
+                        maxZoom: 16,
+                      ),
+                minZoom: 3,
+                maxZoom: 18,
+                backgroundColor: palette.background,
+                // Where no tile is stored the relief and the pistes carry the map;
+                // flutter_map's placeholder grid would only look like a fault.
+                backgroundGridOptions: null,
+                interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+                onMapReady: () {
+                  _ready = true;
+                  _reportCoverage(widget.controller.camera);
+                  widget.onMapReady?.call();
+                },
+                onTap: _onTap,
+                onPositionChanged: (camera, hasGesture) {
+                  if (widget.rememberCamera) prefs.rememberCamera(camera.center, camera.zoom);
+                  _reportCoverage(camera);
+                  if (hasGesture) {
+                    _animator.stop();
+                    widget.onUserGesture?.call();
+                  }
+                },
+                onMapEvent: (event) {
+                  // The end of a pan or pinch: a good moment to write the camera down.
+                  if (widget.rememberCamera &&
+                      (event is MapEventMoveEnd || event is MapEventFlingAnimationEnd || event is MapEventDoubleTapZoomEnd)) {
+                    prefs.persist();
+                  }
+                },
               ),
-            PolylineLayer(polylines: trackPolylines(analyses)),
-            if (index != null) _WayLabels(index: index),
-            MarkerLayer(
-              markers: [
-                if (myPosition != null)
-                  Marker(
-                    point: myPosition!,
-                    width: 26,
-                    height: 26,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.accent,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 3),
-                        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4)],
+              children: [
+                base,
+                relief,
+                if (settings.showPisteOverlay) _RasterPisteFallback(provider: _pisteTiles),
+                if (scene != null) PisteLayer(scene: scene, palette: palette, dim: widget.highlight == null ? 0 : 1),
+                TrackLayer(
+                  analyses: widget.analyses,
+                  palette: palette,
+                  highlight: widget.highlight,
+                  current: widget.live ? currentSegment(widget.analyses) : null,
+                ),
+                if (scene != null) PisteLabelLayer(scene: scene, palette: palette),
+                MarkerLayer(
+                  markers: [
+                    if (marks.start != null)
+                      Marker(
+                        point: marks.start!,
+                        width: 22,
+                        height: 22,
+                        child: const TrackBadge(icon: Icons.play_arrow, color: AppColors.start),
                       ),
-                    ),
+                    if (marks.end != null)
+                      Marker(
+                        point: marks.end!,
+                        width: 22,
+                        height: 22,
+                        child: const TrackBadge(icon: Icons.sports_score, color: AppColors.text),
+                      ),
+                    if (marks.fastest != null)
+                      Marker(
+                        point: marks.fastest!,
+                        width: 70,
+                        height: 30,
+                        alignment: Alignment.topCenter,
+                        child: IgnorePointer(child: TopSpeedBadge(kmh: msToKmh(marks.topSpeed).round().toString())),
+                      ),
+                  ],
+                ),
+                ...widget.layers,
+                if (widget.myPosition != null)
+                  MeLayer(
+                    position: widget.myPosition!,
+                    heading: widget.myHeading,
+                    accuracyM: widget.myAccuracyM,
+                    darkMap: palette.dark,
                   ),
-                for (final f in friends)
-                  if (f.member.position != null)
-                    Marker(
-                      point: LatLng(f.member.position!.lat, f.member.position!.lon),
-                      width: 150,
-                      height: 74,
-                      alignment: Alignment.topCenter,
-                      child: GestureDetector(
-                        onTap: () => onFriendTap?.call(f.member),
-                        child: _FriendMarker(data: f),
-                      ),
-                    ),
+                Positioned(
+                  left: Space.sm + pad.left,
+                  right: 6 + pad.right,
+                  bottom: 1 + pad.bottom,
+                  child: _Attribution(darkMap: palette.dark, pistesShown: settings.showPisteOverlay),
+                ),
               ],
             ),
+            if (widget.showLegend)
+              Positioned(
+                left: Space.sm + pad.left,
+                bottom: MapAttribution.height + Space.xs + pad.bottom,
+                child: MapLegend(
+                  palette: palette,
+                  showSpeed: hasRuns,
+                  showPistes: scene != null,
+                  open: prefs.legendOpen,
+                  onToggle: () => prefs.setLegendOpen(!prefs.legendOpen),
+                ),
+              ),
+            if (_tapped != null)
+              Positioned(
+                left: Space.sm + pad.left,
+                right: Space.sm + pad.right,
+                top: Space.xs + pad.top,
+                child: _wayCard(_tapped!, palette),
+              ),
           ],
-        ),
-        Positioned(
-          right: 4,
-          bottom: 2,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            color: Colors.black.withValues(alpha: 0.6),
-            child: const Text(
-              '© OpenStreetMap contributors · OpenSnowMap.org',
-              style: TextStyle(fontSize: 10, color: Colors.white),
-            ),
-          ),
-        ),
-        if (showLegend) const Positioned(left: 10, bottom: 10, child: SpeedLegend()),
-      ],
+        );
+      },
+    );
+  }
+
+  Widget _wayCard(MapWay way, MapPalette palette) {
+    final lift = way.kind == MapWayKind.lift;
+    final colour = difficultyName(way.detail);
+    return MapInfoCard(
+      color: lift ? AppColors.lift : difficultyColor(way.detail),
+      icon: lift ? Icons.cable : Icons.downhill_skiing,
+      title: way.name.isEmpty ? (lift ? liftTypeName(way.detail) : 'Piste') : way.name,
+      detail: lift
+          ? (way.name.isEmpty ? '' : liftTypeName(way.detail))
+          : way.detail == 'freeride'
+              ? 'Ski route (not groomed)'
+              : (colour.isEmpty ? 'Piste' : '$colour piste'),
+      onClose: () => setState(() => _tapped = null),
     );
   }
 }
 
-class _FriendMarker extends StatelessWidget {
-  final FriendMarkerData data;
-  const _FriendMarker({required this.data});
-
-  @override
-  Widget build(BuildContext context) {
-    final activity = activityFromWire(data.member.state);
-    final age = data.ageMs;
-    final stale = age == null || age > 5 * 60 * 1000;
-    final color = stale ? AppColors.idle : (activity == null ? AppColors.accent : activityColor(activity));
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: color, width: 2),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (activity != null) ...[
-                    Icon(activityIcon(activity), size: 15, color: color),
-                    const SizedBox(width: 4),
-                  ],
-                  Flexible(
-                    child: Text(
-                      data.member.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white),
-                    ),
-                  ),
-                ],
-              ),
-              Text(
-                age == null ? 'no signal yet' : formatAgo(age),
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textDim),
-              ),
-            ],
-          ),
-        ),
-        Container(width: 3, height: 8, color: color),
-        Container(
-          width: 14,
-          height: 14,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Names of lifts and pistes near the centre of the view, at high zoom only.
-class _WayLabels extends StatelessWidget {
-  final PisteIndex index;
-  const _WayLabels({required this.index});
+/// The OpenSnowMap raster overlay, only where the map has no piste and lift
+/// data of its own to draw.
+class _RasterPisteFallback extends StatelessWidget {
+  final CachedTileProvider provider;
+  const _RasterPisteFallback({required this.provider});
 
   @override
   Widget build(BuildContext context) {
     final camera = MapCamera.of(context);
-    if (camera.zoom < 14.5) return const SizedBox.shrink();
-    final bounds = camera.visibleBounds;
-    final seen = <String>{};
-    final markers = <Marker>[];
-    for (final w in index.ways) {
-      if (w.name.isEmpty) continue;
-      final mid = (w.pointCount ~/ 2) * 2;
-      final lat = w.coords[mid], lon = w.coords[mid + 1];
-      if (lat < bounds.south || lat > bounds.north || lon < bounds.west || lon > bounds.east) continue;
-      if (!seen.add('${w.kind.index}:${w.name}')) continue;
-      final isLift = w.kind == MapWayKind.lift;
-      markers.add(
-        Marker(
-          point: LatLng(lat, lon),
-          width: 130,
-          height: 20,
-          child: IgnorePointer(
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: Text(
-                  w.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: isLift ? AppColors.lift : difficultyColor(w.detail),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      if (markers.length >= 40) break;
+    if (camera.zoom < 9 || App.instance.pistes.covers(camera.center.latitude, camera.center.longitude)) {
+      return const SizedBox.shrink();
     }
-    return MarkerLayer(markers: markers);
+    return TileLayer(
+      urlTemplate: pisteTileUrl,
+      userAgentPackageName: 'com.maxkendall.skitracker',
+      tileProvider: provider,
+      maxNativeZoom: 16,
+      tileDisplay: const TileDisplay.fadeIn(duration: Duration(milliseconds: 120), reloadStartOpacity: 1),
+    );
+  }
+}
+
+class _Attribution extends StatelessWidget {
+  final bool darkMap;
+  final bool pistesShown;
+  const _Attribution({required this.darkMap, required this.pistesShown});
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    final raster = pistesShown &&
+        camera.zoom >= 9 &&
+        !App.instance.pistes.covers(camera.center.latitude, camera.center.longitude);
+    return IgnorePointer(
+      child: MapAttribution(
+        darkMap: darkMap,
+        text: '© OpenStreetMap contributors${raster ? ' · OpenSnowMap.org' : ''} · relief: Mapzen terrain',
+      ),
+    );
   }
 }

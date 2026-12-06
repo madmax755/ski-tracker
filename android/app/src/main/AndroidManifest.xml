@@ -16,10 +16,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Backup: recorded days and settings go into the phone's Google backup while
+         they fit; the offline map tiles are left out (see the two rules files).
+         Android backs up nothing at all once an app's data passes 25 MB, which
+         the recorded days alone reach after roughly a week of skiing, so the
+         real safety net is "Export all days" in Settings. -->
     <application
         android:label="Ski Tracker"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"

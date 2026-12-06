@@ -1,35 +1,31 @@
+/// The app's theme and domain colour helpers. Also the entry point for the
+/// design tokens ([AppColors], [Space], [Radii], [AppType], [Motion] …) and
+/// the activity helpers, re-exported from `design/`. Components come from
+/// `widgets.dart`.
+library;
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/motion_classifier.dart';
+import 'design/tokens.dart';
 
-/// High-contrast dark palette: readable in sunlight through goggles.
-class AppColors {
-  static const background = Color(0xFF000000);
-  static const surface = Color(0xFF14181D);
-  static const surfaceHigh = Color(0xFF1F262E);
-  static const text = Color(0xFFFFFFFF);
-  static const textDim = Color(0xFFA9B4C0);
-  static const accent = Color(0xFF35C2FF);
-  static const start = Color(0xFF1FD15A);
-  static const stop = Color(0xFFFF453A);
-  static const skiing = Color(0xFF35C2FF);
-  static const lift = Color(0xFFFFC53D);
-  static const idle = Color(0xFFA9B4C0);
-  static const warning = Color(0xFFFFB020);
-  static const liftLine = Color(0xFF8E99A6);
+export 'design/activity.dart';
+export 'design/tokens.dart';
 
-  /// Hairline panel border: a faint cool edge on near-black surfaces.
-  static const hairline = Color(0xFF2A3440);
+/// System bars for the whole app: transparent status bar with light icons,
+/// navigation area in the colour of the bottom bar.
+const SystemUiOverlayStyle appOverlayStyle = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+  systemNavigationBarColor: AppColors.surfaceLow,
+  systemNavigationBarIconBrightness: Brightness.light,
+  systemNavigationBarDividerColor: Colors.transparent,
+  systemNavigationBarContrastEnforced: false,
+);
 
-  /// Lighter edge used as a soft inner highlight on instrument panels.
-  static const highlight = Color(0x33FFFFFF);
-}
-
-/// Built-in monospace family (Droid Sans Mono on Android, Menlo on iOS) for
-/// small instrument read-outs. No bundled font file needed.
-const String monoFamily = 'monospace';
-const List<String> monoFallback = ['Menlo', 'Courier'];
-
+/// Material theme in the instrument look, so stock widgets (dialogs, list
+/// tiles, switches, text fields, menus) match the design-system components.
 ThemeData buildTheme() {
   final scheme = ColorScheme.fromSeed(
     seedColor: AppColors.accent,
@@ -37,64 +33,170 @@ ThemeData buildTheme() {
   ).copyWith(
     surface: AppColors.background,
     onSurface: AppColors.text,
+    onSurfaceVariant: AppColors.textDim,
     primary: AppColors.accent,
-    onPrimary: Colors.black,
+    onPrimary: AppColors.onBright,
+    secondary: AppColors.accent,
+    onSecondary: AppColors.onBright,
+    error: AppColors.stop,
+    onError: AppColors.text,
+    outline: AppColors.hairline,
+    outlineVariant: AppColors.hairline,
+    surfaceContainerLow: AppColors.surfaceLow,
     surfaceContainer: AppColors.surface,
     surfaceContainerHigh: AppColors.surfaceHigh,
     surfaceContainerHighest: AppColors.surfaceHigh,
+    surfaceTint: Colors.transparent,
   );
+  const buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(Radii.md)));
+  const buttonPadding = EdgeInsets.symmetric(horizontal: 20, vertical: 12);
+  // Component themes replace text styles wholesale: start from the platform's
+  // own typography so the font family is kept.
+  final base = ThemeData(useMaterial3: true, brightness: Brightness.dark, colorScheme: scheme).textTheme.bodyMedium!;
+  TextStyle type(TextStyle style) => base.merge(style);
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: scheme,
     scaffoldBackgroundColor: AppColors.background,
-    appBarTheme: const AppBarTheme(
+    splashColor: AppColors.accent.withValues(alpha: 0.10),
+    highlightColor: AppColors.accent.withValues(alpha: 0.06),
+    focusColor: AppColors.accent.withValues(alpha: 0.16),
+    hoverColor: AppColors.accent.withValues(alpha: 0.06),
+    iconTheme: const IconThemeData(color: AppColors.text),
+    appBarTheme: AppBarTheme(
       backgroundColor: AppColors.background,
       foregroundColor: AppColors.text,
       elevation: 0,
       scrolledUnderElevation: 0,
-      titleTextStyle: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.text),
+      systemOverlayStyle: appOverlayStyle,
+      titleTextStyle: type(const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.text)),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.surfaceLow,
       indicatorColor: AppColors.accent.withValues(alpha: 0.25),
       height: 68,
       labelTextStyle: WidgetStateProperty.all(
-        const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.text),
+        type(const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.text)),
       ),
     ),
-    dividerTheme: const DividerThemeData(color: AppColors.surfaceHigh, thickness: 1),
-    listTileTheme: const ListTileThemeData(iconColor: AppColors.textDim),
-    snackBarTheme: const SnackBarThemeData(
+    dividerTheme: const DividerThemeData(color: AppColors.hairline, thickness: 1, space: 1),
+    listTileTheme: ListTileThemeData(
+      iconColor: AppColors.textDim,
+      titleTextStyle: type(const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.text)),
+      subtitleTextStyle: type(const TextStyle(fontSize: 14, height: 1.3, color: AppColors.textDim)),
+      minVerticalPadding: 10,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: AppColors.accent,
+        foregroundColor: AppColors.onBright,
+        minimumSize: const Size(64, Sizes.tap),
+        padding: buttonPadding,
+        shape: buttonShape,
+        textStyle: type(AppType.button.copyWith(fontSize: 16)),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.text,
+        minimumSize: const Size(64, Sizes.tap),
+        padding: buttonPadding,
+        shape: buttonShape,
+        side: const BorderSide(color: AppColors.hairline, width: 1.2),
+        textStyle: type(AppType.button.copyWith(fontSize: 16)),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.accent,
+        minimumSize: const Size(64, Sizes.tap),
+        shape: buttonShape,
+        textStyle: type(AppType.button.copyWith(fontSize: 16)),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(foregroundColor: AppColors.text, minimumSize: const Size(Sizes.tap, Sizes.tap)),
+    ),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
       backgroundColor: AppColors.surfaceHigh,
-      contentTextStyle: TextStyle(color: AppColors.text, fontSize: 16),
+      foregroundColor: AppColors.text,
+      elevation: 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(18)),
+        side: BorderSide(color: AppColors.hairline),
+      ),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? AppColors.onBright : AppColors.textDim),
+      trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? AppColors.accent : AppColors.surfaceHigh),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? Colors.transparent : AppColors.textFaint),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: AppColors.accent,
+      linearTrackColor: AppColors.surfaceHigh,
+      circularTrackColor: Colors.transparent,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      barrierColor: AppColors.scrim,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(Radii.xl)),
+        side: BorderSide(color: AppColors.hairline, width: 1.5),
+      ),
+      titleTextStyle: type(AppType.title),
+      contentTextStyle: type(const TextStyle(fontSize: 16, height: 1.35, color: AppColors.textDim)),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      modalBarrierColor: AppColors.scrim,
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: AppColors.surfaceHigh,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(Radii.md)),
+        side: BorderSide(color: AppColors.hairline),
+      ),
+      textStyle: type(const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.text)),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: AppColors.surface,
+      side: const BorderSide(color: AppColors.hairline),
+      labelStyle: type(const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.text)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: AppColors.surfaceHigh,
+      contentTextStyle: type(const TextStyle(color: AppColors.text, fontSize: 16, fontWeight: FontWeight.w600)),
       behavior: SnackBarBehavior.floating,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(Radii.md)),
+        side: BorderSide(color: AppColors.hairline),
+      ),
     ),
     inputDecorationTheme: const InputDecorationTheme(
-      border: OutlineInputBorder(),
       filled: true,
-      fillColor: AppColors.surface,
+      fillColor: AppColors.background,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(Radii.md)),
+        borderSide: BorderSide(color: AppColors.hairline),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(Radii.md)),
+        borderSide: BorderSide(color: AppColors.hairline),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(Radii.md)),
+        borderSide: BorderSide(color: AppColors.accent, width: 2),
+      ),
     ),
   );
 }
-
-Color activityColor(Activity a) => switch (a) {
-      Activity.skiing => AppColors.skiing,
-      Activity.lift => AppColors.lift,
-      Activity.idle => AppColors.idle,
-    };
-
-String activityLabel(Activity a) => switch (a) {
-      Activity.skiing => 'SKIING',
-      Activity.lift => 'ON A LIFT',
-      Activity.idle => 'IDLE',
-    };
-
-IconData activityIcon(Activity a) => switch (a) {
-      Activity.skiing => Icons.downhill_skiing,
-      Activity.lift => Icons.cable,
-      Activity.idle => Icons.pause_circle_outline,
-    };
 
 /// Top of the speed colour scale, m/s (80 km/h).
 const double speedScaleMax = 80 / 3.6;

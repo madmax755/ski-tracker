@@ -1,38 +1,188 @@
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skitracker/core/day_profile.dart';
+import 'package:skitracker/core/format.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/main.dart';
+import 'package:skitracker/ui/day/day_chart.dart';
+import 'package:skitracker/ui/day/run_chart.dart';
+import 'package:skitracker/ui/day/share_card.dart';
 import 'package:skitracker/ui/day_screen.dart';
+import 'package:skitracker/ui/history/history_widgets.dart';
+import 'package:skitracker/ui/history_screen.dart';
+import 'package:skitracker/ui/ski_map.dart';
 
+import '../support/day_fixtures.dart';
 import 'support.dart';
 
 void main() {
-  testWidgets('history: empty and with days', (tester) async {
+  testWidgets('history: empty, first days, several seasons', (tester) async {
     shotPhone(tester);
     final s = await makeShotApp(tester);
     await pumpShot(tester, const HomeShell());
     await tester.tap(find.text('History'));
     await shot(tester, 'history_empty');
 
-    final day = syntheticDayAnalysis();
-    s.db.days = [
-      DayRow(20261207, 1000, 0, 0, day.stats),
-      DayRow(20261206, 1000, 0, 0, syntheticDayAnalysis(seed: 5).stats),
-      DayRow(20261205, 1000, 0, 0, syntheticDayAnalysis(seed: 8).stats),
-    ];
-    await tester.tap(find.text('Track'));
-    await tester.pump();
-    await tester.tap(find.text('History'));
-    await shot(tester, 'history');
+    Future<void> show(List<DayRow> days, String name) async {
+      s.db.days = days;
+      await tester.tap(find.text('Track'));
+      await tester.pump();
+      await tester.tap(find.text('History'));
+      await shot(tester, name);
+    }
+
+    // The very first day: no records, nothing to compare with.
+    await show([DayRow(20261205, 1000, 0, 0, syntheticDayAnalysis().stats)], 'history_one_day');
+
+    await show(seasonsOfDays(), 'history');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -620));
+    await shot(tester, 'history_months');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await shot(tester, 'history_last_season');
+  }, skip: skipShots != null);
+
+  testWidgets('history: small phone, large text', (tester) async {
+    shotPhone(tester, size: const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final s = await makeShotApp(tester);
+    s.db.days = seasonsOfDays();
+    // On its own: the Track tab is not this file's business.
+    final reload = ValueNotifier(0);
+    addTearDown(reload.dispose);
+    await pumpShot(tester, Scaffold(body: HistoryScreen(reload: reload)));
+    await shot(tester, 'history_small');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -520));
+    await shot(tester, 'history_small_bests');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -420));
+    await shot(tester, 'history_small_days');
+  }, skip: skipShots != null);
+
+  testWidgets('history: days being recomputed', (tester) async {
+    shotPhone(tester, size: const Size(412, 480));
+    await makeShotApp(tester);
+    final best = statsOf(0.9).verticalDescentM;
+    await pumpShot(
+      tester,
+      Scaffold(
+        body: ListView(
+          padding: const EdgeInsets.all(14),
+          children: [
+            const UpdatingDays(left: 9, total: 14),
+            DayCard(day: 20261205, stats: statsOf(0.55, top: 21.5), bestVerticalM: best, onTap: () {}),
+            DayCard(day: 20261204, stats: null, bestVerticalM: best, onTap: () {}),
+            DayCard(day: 20261203, stats: null, bestVerticalM: best, onTap: () {}),
+          ],
+        ),
+      ),
+    );
+    await shot(tester, 'history_updating');
   }, skip: skipShots != null);
 
   testWidgets('day screen', (tester) async {
     shotPhone(tester);
     final s = await makeShotApp(tester);
-    s.tracking.day = syntheticDayAnalysis();
+    s.tracking.day = named(syntheticDayAnalysis());
     await pumpShot(tester, DayScreen(day: s.tracking.day.day));
     await shot(tester, 'day_top');
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -560));
+    await shot(tester, 'day_chart');
+
+    // Scrub the day chart: read-out, cursor, and the marker on the map.
+    final chart = tester.getRect(find.byType(DayChart));
+    final g = await tester.startGesture(chart.centerLeft + const Offset(40, 0));
+    await g.moveBy(const Offset(30, 0));
+    await g.moveBy(const Offset(60, 0));
+    await shot(tester, 'day_chart_scrub');
+    await g.up();
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -520));
     await shot(tester, 'day_runs');
+
+    // Open a run: its own profile, and the highlight bar under the map.
+    await tester.ensureVisible(find.text('Léo Lacroix'));
+    await tester.pump();
+    await tester.tap(find.text('Léo Lacroix'));
+    await shot(tester, 'day_run_detail');
+    final run = tester.getRect(find.byType(RunChart));
+    final g2 = await tester.startGesture(run.centerLeft + const Offset(60, 0));
+    await g2.moveBy(const Offset(30, 0));
+    await g2.moveBy(const Offset(70, 0));
+    await shot(tester, 'day_run_scrub');
+    await g2.up();
+    await tester.tap(find.text('Show on map'));
+    await shot(tester, 'day_run_on_map');
+
+    // The map full screen, stepping to the next lift.
+    await tester.tapAt(tester.getCenter(find.byType(SkiMap)));
+    await shot(tester, 'day_map_full');
+    await tester.tap(find.byTooltip('Next run or lift'));
+    await shot(tester, 'day_map_full_next');
+  }, skip: skipShots != null);
+
+  testWidgets('day screen: small phone, large text', (tester) async {
+    shotPhone(tester, size: const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final s = await makeShotApp(tester);
+    s.tracking.day = named(syntheticDayAnalysis());
+    await pumpShot(tester, DayScreen(day: s.tracking.day.day));
+    await shot(tester, 'day_small_top');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -640));
+    await shot(tester, 'day_small_chart');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -480));
+    await shot(tester, 'day_small_runs');
+    await tester.ensureVisible(find.text('Jerusalem · Biolley'));
+    await tester.pump();
+    await tester.tap(find.text('Jerusalem · Biolley'));
+    await shot(tester, 'day_small_run_detail');
+  }, skip: skipShots != null);
+
+  testWidgets('day screen: 25 runs, one run, live', (tester) async {
+    shotPhone(tester);
+    final s = await makeShotApp(tester);
+    s.tracking.day = named(longDay(6));
+    await pumpShot(tester, DayScreen(day: s.tracking.day.day));
+    await shot(tester, 'day_long_top');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -560));
+    await shot(tester, 'day_long_chart');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+    await shot(tester, 'day_long_runs');
+
+    s.tracking.day = tinyDay();
+    await pumpShot(tester, DayScreen(key: UniqueKey(), day: s.tracking.day.day));
+    await shot(tester, 'day_tiny');
+
+    // Today, still recording.
+    final live = named(dayOn(DateTime.now()));
+    startFakeRecording(s, live);
+    await pumpShot(tester, DayScreen(key: UniqueKey(), day: live.day));
+    await shot(tester, 'day_live');
+  }, skip: skipShots != null);
+
+  testWidgets('share card', (tester) async {
+    // The card at its export size: 360 x 450 at 3x is the 1080 x 1350 PNG.
+    tester.view.physicalSize = ShareCard.size * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final s = await makeShotApp(tester);
+    final day = named(syntheticDayAnalysis());
+    s.tracking.day = day;
+    final date = dayFromKey(day.day);
+    await pumpShot(tester, ShareCard(profile: DayProfile.of(day.sessions), stats: day.stats, date: date));
+    await shot(tester, 'share_card');
+    final long = longDay(6);
+    await pumpShot(tester, ShareCard(profile: DayProfile.of(long.sessions), stats: long.stats, date: date));
+    await shot(tester, 'share_card_long');
+    final tiny = tinyDay();
+    await pumpShot(tester, ShareCard(profile: DayProfile.of(tiny.sessions), stats: tiny.stats, date: date));
+    await shot(tester, 'share_card_tiny');
+
+    // And as the user meets it: the preview sheet over the day.
+    tester.view.physicalSize = const Size(412, 892) * 2;
+    tester.view.devicePixelRatio = 2;
+    await pumpShot(tester, DayScreen(day: day.day));
+    await tester.tap(find.byTooltip('Share a picture of this day'));
+    await shot(tester, 'share_sheet');
   }, skip: skipShots != null);
 }

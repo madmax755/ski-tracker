@@ -1,15 +1,19 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
+import 'package:skitracker/core/geoid.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
+import 'package:skitracker/services/barometer.dart';
+import 'package:skitracker/services/diagnostics.dart';
 import 'package:skitracker/services/recorder.dart';
 import 'package:skitracker/services/recorder_link.dart';
 import 'package:skitracker/services/tracking_service.dart';
@@ -19,7 +23,26 @@ class FakeDb implements AppDatabase {
   final Map<int, List<TrackPoint>> points = {};
   final Map<int, int?> ended = {};
   final Map<int, int> summaries = {};
+  final List<EventRow> log = [];
+  final Map<int, double> altOffsets = {};
+  bool failEvents = false;
+
+  bool failAltOffset = false;
+
+  @override
+  Future<void> setSessionAltOffset(int id, double metres) async {
+    if (failAltOffset) throw StateError('read-only');
+    altOffsets[id] = metres;
+  }
   int _nextId = 1;
+
+  @override
+  Future<void> insertEvent(int t, String source, String kind, String message) async {
+    if (failEvents) throw StateError('events table gone');
+    log.add(EventRow(t, source, kind, message));
+  }
+
+  Iterable<String> logged(String kind) => log.where((e) => e.kind == kind).map((e) => e.message);
 
   @override
   Future<int> createSession(int startedAt) async {
@@ -35,7 +58,7 @@ class FakeDb implements AppDatabase {
   @override
   Future<SessionRow?> activeSession() async {
     for (final id in ended.keys.toList().reversed) {
-      if (ended[id] == null) return SessionRow(id, 0, null);
+      if (ended[id] == null) return SessionRow(id, 0, null, altOffset: altOffsets[id]);
     }
     return null;
   }
@@ -43,8 +66,13 @@ class FakeDb implements AppDatabase {
   @override
   Future<int?> lastPointTime(int sessionId) async => points[sessionId]!.isEmpty ? null : points[sessionId]!.last.t;
 
+  bool failInserts = false;
+
   @override
-  Future<void> insertPoint(int sessionId, TrackPoint pt) async => points[sessionId]!.add(pt);
+  Future<void> insertPoint(int sessionId, TrackPoint pt) async {
+    if (failInserts) throw StateError('disk full');
+    points[sessionId]!.add(pt);
+  }
 
   @override
   Future<List<TrackPoint>> pointsForSession(int sessionId, {int afterT = -1}) async =>
@@ -132,6 +160,9 @@ void main() {
   late FakeDb db;
   late AppSettings settings;
   late StreamController<RawFix> gps;
+  late StreamController<double> baro;
+  PressureSource? pressureSource;
+  GeoidModel? geoid;
   late CountingApi api;
   late int t0;
 
@@ -152,6 +183,9 @@ void main() {
         emit: emit,
         supportDir: dir,
         apiFactory: () => api,
+        pressureSource: pressureSource,
+        diagnostics: Diagnostics(db, source: 'service'),
+        geoid: geoid,
       );
 
   Future<void> feed(Iterable<RawFix> fixes) async {
@@ -168,6 +202,9 @@ void main() {
     settings = AppSettings();
     await settings.load();
     gps = StreamController<RawFix>.broadcast();
+    baro = StreamController<double>.broadcast();
+    pressureSource = null;
+    geoid = null;
     api = CountingApi();
     // Recent timestamps: the recorder refuses fixes replayed from long ago.
     t0 = DateTime.now().millisecondsSinceEpoch - 100000;
@@ -230,7 +267,310 @@ void main() {
     });
   });
 
+  group('Recorder barometer', () {
+    Future<void> reading(double hPa) async {
+      baro.add(hPa);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+
+    test('the latest pressure goes into every stored fix, its event and the database', () async {
+      pressureSource = () => baro.stream;
+      final events = <Map<String, Object?>>[];
+      final r = recorder(events.add);
+      await r.start();
+      await feed([fix(0)]); // no reading yet
+      await reading(742.5);
+      await feed([fix(1)]);
+      await reading(742.1);
+      await reading(5000); // glitch: ignored
+      await feed([fix(2), fix(3, accuracy: 90)]);
+      final sid = r.sessionId!;
+      expect(db.points[sid]!.map((p) => p.pressure), [-1, 742.5, 742.1]);
+      final fixes = events.where((e) => e['e'] == RecorderEvents.fix).toList();
+      expect(fixes.map((e) => e['prs']), [-1, 742.5, 742.1, 742.1]);
+      expect(RecorderEvents.pointOf(fixes[1]).pressure, 742.5);
+      expect(db.logged(DiagKind.barometer).single, 'Barometer working, first reading 742.5 hPa');
+      await r.stop();
+      expect(baro.hasListener, isFalse);
+      expect(db.logged(DiagKind.recStop).single, contains('3 stored by this recorder (2 with pressure)'));
+    });
+
+    test('an event from a recorder that sends no pressure still reads', () {
+      final e = RecorderEvents.fixEvent(const TrackPoint(t: 1, lat: 2, lon: 3, alt: 4), stored: true, count: 1)..remove('prs');
+      expect(RecorderEvents.pointOf(e).pressure, -1);
+    });
+
+    test('a phone without a barometer records exactly as before', () async {
+      pressureSource = () => Stream<double>.error(Exception('NO_SENSOR'));
+      final r = recorder((_) {});
+      await r.start();
+      await feed([fix(0), fix(1), fix(2)]);
+      expect(db.points[r.sessionId!]!.map((p) => p.pressure), [-1, -1, -1]);
+      expect(db.logged(DiagKind.barometer).single, contains('unavailable: Exception: NO_SENSOR'));
+      await r.stop();
+    });
+
+    test('a barometer source that throws on start, or dies mid-recording, never stops the recording', () async {
+      pressureSource = () => throw StateError('no plugin');
+      var r = recorder((_) {});
+      await r.start();
+      await feed([fix(0), fix(1)]);
+      expect(db.points[r.sessionId!], hasLength(2));
+      expect(db.logged(DiagKind.barometer).single, contains('no plugin'));
+      await r.stop();
+
+      pressureSource = () => baro.stream;
+      r = recorder((_) {});
+      await r.start();
+      await reading(800);
+      await feed([fix(2)]);
+      baro.addError(Exception('sensor lost'));
+      await feed([fix(3), fix(4)]);
+      expect(db.points[r.sessionId!]!.map((p) => p.pressure), [800, 800, 800]);
+      expect(db.logged(DiagKind.barometer).last, contains('sensor lost'));
+      await r.stop();
+    });
+  });
+
+  group('Recorder altitude correction', () {
+    final model = GeoidModel.parse(ByteData.sublistView(File('assets/geoid/egm96_30min.bin').readAsBytesSync()));
+    // What the model says for where the test fixes are.
+    final here = (model.undulation(45.30, 6.54) * 10).round() / 10;
+
+    test('without a geoid model (iPhone) the platform altitude is stored as it is', () async {
+      final r = recorder((_) {});
+      await r.start();
+      await feed([fix(0), fix(1)]);
+      expect(db.points[r.sessionId!]!.map((p) => p.alt), [2500, 2497]);
+      expect(db.altOffsets[r.sessionId!], 0);
+      await r.stop();
+    });
+
+    test('with the model the geoid height at the first fix is subtracted for the whole recording', () async {
+      geoid = model;
+      expect(here, closeTo(52.5, 1));
+      final r = recorder((_) {});
+      await r.start();
+      await feed([for (int i = 0; i < 20; i++) fix(i)]);
+      final sid = r.sessionId!;
+      expect(db.points[sid]!.first.alt, closeTo(2500 - here, 1e-9));
+      expect(db.points[sid]!.last.alt, closeTo(2500 - 19 * 3 - here, 1e-9));
+      expect(db.altOffsets[sid], here);
+      expect(db.logged(DiagKind.altitude).single,
+          startsWith('Altitude correction for recording #$sid: ${here.toStringAsFixed(1)} m (automatic'));
+      await r.stop();
+    });
+
+    test('a first fix that is rejected (a stale position from elsewhere) does not set the correction', () async {
+      geoid = model;
+      final r = recorder((_) {});
+      await r.start();
+      await feed([
+        // Cached by the OS at the last place the phone had a fix: far away, and too old.
+        RawFix(t: t0 - 600000, lat: 0, lon: 0, alt: 10, speed: 0, heading: 0, accuracy: 5),
+        fix(0, accuracy: 80), // too inaccurate
+        for (int i = 1; i < 5; i++) fix(i),
+      ]);
+      final sid = r.sessionId!;
+      expect(db.altOffsets[sid], here);
+      expect(db.points[sid]!.first.alt, closeTo(2500 - 3 - here, 1e-9));
+      expect(db.logged(DiagKind.altitude), hasLength(1));
+      await r.stop();
+    });
+
+    test('a value typed into Settings overrides the model, and clearing it brings the model back', () async {
+      geoid = model;
+      await settings.setGeoidOffset(40);
+      var r = recorder((_) {});
+      await r.start();
+      await feed([fix(0)]);
+      expect(db.points[r.sessionId!]!.single.alt, 2460);
+      expect(db.logged(DiagKind.altitude).single, contains('40.0 m (fixed value from Settings)'));
+      await r.stop();
+
+      await settings.setGeoidOffset(null);
+      expect(settings.geoidOffsetIsManual, isFalse);
+      r = recorder((_) {});
+      await r.start();
+      await feed([fix(1)]);
+      expect(db.points[r.sessionId!]!.single.alt, closeTo(2497 - here, 1e-9));
+      await r.stop();
+    });
+
+    test('a continued recording keeps the correction it started with', () async {
+      geoid = model;
+      var r = recorder((_) {});
+      await r.start();
+      await feed([fix(0)]);
+      final sid = r.sessionId!;
+      await r.stop(endSession: false);
+      // The setting changes while the recorder is away.
+      await settings.setGeoidOffset(10);
+      r = recorder((_) {});
+      await r.start();
+      await feed([fix(1)]);
+      expect(db.points[sid]!.map((p) => p.alt), [closeTo(2500 - here, 1e-9), closeTo(2497 - here, 1e-9)]);
+      expect(db.logged(DiagKind.altitude), hasLength(1));
+      await r.stop();
+    });
+
+    test('a recording begun by a build that did not note its correction continues with the setting', () async {
+      await settings.setGeoidOffset(51);
+      var r = recorder((_) {});
+      await r.start();
+      await feed([fix(0)]);
+      final sid = r.sessionId!;
+      await r.stop(endSession: false);
+      db.altOffsets.clear(); // as the old build left it
+      await settings.setGeoidOffset(null);
+      await settings.setGeoidOffset(51);
+      geoid = model;
+      r = recorder((_) {});
+      await r.start();
+      await feed([fix(1)]);
+      expect(db.points[sid]!.map((p) => p.alt), [2449, 2446]);
+      await r.stop();
+    });
+
+    test('the correction not being saved does not stop the recording', () async {
+      geoid = model;
+      db.failAltOffset = true;
+      final r = recorder((_) {});
+      await r.start();
+      await feed([fix(0), fix(1)]);
+      expect(db.points[r.sessionId!], hasLength(2));
+      expect(db.logged(DiagKind.dbError).single, contains('altitude correction'));
+      await r.stop();
+    });
+  });
+
+  group('Recorder diagnostics', () {
+    test('logs who started and stopped, and resumes are told apart from new recordings', () async {
+      var r = recorder((_) {});
+      await r.start(by: 'the app');
+      await feed([fix(0), fix(1)]);
+      await r.stop(endSession: false, by: 'Android (service destroyed)');
+      r = recorder((_) {});
+      await r.start(by: 'Android (service restart)');
+      await r.stop(by: 'Stop on the notification');
+      expect(db.logged(DiagKind.recStart).single, 'Recording #1 started by the app');
+      expect(db.logged(DiagKind.recResume).single, startsWith('Recording #1 continued by Android (service restart): 2 points so far'));
+      final stops = db.logged(DiagKind.recStop).toList();
+      expect(stops[0], startsWith('Recording #1 left open by Android (service destroyed)'));
+      expect(stops[1], startsWith('Recording #1 ended by Stop on the notification'));
+      expect(db.log.every((e) => e.source == 'service'), isTrue);
+    });
+
+    test('a long pause between stored fixes is logged once with what happened meanwhile; rejected fixes are only counted',
+        () async {
+      final r = recorder((_) {});
+      await r.start();
+      await feed([fix(0), fix(1)]);
+      await feed([for (int i = 2; i < 40; i++) fix(i, accuracy: 55 + i.toDouble())]);
+      await r.tick();
+      await r.tick();
+      await feed([fix(1), fix(70), fix(71)]);
+      final gaps = db.logged(DiagKind.gap).toList();
+      expect(gaps, hasLength(1));
+      expect(gaps.single, startsWith('No stored fix for 1 min 09 s, moved '));
+      expect(gaps.single, contains('meanwhile 39 fixes rejected (38 too inaccurate, best 57 m; 1 out of order)'));
+      expect(gaps.single, contains('recorder ran about 10 s of it'));
+      // 41 rejected or ordinary fixes, one line.
+      expect(db.log.map((e) => e.kind), [DiagKind.recStart, DiagKind.altitude, DiagKind.gap]);
+      await r.stop();
+      expect(db.logged(DiagKind.recStop).single, contains('4 stored by this recorder'));
+      expect(db.logged(DiagKind.recStop).single, contains('39 rejected (38 too inaccurate, best 57 m; 1 out of order)'));
+    });
+
+    test('a pause that spans a recorder restart says so', () async {
+      var r = recorder((_) {});
+      await r.start();
+      await feed([fix(0)]);
+      await r.stop(endSession: false);
+      r = recorder((_) {});
+      await r.start();
+      await feed([fix(80)]);
+      expect(db.logged(DiagKind.gap).single, contains('the recorder was restarted in between'));
+      await r.stop();
+    });
+
+    test('location stream failures and restarts are logged, repeats are throttled', () async {
+      final r = recorder((_) {});
+      await r.start();
+      for (int i = 0; i < 5; i++) {
+        gps.addError(Exception('LOCATION_SERVICES_NOT_AVAILABLE'));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(db.logged(DiagKind.gpsError).single, contains('LOCATION_SERVICES_NOT_AVAILABLE'));
+      await feed([fix(0)]);
+      expect(db.points[r.sessionId!], hasLength(1));
+      await r.stop();
+    });
+
+    test('low battery is logged once per level', () async {
+      final r = recorder((_) {});
+      await r.start();
+      for (final level in [80, 21, 20, 19, 18, 10, 9, 4, 3, 60, 15]) {
+        await r.tick(batteryPercent: level);
+      }
+      expect(db.logged(DiagKind.battery), [
+        'Battery low: 20 %',
+        'Battery low: 10 %',
+        'Battery low: 4 %',
+        'Battery low: 15 %',
+      ]);
+      await r.stop();
+    });
+
+    test('a storage failure is logged and reported, and later fixes are still stored', () async {
+      final events = <Map<String, Object?>>[];
+      final r = recorder(events.add);
+      await r.start();
+      db.failInserts = true;
+      await feed([fix(0), fix(1)]);
+      db.failInserts = false;
+      await feed([fix(2)]);
+      expect(db.points[r.sessionId!]!.map((p) => p.t), [t0 + 2000]);
+      expect(db.logged(DiagKind.dbError).single, contains('disk full'));
+      expect(events.where((e) => e['e'] == RecorderEvents.problem).last['msg'], contains('2 points could not be saved'));
+      await r.stop();
+      expect(db.logged(DiagKind.recStop).single, contains('2 POINTS COULD NOT BE SAVED'));
+    });
+
+    test('a log that cannot be written never disturbs the recording', () async {
+      db.failEvents = true;
+      final r = recorder((_) {});
+      await r.start();
+      await feed([fix(0), fix(70)]);
+      await r.tick(batteryPercent: 3);
+      expect(db.points[r.sessionId!], hasLength(2));
+      await r.stop();
+      expect(db.ended.values.single, isNotNull);
+      expect(db.log, isEmpty);
+    });
+  });
+
   group('TrackingService', () {
+    test('the pressure of live fixes reaches the UI', () async {
+      pressureSource = () => baro.stream;
+      final link = FakeServiceLink(recorder);
+      final ui = TrackingService(db, settings, link: link, diagnostics: Diagnostics(db, source: 'app'));
+      await ui.init();
+      // The recorder starts without the UI having asked (as after a service restart).
+      await link.start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(ui.isRecording, isTrue);
+      baro.add(701.2);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await feed([fix(0), fix(1)]);
+      expect(ui.lastFix!.pressure, 701.2);
+      expect(ui.todayAnalysis.rawPointCount, 2);
+      expect(db.log.where((e) => e.source == 'app').single.message, contains('although the app did not start it'));
+      await ui.stop();
+      expect(db.log.where((e) => e.source == 'app').map((e) => e.message), contains('STOP pressed'));
+      ui.dispose();
+    });
+
     test('picks the recording up from the database after the UI was away', () async {
       final link = FakeServiceLink(recorder);
       // A recording is running in the service.
