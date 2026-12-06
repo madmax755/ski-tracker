@@ -16,6 +16,8 @@ import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/track_screen.dart';
 
+import 'support/fake_phone.dart';
+
 /// Renders the recording screen (idle / READY state) and writes a PNG to
 /// [outPath] for visual review. Not a golden test: nothing is compared and no
 /// PNG lives in git.
@@ -52,6 +54,20 @@ void main() {
 
   testWidgets('track screen screenshot (idle)', (tester) async {
     SharedPreferences.setMockInitialValues({});
+    // Location on, permission granted, precise: the screen reports READY.
+    const geolocator = MethodChannel('flutter.baseflow.com/geolocator');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      geolocator,
+      (call) async => switch (call.method) {
+        'isLocationServiceEnabled' => true,
+        'checkPermission' => 2,
+        'getLocationAccuracy' => 1,
+        _ => null,
+      },
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(geolocator, null));
+    // The phone the background checklist asks: everything granted.
+    usePhone(fakePhone());
     late App app;
     await tester.runAsync(() async {
       await _loadFonts();

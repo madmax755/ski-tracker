@@ -7,8 +7,11 @@ dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`), Node 20+.
 - State lives in memory with an atomic JSON snapshot (`DATA_DIR/state.json`, written every 30 s when
   something changed and on SIGTERM/SIGINT), so a restart does not drop groups.
 - Data is short-lived: latest position + a 15 min trail per member; positions older than 2 h are
-  dropped, members idle for 3 days are removed, groups with no writes for 14 days are removed.
+  dropped (and the member's day summary with them), a meet-up point goes after about 3 h, a quick
+  status after 30 min, members idle for 3 days are removed, groups with no writes for 14 days are
+  removed.
 - Plain HTTPS JSON polling (no WebSockets) so it behaves on patchy mobile data.
+- Every addition to the API is optional in both directions: see [Compatibility](#compatibility).
 
 ## Configuration (environment)
 
@@ -20,9 +23,12 @@ dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`), Node 20+.
 | `TRUST_PROXY` | `1` | `1`: rate-limit on the `X-Real-IP` header (set by nginx). Set `0` if the server is exposed directly, otherwise clients can spoof the header |
 | `MAX_MEMBERS_PER_GROUP` | `30` | Member cap per group |
 | `MAX_GROUPS` | `5000` | Total group cap |
+| `APP_URL` | *(none)* | Optional `https://` link shown on the invite page as "Get the app" |
 
-Rate limits per client IP: 10 group creations / hour, 30 joins / 10 min, 60 failed auth attempts /
-10 min (then all group requests from that IP get 429 until the window ends), 600 requests / min overall.
+Rate limits per client IP: 10 group creations / hour, 30 joins / 10 min, 60 invite page views /
+10 min, 60 failed auth attempts / 10 min (then all group requests from that IP get 429 until the
+window ends), 600 requests / min overall. Per member (so phones behind one chalet Wi-Fi do not share
+them): 20 meet-up changes / 10 min, 30 status changes / 10 min.
 
 ## API
 
@@ -53,13 +59,16 @@ Body: `{"code": "7kq2 m4xd", "name": "Sam"}` (`name` 1–32 chars, required)
 
 Errors: `400 bad_code|bad_name`, `404 no_such_group`, `409 group_full`, `429 rate_limited`.
 
-### `GET /api/groups/{code}/members[?trail=1]` – list members
+### `GET /api/groups/{code}/members[?trail=1[&trailSince=ms]]` – list members
 Needs the group token.
 
 ```json
 {
   "serverTime": 1796470000000,
+  "features": ["trail", "stats", "meetup", "status", "invite"],
   "group": {"code": "7KQ2-M4XD", "name": "Menuires crew"},
+  "meetup": {"lat": 45.2936, "lon": 6.5106, "label": "Masse 1 top", "time": 1796472000000,
+             "by": "0f9e8d7c6b5a", "byName": "Sam", "at": 1796469000000, "expiresAt": 1796479800000},
   "members": [
     {
       "id": "a1b2c3d4e5f6",
@@ -69,19 +78,36 @@ Needs the group token.
       "battery": 71,
       "position": {"t": 1796469989000, "lat": 45.3212, "lon": 6.5412, "alt": 2104.5,
                    "speed": 13.2, "heading": 181, "accuracy": 6, "battery": 71, "state": "skiing"},
+      "stats": {"day": 20261207, "runs": 7, "vertical": 4210, "distance": 23850, "topSpeed": 21.37,
+                "at": 1796469990000},
+      "status": {"text": "Lunch at Chalet 2000", "at": 1796469000000, "expiresAt": 1796470800000},
       "trail": [{"t": 1796469900000, "lat": 45.33, "lon": 6.54, "state": "lift"}]
     }
   ]
 }
 ```
 
+This member list is also the reply to every write below (positions, meet-up, status), so a client
+rarely needs to ask for it separately.
+
 - `lastSeen` is the **server** time of the member's last post; compare with `serverTime` for "2 min ago"
   (immune to wrong phone clocks). `position.t` is the phone's GPS fix time (clamped to server time).
-- `position` is `null` if the member has not posted in the last 2 h. `trail` only with `?trail=1`.
+- `position` is `null` if the member has not posted in the last 2 h.
 - `state`: `idle | skiing | lift | unknown`.
+- `features`: what this server can do. A client should offer meet-up, status and the invite link
+  only when they are listed (a server from before this list existed sends no `features` at all).
+- `meetup`: the group's meeting point or `null` (see below). `stats`: the member's day summary or
+  `null` (see positions). `status`: the member's quick status or `null` (see below). `at` and
+  `expiresAt` are server times.
+- `trail` only with `?trail=1`: the member's last 15 minutes (at most 60 points), oldest first.
+  With `&trailSince=<ms>` only the points the server **received** at or after that server time are
+  sent: pass the `serverTime` of your previous answer and merge what comes back into what you hold
+  (by `t`), dropping points older than 15 min. A phone that uploads a backlog after a dead zone is
+  covered, because the filter is on arrival time, not fix time. Invalid values mean "everything".
 
 ### `POST /api/groups/{code}/members/{memberId}/positions` – post position(s)
-Needs group token + member secret. Body: `{"positions": [ ... ]}` (1–20 items) or `{"position": {...}}`.
+Needs group token + member secret. Body: `{"positions": [ ... ]}` (1–20 items) or `{"position": {...}}`,
+optionally with `"stats": {...}`.
 
 Position: `{"t": ms, "lat": -90..90, "lon": -180..180}` required; optional (nullable) `alt` (m),
 `speed` (m/s, 0–200), `heading` (0–360), `accuracy` (m), `battery` (0–100), `state`.
@@ -90,11 +116,102 @@ The newest item (by `t`) becomes the latest position unless the server already h
 and `battery` are always taken from the newest item sent (so re-sending an old fix works as an "I am
 still here, now idle" heartbeat). Items from the last 15 min are added to the trail.
 
+Stats (optional, for the group leaderboard): the member's day so far.
+`{"day": 20261207, "runs": 7, "vertical": 4210, "distance": 23850, "topSpeed": 21.37}`
+
+| Field | Meaning | Range |
+| --- | --- | --- |
+| `day` (required) | the phone's local calendar day the numbers belong to, as the integer `yyyymmdd` | a real date, 2000–2199 |
+| `runs` | runs so far | 0–999 |
+| `vertical` | metres of descent skied | 0–200 000 |
+| `distance` | metres skied | 0–2 000 000 |
+| `topSpeed` | m/s | 0–200 |
+
+The four numbers are optional and nullable. The server keeps the latest summary per member (a post
+without `stats` leaves it as it was), returns it as the member's `stats` with `at` = the server time
+it arrived, and forgets it together with the position (2 h after the last one, or when the member
+leaves). Clients rank only summaries whose `day` is the day they are showing.
+
 `200 {"ok":true,"accepted":2,"serverTime":...,"group":{...},"members":[...]}` – the reply contains the
 member list, so a tracking client needs just this one request per cycle.
 
-Errors: `400 bad_positions|bad_position|batch_too_large`, `401 unauthorized`, `403 forbidden`,
-`403 member_gone` (the member was purged or left: join again), `413 body_too_large`.
+Errors: `400 bad_positions|bad_position|batch_too_large|bad_stats`, `401 unauthorized`, `403 forbidden`,
+`403 member_gone` (the member was purged or left: join again), `413 body_too_large`. A request with
+a bad `stats` changes nothing; send the positions again without it.
+
+### `PUT /api/groups/{code}/members/{memberId}/meetup` – set the group's meet-up point
+Group token + member secret (`POST` works too). Any member can set it; there is one per group and a
+new one replaces the old.
+
+Body: `{"lat": 45.2936, "lon": 6.5106, "label": "Masse 1 top", "time": 1796472000000}`
+
+- `lat`, `lon` required. `label` optional: a short place name, cleaned like a member name and cut to
+  40 characters; blank means none.
+- `time` optional: when to meet, epoch ms, from 15 min ago (slack for phone clocks) to 12 h ahead.
+- It expires by itself 3 h after it was set, or 1 h after `time` if that is later.
+
+`200 {"ok":true, ...member list...}` with `meetup` = `{lat, lon, label, time, by, byName, at, expiresAt}`
+(`by`/`byName`: the member who set it; the name follows renames and is kept if they leave).
+
+Errors: `400 bad_meetup`, `401`/`403` as for positions, `429 rate_limited`.
+
+### `DELETE /api/groups/{code}/members/{memberId}/meetup` – clear it
+Group token + member secret. Any member may clear it, not only the one who set it.
+`200 {"ok":true, ...member list...}` with `"meetup": null` (also when there was none).
+
+### `PUT /api/groups/{code}/members/{memberId}/status` – quick status
+Group token + member secret (`POST` works too). A short message from this member to the group, such
+as "At the top of Masse 1", "Lunch at Chalet 2000" or "Heading down".
+
+Body: `{"text": "Lunch at Chalet 2000", "ttlMin": 45}` – `text` 1–60 characters (cleaned like a
+name); `ttlMin` optional, 1–240, default 30.
+
+`200 {"ok":true, ...member list...}` where this member has `status` = `{text, at, expiresAt}`. It
+replaces the member's previous status and disappears at `expiresAt`. It does not touch `lastSeen`
+or the position. `DELETE` on the same URL clears it.
+
+Errors: `400 bad_status`, `401`/`403` as for positions, `429 rate_limited`.
+
+### `GET /j/{code}` – invite page (HTML)
+The page behind an invite link such as `https://ski-tracker.maxkendall.com/j/7KQ2-M4XD`: it shows the
+code large with a copy button and the three steps to join. No authentication.
+
+- The server does not look the group up, so the page is the same whether or not the code exists:
+  it reveals nothing about any group, and visiting it creates nothing. Joining still goes through
+  `POST /api/groups/join` from the app.
+- The code is shown normalised (`/j/7kq2m4xd` shows `7KQ2-M4XD`). Something that cannot be a code
+  gets a `404` page explaining what a code looks like; nothing from the URL is echoed.
+- One self-contained document: no external scripts, styles, fonts or images, and nothing is
+  loaded after it. Works without JavaScript (the code is selectable; only the copy button needs it).
+- Headers: `Content-Security-Policy` (`default-src 'none'`, the one inline style and script allowed
+  by hash, `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'none'`),
+  `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex, nofollow` (the code is in the URL),
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Cache-Control: no-store`,
+  `Cross-Origin-Opener-Policy`, `Permissions-Policy`. HSTS belongs in nginx, which terminates TLS.
+- Limited to 60 views / 10 min per client IP (`429` page with `Retry-After`), on top of the overall
+  limit. `GET` and `HEAD` only.
+- Set `APP_URL` to add a "Get the app" link.
+
+### Compatibility
+
+Phones in the field are not all on the same app version, and the server may be older or newer than
+any of them. The rules that keep that working:
+
+- **Additions only.** New things are new optional request fields, new response fields and new routes.
+  Nothing that existed changes meaning, type or status code.
+- **Older app, newer server.** Old requests are valid as they are. Answers carry extra fields
+  (`features`, `meetup`, `stats`, `status`) that an older app does not read.
+- **Newer app, older server.** Extra request fields (`stats`, `trailSince`) are ignored by a server
+  that does not know them. The answer then lacks `features`, which is how the app knows not to offer
+  meet-up, status or the invite link. A call to a route the server does not have gets
+  `404 {"error":"not_found"}`: a permanent answer the app treats as "not supported here" and does
+  not retry.
+- **Snapshots.** `state.json` stays `version: 1`; everything added is optional on load. A file
+  written by the previous server loads here, and a file written here loads in the previous server
+  (which ignores what it does not know), so a release can be rolled back.
+
+`test/compat.test.js` checks all of this against `test/fixtures/server-v1.js`, a frozen copy of the
+server as deployed before these additions.
 
 ### `PATCH /api/groups/{code}/members/{memberId}` – rename
 Group token + member secret. Body `{"name": "New name"}` → `200 {"ok":true,"name":"New name"}`
@@ -123,6 +240,9 @@ PORT=4000 DATA_DIR=/tmp/ski node server/server.js
 node --test server/test/*.test.js
 ```
 
+`server.test.js` covers the original API, `features.test.js` trails-since, stats, meet-up, status and
+the invite page, `compat.test.js` old and new versions against each other.
+
 ## Simulator
 
 Drives N fake phones through create → join → post → poll and asserts that everyone sees everyone
@@ -134,7 +254,9 @@ node server/tools/simulate.js http://127.0.0.1:3077 --clients 4 --rounds 10 --in
 ```
 
 It creates one group per run (counts against the 10 creates/hour limit) and leaves it at the end
-(`--keep` to skip that).
+(`--keep` to skip that). Against a server that lists them in `features` it also exercises day stats,
+incremental trails, the meet-up point, quick statuses and the invite page; against an older server
+it says which of those it skipped.
 
 ## Deploy
 
@@ -153,6 +275,10 @@ journalctl -u ski-tracker -n 20 --no-pager
 
 `--exclude data/` matters if `DATA_DIR` is inside the install directory: it keeps the snapshot. On
 restart the server gets SIGTERM, writes a final snapshot and reloads it on start, so groups survive.
+
+Nothing else is needed for an update: no new dependency, no data migration, and the nginx `location /`
+below already passes the invite page (`/j/...`) through. Optional: add `APP_URL=https://...` to
+`/etc/ski-tracker.env` for a "Get the app" link on the invite page.
 
 First-time setup, for reference:
 
@@ -212,13 +338,16 @@ The app stays far below that limit by construction (`lib/core/friends/friend_syn
 | Traffic | Rate |
 | --- | --- |
 | Position post while recording | 1 every 20 s (every 60 s under 20 % battery) |
-| Member list while the map or Friends tab is open | 1 every 20 s |
+| Member list while the map or Friends tab is open | 1 every 20 s (with trails: the first answer carries each member's 15 min, later ones only new points) |
+| Day summary for the leaderboard | rides on the position post (about 70 bytes), no extra request |
+| Meet-up point, quick status | 1 request each time the user sets or clears one |
 | Retries after a failure | exponential backoff: 5 s, 10 s, … capped at 5 min |
 | After being offline | the backlog goes out as **one** request with the newest 5 positions (about 1 kB); the rest is dropped on the phone |
 
 On top of that each of the two senders (recorder, screens) has a hard floor of 3 s between any two
 requests, so a phone cannot exceed about 0.7 requests/s even in the worst case and normally sends
-about 0.1/s. A 429 from nginx (which has no JSON body) is treated like any other failure: back off
+about 0.1/s. The only requests outside that floor are the ones a person makes by hand (setting a
+meet-up point or a status), which the server limits per member. A 429 from nginx (which has no JSON body) is treated like any other failure: back off
 and retry. Several phones behind one NAT (chalet Wi-Fi) share the per-IP budget: 20 phones are still
 only about 2 requests/s.
 

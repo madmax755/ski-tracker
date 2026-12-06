@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'geo.dart';
+import 'lift_lines.dart';
 import 'track_point.dart';
 
 /// What the skier is doing.
@@ -60,8 +61,10 @@ class ClassifierConfig {
   /// Movement is judged on net displacement over this long either side.
   final int idleWindowMs;
 
-  /// A longer pause in a climb still counts as one lift (the lift stopped) as
-  /// long as the rider did not move more than [liftStoppageMaxMoveM] meanwhile.
+  /// A longer pause in a climb still counts as one lift as long as the rider
+  /// did not move more than [liftStoppageMaxMoveM] meanwhile (the lift
+  /// stopped), or stayed on the straight line of the lift without dropping
+  /// [minRunVerticalM] (a flat stretch, a dip over a ridge, a crawl).
   final int liftStoppageMergeGapMs;
   final double liftStoppageMaxMoveM;
 
@@ -98,6 +101,14 @@ class ClassifierConfig {
   /// speed in a straight line on a slope this steep is only possible in a
   /// cabin; gentle cat tracks, where skiers do glide steadily, are excluded.
   final double downLiftMinGrade;
+
+  /// A skier has no engine: the speed at a fix cannot exceed what the speed
+  /// [speedGainMinMs]..[speedGainMaxMs] earlier plus the height lost since
+  /// then gives in free fall. [speedGainSlackM] of extra height allows for
+  /// altitude error and skating.
+  final int speedGainMinMs;
+  final int speedGainMaxMs;
+  final double speedGainSlackM;
 
   const ClassifierConfig({
     this.maxAccuracyM = 40,
@@ -136,6 +147,9 @@ class ClassifierConfig {
     this.downLiftMinStraightness = 0.99,
     this.downLiftMaxLateralM = 12,
     this.downLiftMinGrade = 0.15,
+    this.speedGainMinMs = 10000,
+    this.speedGainMaxMs = 30000,
+    this.speedGainSlackM = 10,
   });
 }
 
@@ -162,7 +176,8 @@ class Segment {
   final double startAlt;
   final double endAlt;
 
-  /// Piste or lift name, filled in later from map data when available.
+  /// Piste or lift name. A lift recognised by its mapped line carries that
+  /// line's name; the rest is filled in later from map data when available.
   String? name;
 
   /// Piste difficulty (novice/easy/intermediate/advanced/...) when known.
@@ -318,6 +333,16 @@ class TrackAnalysis {
   final double tailVertRate;
   final double tailSpeed;
 
+  /// When lift lines were used: for each lift in order, the time of the
+  /// newest fix it was decided on, or [undecided] while a pass along a lift
+  /// line that could still change it is under way. Empty otherwise (a lift
+  /// is then decided at its own end). [IncrementalAnalyzer] keeps a lift for
+  /// good only once the recording has run well past this.
+  final List<int> liftDecidedAt;
+
+  /// See [liftDecidedAt]: later than any fix.
+  static const int undecided = 9007199254740991;
+
   const TrackAnalysis({
     required this.points,
     required this.altitude,
@@ -327,6 +352,7 @@ class TrackAnalysis {
     required this.config,
     this.tailVertRate = 0,
     this.tailSpeed = 0,
+    this.liftDecidedAt = const [],
   });
 
   static const empty = TrackAnalysis(
@@ -366,9 +392,13 @@ class TrackAnalysis {
 /// The approach, in order:
 ///  1. Clean: drop inaccurate, out-of-order and teleporting fixes.
 ///  2. Smooth altitude over time (median to kill spikes, then mean).
-///  3. Find lifts: sustained climbs (windowed vertical rate with hysteresis),
-///     merged across short stalls, then validated on vertical gain, duration,
-///     speed and straightness.
+///  3. Find lifts: sustained climbs (windowed vertical rate with hysteresis;
+///     a hole in the recording counts as one step), merged across short
+///     stalls and flat or dipping stretches of the same straight line, then
+///     validated on vertical gain, duration, speed and straightness. Given
+///     the mapped lift lines of the area ([LiftLines]), a stretch of track
+///     that rides one of them is a lift from station to station whatever it
+///     climbs, and takes the line's name.
 ///  4. Everything between two lifts is one potential run. It counts as a run when
 ///     its summed descent and distance are meaningful; time spent stopped inside
 ///     it (lunch, waiting, lift queue) is counted as idle, not skiing.
@@ -386,8 +416,9 @@ class MotionClassifier {
     ];
   }
 
-  /// Classify a raw recording.
-  TrackAnalysis analyze(List<TrackPoint> raw) => analyzeClean(clean(raw));
+  /// Classify a raw recording. [lines] are the mapped lift lines of the area
+  /// when they are known; without them lifts are found by their climb alone.
+  TrackAnalysis analyze(List<TrackPoint> raw, {LiftLines? lines}) => analyzeClean(clean(raw), lines: lines);
 
   /// Classify already-cleaned fixes.
   ///
@@ -395,7 +426,7 @@ class MotionClassifier {
   /// smoothing windows, but segments and stats cover [start] onwards, exactly
   /// as if a lift had ended at [start]. [IncrementalAnalyzer] uses this to
   /// re-classify just the recent part of a long recording.
-  TrackAnalysis analyzeClean(List<TrackPoint> pts, {int start = 0}) {
+  TrackAnalysis analyzeClean(List<TrackPoint> pts, {int start = 0, LiftLines? lines}) {
     final n = pts.length;
     if (n == 0) return TrackAnalysis.empty;
     if (start < 0 || start >= n) throw RangeError.range(start, 0, n - 1, 'start');
@@ -426,15 +457,21 @@ class MotionClassifier {
     final hSpeed = List<double>.filled(n, 0);
     final vRate = List<double>.filled(n, 0);
     _windowRates(pts, alt, cum, hSpeed, vRate);
-    final speed = _robustSpeed(pts, cum, hSpeed);
+    final speed = _robustSpeed(pts, alt, cum, hSpeed);
 
-    final lifts = _findLifts(pts, alt, cum, hSpeed, vRate, start);
+    // A track that never comes near a mapped lift is classified exactly as
+    // if there were no map.
+    final onLines = lines == null || lines.isEmpty ? null : lines.project(pts, from: start);
+    final decidedAt = <int>[];
+    final lifts = onLines == null || onLines.isEmpty
+        ? _findLifts(pts, alt, cum, hSpeed, vRate, start)
+        : _findLiftsOnLines(pts, alt, cum, hSpeed, vRate, start, onLines, decidedAt);
     final segments = <Segment>[];
 
     int cursor = start;
     for (final l in lifts) {
       _classifyRegion(pts, alt, cum, speed, cursor, l.start, segments);
-      segments.add(_liftSegment(pts, alt, cum, speed, l.start, l.end));
+      segments.add(_liftSegment(pts, alt, cum, speed, l.start, l.end, name: l.name));
       cursor = l.end;
     }
     _classifyRegion(pts, alt, cum, speed, cursor, n - 1, segments);
@@ -448,6 +485,7 @@ class MotionClassifier {
       config: config,
       tailVertRate: _tailVertRate(pts, alt),
       tailSpeed: _tailSpeed(pts, cum, speed),
+      liftDecidedAt: decidedAt,
     );
   }
 
@@ -577,8 +615,9 @@ class MotionClassifier {
 
   /// Per-fix speed: receiver speed when present, otherwise derived from
   /// positions; then a 5-sample median to remove single-fix spikes, capped by
-  /// the speed implied by the positions around it.
-  List<double> _robustSpeed(List<TrackPoint> pts, List<double> cum, List<double> hSpeed) {
+  /// the speed implied by the positions around it and by what the height
+  /// lost over the preceding seconds can have given.
+  List<double> _robustSpeed(List<TrackPoint> pts, List<double> alt, List<double> cum, List<double> hSpeed) {
     final n = pts.length;
     final rawV = List<double>.filled(n, 0);
     for (int i = 0; i < n; i++) {
@@ -610,6 +649,37 @@ class MotionClassifier {
       }
       if (v > cap) v = cap;
       out[i] = math.min(v, config.maxPlausibleSpeed);
+    }
+    // Twice, so that a bad reading cannot vouch for the next one; not more,
+    // so that a speed still depends only on the fixes of the last minute.
+    return _energyBound(pts, alt, _energyBound(pts, alt, out));
+  }
+
+  /// Positions that jump about (a receiver that reports no accuracy to reject
+  /// them by) imply any speed at all. Whatever the positions say, energy is
+  /// conserved: against every fix a little earlier, the speed now is at most
+  /// the speed then plus a free fall through the height lost since. Looking
+  /// back 10 s and more, an honest reading is far inside this (a skier doing
+  /// 90 km/h loses several times the slack in that time).
+  List<double> _energyBound(List<TrackPoint> pts, List<double> alt, List<double> v) {
+    final out = List<double>.of(v);
+    int lo = 0, hi = 0;
+    for (int i = 0; i < pts.length; i++) {
+      final t = pts[i].t;
+      while (pts[lo].t < t - config.speedGainMaxMs) {
+        lo++;
+      }
+      while (hi < i && pts[hi].t <= t - config.speedGainMinMs) {
+        hi++;
+      }
+      // Some loggers repeat the last altitude for many seconds. One that has
+      // not changed at all in that time says nothing about the height lost.
+      if (hi > lo && pts[hi - 1].alt == pts[i].alt) continue;
+      for (int j = lo; j < hi; j++) {
+        final drop = math.max(0.0, alt[j] - alt[i]);
+        final limit = math.sqrt(v[j] * v[j] + 2 * 9.81 * (drop + config.speedGainSlackM));
+        if (out[i] > limit) out[i] = limit;
+      }
     }
     return out;
   }
@@ -649,14 +719,30 @@ class MotionClassifier {
     bool inLift = false;
     int start = 0, lastUp = 0;
     for (int i = from; i < n; i++) {
+      // A hole in the recording (no sky in a cabin or tunnel, recording
+      // paused or restarted) hides whatever happened in it from the windowed
+      // rates, which only see the fixes on one side. Judge the hole as one
+      // step, on its own average climb and speed, by the same thresholds.
+      bool holeStarts = false, holeContinues = false;
+      if (i > from && pts[i].t - pts[i - 1].t > config.liftExitHoldMs) {
+        final dt = (pts[i].t - pts[i - 1].t) / 1000.0;
+        final rate = (alt[i] - alt[i - 1]) / dt;
+        final v = (cum[i] - cum[i - 1]) / dt;
+        holeStarts = rate >= config.liftEnterVertRate && v >= config.minLiftSpeed;
+        holeContinues = rate >= config.liftExitVertRate && v >= config.minLiftSpeed * 0.5;
+      }
       if (!inLift) {
-        if (vRate[i] >= config.liftEnterVertRate && hSpeed[i] >= config.minLiftSpeed) {
+        if (holeStarts) {
+          inLift = true;
+          start = i - 1;
+          lastUp = i;
+        } else if (vRate[i] >= config.liftEnterVertRate && hSpeed[i] >= config.minLiftSpeed) {
           inLift = true;
           start = i;
           lastUp = i;
         }
       } else {
-        if (vRate[i] >= config.liftExitVertRate && hSpeed[i] >= config.minLiftSpeed * 0.5) {
+        if (holeContinues || (vRate[i] >= config.liftExitVertRate && hSpeed[i] >= config.minLiftSpeed * 0.5)) {
           lastUp = i;
         } else if (pts[i].t - pts[lastUp].t > config.liftExitHoldMs) {
           candidates.add(_Range(start, lastUp));
@@ -682,7 +768,15 @@ class MotionClassifier {
         final shortGap = gapMs <= config.liftMergeGapMs;
         final stoppage =
             gapMs <= config.liftStoppageMergeGapMs && moved <= config.liftStoppageMaxMoveM;
-        if (noDrop && (shortGap || stoppage)) {
+        // A lift does not climb all the way: cables dip over a ridge, drag
+        // lifts and gondolas have flat stretches, cabins crawl through a
+        // mid-station. If the rider stayed on one straight line from the
+        // start of the first climb to the end of the second, and the dip in
+        // between is too small to have been a run, it is still one lift.
+        final sameLine = gapMs <= config.liftStoppageMergeGapMs &&
+            alt[prev.end] - minAlt < config.minRunVerticalM &&
+            _followsStraightLine(pts, prev.start, c.end);
+        if ((noDrop && (shortGap || stoppage)) || sameLine) {
           merged[merged.length - 1] = _Range(prev.start, c.end);
           continue;
         }
@@ -715,24 +809,106 @@ class MotionClassifier {
       for (int k = c.end; k > s && pts[c.end].t - pts[k].t <= 10000; k--) {
         if (alt[k] > alt[e]) e = k;
       }
-      if (e <= s) continue;
-      final gain = alt[e] - alt[s];
-      final durMs = pts[e].t - pts[s].t;
-      final path = cum[e] - cum[s];
-      final net = haversine(pts[s].lat, pts[s].lon, pts[e].lat, pts[e].lon);
-      final avg = path / (durMs / 1000.0);
-      if (gain < config.minLiftVerticalM) continue;
-      if (durMs < config.minLiftDurationMs) continue;
-      if (avg < config.minLiftSpeed || avg > config.maxLiftSpeed) continue;
-      if (path > 0 && net / path < config.minLiftStraightness) continue;
+      if (e <= s || !_climbsLikeALift(pts, alt, cum, s, e)) continue;
       lifts.add(_Range(s, e));
       floor = e;
     }
     return lifts;
   }
 
+  /// Whether the fixes [s]..[e] gain enough height, for long enough, at lift
+  /// speed and straight enough to be a lift on the evidence of the climb.
+  bool _climbsLikeALift(List<TrackPoint> pts, List<double> alt, List<double> cum, int s, int e) {
+    if (e <= s) return false;
+    final gain = alt[e] - alt[s];
+    final durMs = pts[e].t - pts[s].t;
+    final path = cum[e] - cum[s];
+    final net = haversine(pts[s].lat, pts[s].lon, pts[e].lat, pts[e].lon);
+    final avg = path / (durMs / 1000.0);
+    if (gain < config.minLiftVerticalM) return false;
+    if (durMs < config.minLiftDurationMs) return false;
+    if (avg < config.minLiftSpeed || avg > config.maxLiftSpeed) return false;
+    if (path > 0 && net / path < config.minLiftStraightness) return false;
+    return true;
+  }
+
+  /// Lifts when mapped lift lines are known: rides on a line
+  /// ([TrackOnLines.rides]) together with the climbs of [_findLifts].
+  ///
+  /// Works forwards one lift at a time and starts afresh from the end of
+  /// each, so that what comes after a lift never depends on what came before
+  /// it ([IncrementalAnalyzer] relies on that).
+  ///
+  /// A ride is a lift from where the rider starts moving along the line to
+  /// where they stop, however little of that climbs. Climbing found right
+  /// before or after it that would be a lift in its own right is the same
+  /// lift (the track strayed from the mapped line), unless it belongs to the
+  /// next ride. Climbs with no ride on them are lifts as they always were.
+  ///
+  /// [decidedAt] receives [TrackAnalysis.liftDecidedAt].
+  List<_Range> _findLiftsOnLines(List<TrackPoint> pts, List<double> alt, List<double> cum,
+      List<double> hSpeed, List<double> vRate, int from, TrackOnLines onLines, List<int> decidedAt) {
+    final lifts = <_Range>[];
+    int cursor = from;
+    while (cursor < pts.length - 1) {
+      final origin = cursor;
+      final climbs = _findLifts(pts, alt, cum, hSpeed, vRate, cursor);
+      final rides = onLines.rides(alt, from: cursor);
+      if (rides.isEmpty) {
+        if (climbs.isEmpty) break;
+        lifts.add(climbs.first);
+      } else if (climbs.isNotEmpty && climbs.first.end <= rides.first.startIndex) {
+        lifts.add(climbs.first);
+      } else {
+        final ride = rides.first;
+        int s = ride.startIndex, e = ride.endIndex;
+        if (ride.climbs) {
+          // The ends of a climb are only known to within the reach of the
+          // smoothing; inside that the climb's end stands, as without a map.
+          final blurMs = config.vertRateHalfWindowMs + 20000;
+          bool sameLift(int a, int b) => pts[b].t - pts[a].t <= blurMs || _climbsLikeALift(pts, alt, cum, a, b);
+          if (climbs.isNotEmpty && climbs.first.start < s && sameLift(climbs.first.start, s)) {
+            s = climbs.first.start;
+          }
+          for (final c in climbs) {
+            if (c.start >= e) break;
+            if (c.end <= e) continue;
+            if (rides.length > 1 && rides[1].startIndex < c.end) {
+              final stop = rides[1].startIndex;
+              if (_climbsLikeALift(pts, alt, cum, e, stop)) e = stop;
+            } else if (sameLift(e, c.end)) {
+              e = c.end;
+            }
+            break;
+          }
+        }
+        // Named after the line only if the ride is most of the lift.
+        final mostly = 2 * (ride.endTime - ride.startTime) >= pts[e].t - pts[s].t;
+        lifts.add(_Range(s, e, mostly ? ride.name : null));
+      }
+      cursor = lifts.last.end;
+
+      // What this lift was decided on: its own fixes, any climb reaching
+      // beyond it, and the absence of a ride that starts before those end or
+      // carries straight on from them as the lift's next section. A pass
+      // along a line still under way there may yet become such a ride.
+      int reach = cursor;
+      for (final c in climbs) {
+        if (c.start >= cursor) break;
+        if (c.end > reach) reach = c.end;
+      }
+      final pending = onLines.pendingFrom(from: origin);
+      int at = pending < pts.length && pts[pending].t <= pts[reach].t + TrackOnLines.maxStallMs
+          ? TrackAnalysis.undecided
+          : pts[reach].t;
+      if (decidedAt.isNotEmpty && decidedAt.last > at) at = decidedAt.last;
+      decidedAt.add(at);
+    }
+    return lifts;
+  }
+
   Segment _liftSegment(List<TrackPoint> pts, List<double> alt, List<double> cum, List<double> speed,
-      int s, int e) {
+      int s, int e, {String? name}) {
     double maxV = 0;
     for (int k = s; k <= e; k++) {
       if (speed[k] > maxV) maxV = speed[k];
@@ -749,6 +925,7 @@ class MotionClassifier {
       movingMs: pts[e].t - pts[s].t,
       startAlt: alt[s],
       endAlt: alt[e],
+      name: name,
     );
   }
 
@@ -1044,5 +1221,8 @@ class TrackCleaner {
 class _Range {
   final int start;
   final int end;
-  const _Range(this.start, this.end);
+
+  /// For a lift found on a mapped line: the line's name.
+  final String? name;
+  const _Range(this.start, this.end, [this.name]);
 }

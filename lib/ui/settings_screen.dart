@@ -1,235 +1,245 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
-import '../core/tile_math.dart';
-import '../data/settings.dart';
 import '../services/app.dart';
-import '../services/tile_cache.dart';
+import '../services/export.dart';
+import '../services/permissions.dart';
+import 'onboarding/onboarding_screen.dart';
+import 'settings/about.dart';
+import 'settings/advanced_screen.dart';
+import 'settings/altitude.dart';
+import 'settings/haptics_setting.dart';
+import 'settings/offline_maps_row.dart';
+import 'settings/setting_rows.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
+/// The Settings tab: what a skier may want to change, in calm groups. The
+/// developer-ish knobs live one level down, in [AdvancedSettingsScreen].
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  /// Takes the user to the Friends tab (the shell knows how). Without it the
+  /// Friends row only says where groups are managed.
+  final VoidCallback? onOpenFriends;
+
+  const SettingsScreen({super.key, this.onOpenFriends});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
-  ({int files, int bytes})? _usage;
-
-  static const _minZoom = 11;
-  static const _maxZoom = 16;
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
+  /// What the phone last said; null until it has answered.
+  ReliabilityStatus? _status;
+  DeviceIdentity? _device;
+  String? _version;
+  bool _wasVisible = false;
 
   @override
   void initState() {
     super.initState();
-    _refreshUsage();
+    WidgetsBinding.instance.addObserver(this);
+    loadAppVersion().then((v) {
+      if (mounted && v != null) setState(() => _version = v);
+    });
   }
 
-  Future<void> _refreshUsage() async {
-    final u = await App.instance.tiles.usage();
-    if (mounted) setState(() => _usage = u);
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The tab stays alive while hidden. Whenever it comes into view, ask the
+    // phone again: permissions may have been fixed from the Track tab.
+    final visible = Visibility.of(context);
+    if (visible && !_wasVisible) _refreshChecklist();
+    _wasVisible = visible;
   }
 
-  Future<void> _downloadArea() async {
-    final app = App.instance;
-    final layers = [
-      DownloadLayer('base', app.settings.baseTileUrl),
-      const DownloadLayer('pistes', pisteTileUrl),
-    ];
-    final count = AreaDownloader.tileCount(threeValleysBounds, _minZoom, _maxZoom, layers.length);
-    final ok = await confirm(
-      context,
-      title: 'Download Three Valleys?',
-      message: 'This fetches about $count map tiles (zoom $_minZoom–$_maxZoom, base map + piste overlay) '
-          'for Courchevel, Méribel, Les Menuires, Val Thorens and Orelle.\n\n'
-          'Expect roughly 80–150 MB and 15–25 minutes. Use Wi-Fi and keep the app open. '
-          'Downloads are throttled to be polite to the free tile servers; '
-          'tiles you already have are skipped, so you can stop and resume.',
-      action: 'Download',
-    );
-    if (!ok) return;
-    // Piste and lift names come along too (one small request).
-    if (app.pistes.index == null) _downloadPistes(silent: true);
-    await app.downloader.download(threeValleysBounds, _minZoom, _maxZoom, layers);
-    await _refreshUsage();
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Permissions are changed in the system's settings: look again on return.
+    if (state == AppLifecycleState.resumed && _wasVisible) _refreshChecklist();
+  }
+
+  Future<void> _refreshChecklist() async {
+    final status = await Permissions.check();
+    final device = await Permissions.device();
     if (!mounted) return;
-    final p = app.downloader.progress;
-    showSnack(
-      context,
-      p.failed == 0 && !p.cancelled
-          ? 'Offline map ready (${p.downloaded} downloaded, ${p.skipped} already stored)'
-          : 'Stopped: ${p.downloaded} downloaded, ${p.failed} failed. Run it again to fetch the rest.',
-    );
+    setState(() {
+      _status = status;
+      _device = device;
+    });
   }
 
-  Future<void> _downloadPistes({bool silent = false}) async {
-    try {
-      await App.instance.pistes.download();
-      if (mounted && !silent) showSnack(context, 'Piste and lift names updated');
-    } catch (e) {
-      if (mounted && !silent) showSnack(context, 'Could not fetch piste data: $e');
-    }
+  /// The checklist's verdict for what the phone last said and what has been
+  /// ticked off by hand since.
+  ChecklistSummary? get _checklist {
+    final status = _status, device = _device;
+    if (status == null || device == null) return null;
+    return ChecklistSummary.of(status, device, confirmed: App.instance.settings.setupConfirmed);
   }
 
-  Future<void> _clearTiles() async {
-    final ok = await confirm(context,
-        title: 'Delete offline map?', message: 'All stored map tiles will be removed.', action: 'Delete', destructive: true);
-    if (!ok) return;
-    await App.instance.tiles.clear();
-    await _refreshUsage();
+  Future<void> _openChecklist() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SetupScreen()));
+    await _refreshChecklist();
+  }
+
+  void _openAdvanced() {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AdvancedSettingsScreen()));
+  }
+
+  Future<void> _editName() async {
+    final app = App.instance;
+    final v = await promptText(context, title: 'Your name', initial: app.settings.displayName, maxLength: 32);
+    if (v != null && v.isNotEmpty) await app.friends.renameSelf(v);
   }
 
   @override
   Widget build(BuildContext context) {
     final app = App.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([app.settings, app.downloader, app.pistes]),
+      listenable: Listenable.merge([app.settings, app.friends]),
       builder: (context, _) {
         final s = app.settings;
-        final dl = app.downloader;
-        final usage = _usage;
+        final group = app.friends.group;
+        final groupName = group == null ? null : (app.friends.engine.groupName ?? group.groupName);
         return SafeArea(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(6, 8, 6, 24),
+            padding: Space.screen.copyWith(top: Space.lg),
             children: [
-              _header('Recording'),
-              ListTile(
-                leading: const Icon(Icons.verified_user_outlined),
-                title: const Text('Background recording checklist'),
-                subtitle: const Text('Permissions, battery optimisation, OnePlus tips'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SetupScreen())),
-              ),
-              ListTile(
-                leading: const Icon(Icons.terrain),
-                title: const Text('Altitude correction'),
-                subtitle: Text('${s.geoidOffsetM.toStringAsFixed(0)} m subtracted from GPS altitude '
-                    '(Android reports ~51 m too high in the Alps; iPhone needs 0)'),
-                onTap: () async {
-                  final v = await promptText(context,
-                      title: 'Altitude correction (m)', initial: s.geoidOffsetM.toStringAsFixed(0), maxLength: 5);
-                  final d = v == null ? null : double.tryParse(v.replaceAll(',', '.'));
-                  if (d != null && d.abs() <= 200) await s.setGeoidOffset(d);
-                },
-              ),
-              _header('Friends'),
-              ListTile(
-                leading: const Icon(Icons.badge_outlined),
-                title: const Text('Display name'),
-                subtitle: Text(s.displayName.isEmpty ? 'Not set' : s.displayName),
-                onTap: () async {
-                  final v = await promptText(context, title: 'Your name', initial: s.displayName, maxLength: 32);
-                  if (v != null && v.isNotEmpty) await app.friends.renameSelf(v);
-                },
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.share_location),
-                title: const Text('Share my position'),
-                subtitle: const Text('Only while recording and in a group'),
-                value: s.sharingEnabled,
-                onChanged: (v) => app.friends.setSharing(v),
-              ),
-              ListTile(
-                leading: const Icon(Icons.dns_outlined),
-                title: const Text('Server'),
-                subtitle: Text(s.serverUrl),
-                onTap: () async {
-                  if (app.friends.inGroup) {
-                    showSnack(context, 'Leave the group before changing the server.');
-                    return;
-                  }
-                  final v = await promptText(context, title: 'Server URL', initial: s.serverUrl, maxLength: 120);
-                  if (v != null) await s.setServerUrl(v);
-                },
-              ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text('Create, join or leave a group in the Friends tab.',
-                    style: TextStyle(fontSize: 13, color: AppColors.textDim)),
-              ),
-              _header('Map'),
-              SwitchListTile(
-                secondary: const Icon(Icons.layers_outlined),
-                title: const Text('Piste overlay'),
-                subtitle: const Text('OpenSnowMap pistes and lifts'),
-                value: s.showPisteOverlay,
-                onChanged: s.setShowPisteOverlay,
-              ),
-              if (dl.isRunning)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Downloading Three Valleys… ${dl.progress.done} / ${dl.progress.total}',
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 8),
-                      LinearProgressIndicator(
-                        value: dl.progress.total == 0 ? null : dl.progress.done / dl.progress.total,
-                        minHeight: 8,
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${dl.progress.downloaded} new · ${dl.progress.skipped} stored · ${dl.progress.failed} failed',
-                              style: const TextStyle(fontSize: 13, color: AppColors.textDim),
-                            ),
-                          ),
-                          TextButton(onPressed: dl.cancel, child: const Text('Stop')),
-                        ],
-                      ),
-                    ],
+              SettingsGroup(
+                title: 'YOU',
+                children: [
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.badge_outlined),
+                    title: 'Name',
+                    subtitle: s.displayName.isEmpty ? 'Not set. Friends see it next to you on the map.' : s.displayName,
+                    onTap: _editName,
                   ),
-                )
-              else
-                ListTile(
-                  leading: const Icon(Icons.download_for_offline_outlined),
-                  title: const Text('Download Three Valleys for offline'),
-                  subtitle: Text(usage == null
-                      ? 'Map tiles are also stored as you view them'
-                      : 'Stored: ${usage.files} tiles, ${(usage.bytes / 1048576).toStringAsFixed(1)} MB'),
-                  onTap: _downloadArea,
-                ),
-              ListTile(
-                leading: app.pistes.busy
-                    ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3))
-                    : const Icon(Icons.signpost_outlined),
-                title: const Text('Piste and lift names'),
-                subtitle: Text(app.pistes.index == null
-                    ? 'Not downloaded. Used to name your runs.'
-                    : '${app.pistes.pisteCount} pistes, ${app.pistes.liftCount} lifts'
-                        '${app.pistes.downloadedAt == null ? '' : ' · ${DateFormat('d MMM').format(app.pistes.downloadedAt!)}'}'
-                        ' · tap to update'),
-                onTap: app.pistes.busy ? null : _downloadPistes,
+                ],
               ),
-              ListTile(
-                leading: const Icon(Icons.map_outlined),
-                title: const Text('Base map tile URL'),
-                subtitle: Text(s.baseTileUrl, maxLines: 1, overflow: TextOverflow.ellipsis),
-                onTap: () async {
-                  final v = await promptText(context,
-                      title: 'Tile URL ({z}/{x}/{y})', initial: s.baseTileUrl, maxLength: 200);
-                  if (v != null) await s.setBaseTileUrl(v);
-                },
+              SettingsGroup(
+                title: 'RECORDING',
+                children: [
+                  _ChecklistRow(summary: _checklist, onTap: _openChecklist),
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.terrain),
+                    title: 'Altitude',
+                    subtitle: altitudeSummary(),
+                    onTap: () => showAltitudeSheet(context, onOpenAdvanced: _openAdvanced),
+                  ),
+                ],
               ),
-              ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: const Text('Delete offline map'),
-                enabled: !dl.isRunning && (usage?.files ?? 0) > 0,
-                onTap: _clearTiles,
+              SettingsGroup(
+                title: 'FRIENDS',
+                children: [
+                  SwitchRow(
+                    icon: Icons.share_location,
+                    title: 'Share my position',
+                    subtitle: 'Only while recording and in a group',
+                    value: s.sharingEnabled,
+                    onChanged: (v) => app.friends.setSharing(v),
+                  ),
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.groups_outlined),
+                    title: groupName ?? 'No group yet',
+                    subtitle: groupName == null
+                        ? 'Create or join one in the Friends tab'
+                        : 'Invite friends or leave the group in the Friends tab',
+                    onTap: widget.onOpenFriends,
+                  ),
+                ],
               ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: Text(
-                  'Ski Tracker 1.0 · Map data © OpenStreetMap contributors, piste overlay © OpenSnowMap.org. '
-                  'Your tracks stay on this phone; only your live position is sent to your group while sharing.',
-                  style: TextStyle(fontSize: 13, color: AppColors.textDim),
-                ),
+              // Saving maps (and pistes) belongs to OfflineMapsScreen; map
+              // style and the piste overlay to the map's own layers sheet.
+              const SettingsGroup(
+                title: 'MAP',
+                footnote: 'Map style and the piste overlay are under the layers button on the map.',
+                children: [OfflineMapsRow()],
+              ),
+              SettingsGroup(
+                title: 'DISPLAY AND FEEL',
+                children: [
+                  SwitchRow(
+                    icon: Icons.cloud_outlined,
+                    title: 'Mountain weather',
+                    subtitle: 'Conditions on the Track screen. Sends the ski area\'s position, rounded to about 1 km, '
+                        'to Open-Meteo.',
+                    value: s.weatherEnabled,
+                    onChanged: s.setWeatherEnabled,
+                  ),
+                  SwitchRow(
+                    icon: Icons.vibration,
+                    title: 'Vibration',
+                    subtitle: 'A double buzz when you board a lift or start a run, and a tick on buttons',
+                    value: s.hapticsEnabled,
+                    onChanged: (v) => setHapticsEnabled(s, v),
+                  ),
+                  // UNITS GO HERE: a ListRow whose subtitle is the current
+                  // choice (metric / imperial) and whose onTap opens a sheet.
+                ],
+              ),
+              const _DataSection(),
+              SettingsGroup(
+                title: 'ABOUT',
+                footnote: 'Your recorded days stay on this phone until you export them yourself.',
+                children: [
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.downhill_skiing),
+                    title: appDisplayName,
+                    subtitle: 'Free and private. No account, no adverts.',
+                    value: _version,
+                  ),
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.school_outlined),
+                    title: 'How it works',
+                    subtitle: 'The short introduction, again',
+                    onTap: () => Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (route) => OnboardingScreen(onDone: () => Navigator.of(route).pop()))),
+                  ),
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.outbox_outlined),
+                    title: 'What leaves this phone',
+                    subtitle: 'Every server the app talks to, and what it tells them',
+                    onTap: () => showDataFlowsSheet(context, s),
+                  ),
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.public),
+                    title: 'Map and data credits',
+                    subtitle: 'OpenStreetMap, Open-Meteo and others',
+                    onTap: () => showCreditsSheet(context, baseTileUrl: s.baseTileUrl),
+                  ),
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.description_outlined),
+                    title: 'Open-source licences',
+                    onTap: () => showAppLicences(context, version: _version),
+                  ),
+                ],
+              ),
+              RowGroup(
+                children: [
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.tune),
+                    title: 'Advanced',
+                    subtitle: 'Friends server, map source, fixed altitude correction',
+                    onTap: _openAdvanced,
+                  ),
+                ],
               ),
             ],
           ),
@@ -237,10 +247,177 @@ class _SettingsScreenState extends State<SettingsScreen> {
       },
     );
   }
+}
 
-  Widget _header(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-        child: Text(text.toUpperCase(),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: AppColors.accent)),
+/// The entry to the background checklist, with its live verdict: a green
+/// "Ready", or in amber how many things are left.
+class _ChecklistRow extends StatelessWidget {
+  /// Null while the phone is still being asked.
+  final ChecklistSummary? summary;
+  final VoidCallback onTap;
+  const _ChecklistRow({required this.summary, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = summary;
+    final (IconData icon, Color color, String status) = s == null
+        ? (Icons.verified_user_outlined, AppColors.textDim, 'Checking…')
+        : s.toFix > 0
+            ? (Icons.gpp_maybe_outlined, AppColors.warning, s.label)
+            : s.toCheck > 0
+                ? (Icons.verified_user_outlined, AppColors.textDim, s.label)
+                : (Icons.verified_user, AppColors.start, s.label);
+    final base = DefaultTextStyle.of(context).style;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () {
+              Haptics.tick();
+              onTap();
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: Sizes.glove),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                child: Row(
+                  children: [
+                    Icon(icon, color: color, size: 24),
+                    const SizedBox(width: Space.md + 2),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('Background recording', style: base.merge(AppType.heading).copyWith(fontSize: 17)),
+                          const SizedBox(height: Space.xxs),
+                          Text(
+                            status,
+                            key: const ValueKey('checklist-status'),
+                            style: base.merge(AppType.caption).copyWith(
+                                  color: s != null && (s.toFix > 0 || s.complete) ? color : AppColors.textDim,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          const SizedBox(height: Space.xxs),
+                          Text('What keeps the day recording in your pocket', style: base.merge(AppType.caption)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: Space.xs),
+                    const Icon(Icons.chevron_right, color: AppColors.textFaint, size: 24),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// YOUR DATA
+// ---------------------------------------------------------------------------
+
+class _DataSection extends StatefulWidget {
+  const _DataSection();
+
+  @override
+  State<_DataSection> createState() => _DataSectionState();
+}
+
+class _DataSectionState extends State<_DataSection> {
+  /// The action in progress ('export' or 'diagnostics') and its progress text.
+  String? _busy;
+  String? _exportProgress;
+
+  Future<void> _share(ExportFile f, {required String mimeType, required String subject}) async {
+    final box = context.findRenderObject() as RenderBox?;
+    await SharePlus.instance.share(ShareParams(
+      files: [XFile(f.file.path, mimeType: mimeType, name: f.name)],
+      subject: subject,
+      // iPad needs an anchor for the share popover.
+      sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+    ));
+  }
+
+  Future<void> _exportAll() async {
+    if (_busy != null) return;
+    final app = App.instance;
+    setState(() {
+      _busy = 'export';
+      _exportProgress = 'Preparing…';
+    });
+    try {
+      final f = await writeExportArchive(
+        db: app.db,
+        dir: await getTemporaryDirectory(),
+        diagnostics: await appDiagnosticsText(app),
+        onProgress: (done, total) {
+          if (mounted) setState(() => _exportProgress = 'Writing day ${done < total ? done + 1 : total} of $total…');
+        },
       );
+      if (!mounted) return;
+      if (f.days == 0) {
+        showSnack(context, 'No recorded days yet.');
+        return;
+      }
+      await _share(f, mimeType: 'application/zip', subject: 'Ski Tracker: ${f.days} recorded ${f.days == 1 ? 'day' : 'days'}');
+    } catch (e) {
+      if (mounted) showSnack(context, 'Could not export: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = null;
+          _exportProgress = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _shareDiagnostics() async {
+    if (_busy != null) return;
+    final app = App.instance;
+    setState(() => _busy = 'diagnostics');
+    try {
+      final f = await writeDiagnosticsFile(await getTemporaryDirectory(), await appDiagnosticsText(app));
+      if (!mounted) return;
+      await _share(f, mimeType: 'text/plain', subject: 'Ski Tracker diagnostics');
+    } catch (e) {
+      if (mounted) showSnack(context, 'Could not share diagnostics: $e');
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsGroup(
+      title: 'YOUR DATA',
+      children: [
+        ListRow(
+          subtitleLines: 6,
+          leading: _busy == 'export' ? const RowSpinner() : const Icon(Icons.archive_outlined),
+          title: 'Export all days',
+          subtitle: _exportProgress ?? 'One zip file with a GPX track for every recorded day, to keep or send',
+          chevron: false,
+          enabled: _busy == null || _busy == 'export',
+          onTap: _busy == null ? _exportAll : null,
+        ),
+        ListRow(
+          subtitleLines: 6,
+          leading: _busy == 'diagnostics' ? const RowSpinner() : const Icon(Icons.bug_report_outlined),
+          title: 'Share diagnostics',
+          subtitle: 'A text log of what the recorder did, to find out why a recording went wrong',
+          chevron: false,
+          enabled: _busy == null || _busy == 'diagnostics',
+          onTap: _busy == null ? _shareDiagnostics : null,
+        ),
+      ],
+    );
+  }
 }

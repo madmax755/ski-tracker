@@ -12,6 +12,7 @@ const pisteTileUrl = 'https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png';
 
 /// Android reports height above the WGS84 ellipsoid, which in the French Alps
 /// is about 51 m more than height above sea level. iOS already reports MSL.
+/// Only used when the geoid model cannot be read and no value was typed in.
 const defaultAndroidGeoidOffsetM = 51.0;
 
 /// User settings, persisted with shared_preferences.
@@ -21,14 +22,43 @@ class AppSettings extends ChangeNotifier {
   String displayName = '';
   String serverUrl = defaultServerUrl;
   bool sharingEnabled = true;
+
+  /// Show the mountain forecast. It sends the ski area's position, rounded to
+  /// about 1 km, to the weather provider.
+  bool weatherEnabled = true;
   GroupCredentials? group;
+
+  /// Metres subtracted from the platform's altitude when [geoidOffsetIsManual],
+  /// or when the correction cannot be worked out from the position.
   double geoidOffsetM = 0;
+
+  /// Whether the user typed [geoidOffsetM] in. If not, the recorder works the
+  /// correction out by itself for where the recording starts.
+  bool geoidOffsetIsManual = false;
   String baseTileUrl = defaultBaseTileUrl;
   bool showPisteOverlay = true;
   bool setupSeen = false;
 
+  /// Vibration feedback: button presses, and the double beat when a lift is
+  /// boarded or a run begins.
+  bool hapticsEnabled = true;
+
+  /// Whether the first-run introduction was finished or skipped. Null until
+  /// that has been decided for this install (`OnboardingGate` decides once,
+  /// from what is stored, and writes the answer down).
+  bool? onboardingSeen;
+
+  /// True when this install already had settings stored when they were first
+  /// loaded: it has been used before, so it is not a first run.
+  bool hadStoredValues = false;
+
+  /// Steps of the background checklist that the app cannot read from the
+  /// phone and the user ticked off by hand (ids from `device_guidance.dart`).
+  Set<String> setupConfirmed = const {};
+
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
+    hadStoredValues = _prefs.getKeys().any((k) => k != 'onboardingSeen');
     _read();
   }
 
@@ -45,10 +75,16 @@ class AppSettings extends ChangeNotifier {
     displayName = _prefs.getString('displayName') ?? '';
     serverUrl = _prefs.getString('serverUrl') ?? defaultServerUrl;
     sharingEnabled = _prefs.getBool('sharingEnabled') ?? true;
-    geoidOffsetM = _prefs.getDouble('geoidOffsetM') ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
+    weatherEnabled = _prefs.getBool('weatherEnabled') ?? true;
+    final typedOffset = _prefs.getDouble('geoidOffsetM');
+    geoidOffsetIsManual = typedOffset != null;
+    geoidOffsetM = typedOffset ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
     baseTileUrl = _prefs.getString('baseTileUrl') ?? defaultBaseTileUrl;
     showPisteOverlay = _prefs.getBool('showPisteOverlay') ?? true;
     setupSeen = _prefs.getBool('setupSeen') ?? false;
+    hapticsEnabled = _prefs.getBool('hapticsEnabled') ?? true;
+    onboardingSeen = _prefs.getBool('onboardingSeen');
+    setupConfirmed = {...?_prefs.getStringList('setupConfirmed')};
     final g = _prefs.getString('group');
     if (g != null) {
       try {
@@ -71,6 +107,12 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setWeatherEnabled(bool v) async {
+    weatherEnabled = v;
+    await _prefs.setBool('weatherEnabled', v);
+    notifyListeners();
+  }
+
   Future<void> setSharingEnabled(bool v) async {
     sharingEnabled = v;
     await _prefs.setBool('sharingEnabled', v);
@@ -87,9 +129,14 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setGeoidOffset(double v) async {
-    geoidOffsetM = v;
-    await _prefs.setDouble('geoidOffsetM', v);
+  /// A fixed altitude correction, or null to go back to the automatic one.
+  Future<void> setGeoidOffset(double? v) async {
+    if (v == null) {
+      await _prefs.remove('geoidOffsetM');
+    } else {
+      await _prefs.setDouble('geoidOffsetM', v);
+    }
+    _read();
     notifyListeners();
   }
 
@@ -108,5 +155,25 @@ class AppSettings extends ChangeNotifier {
   Future<void> setSetupSeen() async {
     setupSeen = true;
     await _prefs.setBool('setupSeen', true);
+  }
+
+  Future<void> setHapticsEnabled(bool v) async {
+    hapticsEnabled = v;
+    await _prefs.setBool('hapticsEnabled', v);
+    notifyListeners();
+  }
+
+  Future<void> setOnboardingSeen(bool v) async {
+    onboardingSeen = v;
+    await _prefs.setBool('onboardingSeen', v);
+  }
+
+  /// Tick a by-hand step of the background checklist off, or un-tick it.
+  Future<void> setSetupConfirmed(String id, bool done) async {
+    final next = {...setupConfirmed};
+    if (done ? !next.add(id) : !next.remove(id)) return;
+    setupConfirmed = next;
+    await _prefs.setStringList('setupConfirmed', next.toList()..sort());
+    notifyListeners();
   }
 }

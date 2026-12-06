@@ -1,0 +1,545 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:skitracker/core/day_profile.dart';
+import 'package:skitracker/core/format.dart';
+import 'package:skitracker/core/motion_classifier.dart';
+import 'package:skitracker/core/season.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:skitracker/data/database.dart';
+import 'package:skitracker/data/settings.dart';
+import 'package:skitracker/services/app.dart';
+import 'package:skitracker/services/friends_service.dart';
+import 'package:skitracker/services/piste_service.dart';
+import 'package:skitracker/services/tile_cache.dart';
+import 'package:skitracker/services/tracking_service.dart';
+import 'package:skitracker/ui/day/day_chart.dart';
+import 'package:skitracker/ui/day/day_hero.dart';
+import 'package:skitracker/ui/day/day_map_screen.dart';
+import 'package:skitracker/ui/day/run_chart.dart';
+import 'package:skitracker/ui/day/segment_cards.dart';
+import 'package:skitracker/ui/day/share_card.dart';
+import 'package:skitracker/ui/day_screen.dart';
+import 'package:skitracker/ui/history/history_widgets.dart';
+import 'package:skitracker/ui/history/season_header.dart';
+import 'package:skitracker/ui/history_screen.dart';
+import 'package:skitracker/ui/theme.dart';
+
+import 'shots/support.dart' show FakeDb, OfflineTiles, ShotApp;
+import 'support/day_fixtures.dart';
+import 'support/track_scenarios.dart';
+
+/// A tracking service whose day analysis takes as long as the test lets it.
+class _SlowTracking extends LiveTracking {
+  _SlowTracking(super.db, super.settings);
+
+  /// Every day an analysis was asked for, in order.
+  final asked = <int>[];
+  final _waiting = <Completer<void>>[];
+
+  @override
+  Future<DayAnalysis> analyseDay(int d) async {
+    asked.add(d);
+    final gate = Completer<void>();
+    _waiting.add(gate);
+    await gate.future;
+    return DayAnalysis(d, const [], statsOf(0.3), 0);
+  }
+
+  void finishOne() => _waiting.removeAt(0).complete();
+}
+
+/// The Day screen and History with synthetic days behind them (no plugins,
+/// no database, no fonts: text is as wide as it can get).
+void main() {
+  Future<ShotApp> makeApp(
+    WidgetTester tester, {
+    Size size = const Size(412, 892),
+    double textScale = 1,
+    bool reducedMotion = false,
+    LiveTracking Function(AppDatabase, AppSettings)? tracking,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    if (reducedMotion) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    }
+    if (tracking == null) return makeTrackApp(tester, fonts: false);
+    // As makeTrackApp, with another tracking service.
+    SharedPreferences.setMockInitialValues({});
+    final dir = Directory.systemTemp.createTempSync('ski-history-');
+    late ShotApp out;
+    await tester.runAsync(() async {
+      final settings = AppSettings();
+      await settings.load();
+      final db = FakeDb();
+      final service = tracking(db, settings);
+      final friends = FriendsService(settings, service);
+      final tiles = OfflineTiles(Directory('${dir.path}/tiles'));
+      final app = App.forTesting(settings, db, service, friends, tiles, AreaDownloader(tiles), PisteService(dir));
+      await friends.init(dir);
+      out = ShotApp(app, service, db, tiles);
+    });
+    addTearDown(() {
+      out.app.friends.dispose();
+      dir.deleteSync(recursive: true);
+    });
+    return out;
+  }
+
+  /// One frame to start the animations a change set off, one to finish them.
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+  }
+
+  Future<void> pumpDay(WidgetTester tester, ShotApp app, DayAnalysis day) async {
+    app.tracking.day = day;
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: DayScreen(key: UniqueKey(), day: day.day)));
+    await settle(tester);
+  }
+
+  /// Returns what the shell bumps each time the History tab is shown.
+  Future<ValueNotifier<int>> pumpHistory(WidgetTester tester, ShotApp app, List<DayRow> days) async {
+    app.db.days = days;
+    final reload = ValueNotifier(0);
+    addTearDown(reload.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: Scaffold(body: HistoryScreen(key: UniqueKey(), reload: reload))));
+    await settle(tester);
+    return reload;
+  }
+
+  Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pump();
+    await tester.tap(finder);
+    await settle(tester);
+  }
+
+  /// The first part of [day], as a recording of today that has got that far.
+  DayAnalysis partOf(DayAnalysis day, double fraction) {
+    final pts = day.sessions.first.points;
+    final a = const MotionClassifier().analyze(pts.sublist(0, (pts.length * fraction).round()));
+    return DayAnalysis(day.day, [a], a.stats, a.points.length);
+  }
+
+  void record(ShotApp app, DayAnalysis day) {
+    (app.tracking as LiveTracking)
+      ..rec = true
+      ..liveAnalysis = day.sessions.first
+      ..day = day
+      ..poke();
+  }
+
+  int keyOf(DateTime d) => dayKey(d);
+
+  group('day screen', () {
+    testWidgets('tells the day top to bottom', (tester) async {
+      final app = await makeApp(tester);
+      final day = named(syntheticDay());
+      await pumpDay(tester, app, day);
+      expect(tester.takeException(), isNull);
+
+      final date = dayFromKey(day.day);
+      expect(find.text(DateFormat('EEEE').format(date).toUpperCase()), findsOneWidget);
+      expect(find.bySemanticsLabel(DateFormat('EEEE d MMMM yyyy').format(date)), findsOneWidget);
+      expect(find.bySemanticsLabel('Vertical descent ${formatMetres(day.stats.verticalDescentM)} metres'), findsOneWidget);
+      expect(find.byType(DayHero), findsOneWidget);
+      expect(find.byType(DayChart), findsOneWidget);
+      expect(find.byType(DayNumbers), findsOneWidget);
+      expect(find.text('${day.stats.runCount} RUNS · ${day.stats.liftCount} LIFTS'), findsOneWidget);
+      // Every run and lift of the day, lifts as quieter rows between the runs.
+      expect(find.byType(RunCard), findsNWidgets(day.stats.runCount));
+      expect(find.byType(LiftRow), findsNWidgets(day.stats.liftCount));
+      expect(find.byType(StopRow), findsWidgets);
+      expect(find.text('Léo Lacroix'), findsOneWidget);
+      // Not recording: no live light.
+      expect(find.bySemanticsLabel('Recording now'), findsNothing);
+    });
+
+    testWidgets('a run opens to its own profile and closes again', (tester) async {
+      final app = await makeApp(tester);
+      await pumpDay(tester, app, named(syntheticDay()));
+      expect(find.byType(RunChart), findsNothing);
+
+      await tapVisible(tester, find.text('Léo Lacroix'));
+      expect(find.byType(RunChart), findsOneWidget);
+      expect(find.text('Show on map'), findsOneWidget);
+      // The fastest run of the day says so.
+      expect(find.text('FASTEST'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Another run takes over: only one is open at a time.
+      await tapVisible(tester, find.text('Petit Creux'));
+      expect(find.byType(RunChart), findsOneWidget);
+      await tapVisible(tester, find.text('Petit Creux'));
+      await settle(tester);
+      expect(find.byType(RunChart), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a selection is named under the map and can be cleared', (tester) async {
+      final app = await makeApp(tester);
+      await pumpDay(tester, app, named(syntheticDay()));
+
+      await tapVisible(tester, find.text('Téléski du Stade'));
+      expect(find.bySemanticsLabel(RegExp('^Highlighted on the map: .*Téléski du Stade')), findsOneWidget);
+      await tapVisible(tester, find.byTooltip('Clear selection'));
+      expect(find.bySemanticsLabel(RegExp('^Highlighted on the map')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('dragging over the day chart reads out that moment', (tester) async {
+      final app = await makeApp(tester);
+      await pumpDay(tester, app, named(syntheticDay()));
+      await tester.ensureVisible(find.byType(DayChart));
+      await tester.pump();
+      expect(find.text('Drag to explore'), findsOneWidget);
+
+      final chart = tester.getRect(find.byType(DayChart));
+      final g = await tester.startGesture(chart.centerLeft + const Offset(40, 0));
+      await g.moveBy(const Offset(30, 0));
+      await g.moveBy(const Offset(60, 0));
+      await tester.pump(const Duration(milliseconds: 100));
+      // The legend makes way for time, altitude and speed under the finger.
+      expect(find.text('Drag to explore'), findsNothing);
+      expect(
+          find.descendant(of: find.byType(DayChart), matching: find.textContaining(RegExp(r'^\d\d:\d\d'))), findsWidgets);
+      // The cursor stays where the finger left it (the map shows the spot);
+      // a tap puts the legend back and selects what is under it.
+      await g.up();
+      await settle(tester);
+      expect(find.text('Drag to explore'), findsNothing);
+      await tester.tapAt(chart.centerLeft + const Offset(130, 0));
+      await settle(tester);
+      expect(find.descendant(of: find.byType(DayChart), matching: find.text('Drag to explore')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Highlighted on the map')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the map opens full screen and steps through the day', (tester) async {
+      final app = await makeApp(tester);
+      await pumpDay(tester, app, named(syntheticDay()));
+      await tester.tap(find.bySemanticsLabel('Map of the day'));
+      await settle(tester);
+      expect(find.byType(DayMapScreen), findsOneWidget);
+      await tester.tap(find.byTooltip('Next run or lift'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Next run or lift'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('share sheet previews the picture; the menu has the GPX file and delete', (tester) async {
+      final app = await makeApp(tester);
+      await pumpDay(tester, app, named(syntheticDay()));
+
+      await tester.tap(find.byTooltip('Share a picture of this day'));
+      await settle(tester);
+      expect(find.text('Share your day'), findsOneWidget);
+      expect(find.byType(ShareCard), findsOneWidget);
+      expect(find.text('Share picture'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+      expect(find.byType(ShareCard), findsNothing);
+
+      await tester.tap(find.byTooltip('More'));
+      await settle(tester);
+      expect(find.text('Share GPX file'), findsOneWidget);
+      expect(find.text('Save GPX to a file…'), findsOneWidget);
+      expect(find.text('Delete day'), findsOneWidget);
+    });
+
+    testWidgets('a day with nothing stored says so and can still be deleted', (tester) async {
+      final app = await makeApp(tester);
+      await pumpDay(tester, app, DayAnalysis.empty(20260110));
+      expect(find.text('Nothing recorded on this day'), findsOneWidget);
+      expect(find.byType(DayHero), findsNothing);
+      await tester.tap(find.byTooltip('More'));
+      await settle(tester);
+      expect(find.text('Share GPX file'), findsNothing);
+      expect(find.text('Delete day'), findsOneWidget);
+    });
+
+    testWidgets('grows while today is being recorded', (tester) async {
+      final app = await makeApp(tester);
+      final whole = named(dayOn(DateTime.now()));
+      final morning = named(partOf(whole, 0.45));
+      expect(morning.stats.runCount, lessThan(whole.stats.runCount));
+
+      record(app, morning);
+      await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: DayScreen(day: whole.day)));
+      await settle(tester);
+      expect(find.bySemanticsLabel('Recording now'), findsOneWidget);
+      expect(find.byType(RunCard), findsNWidgets(morning.runs.length));
+
+      // A run is open when the next classification arrives: it stays open.
+      await tapVisible(tester, find.byType(RunCard).first);
+      expect(find.byType(RunChart), findsOneWidget);
+      record(app, whole);
+      await settle(tester);
+      expect(find.byType(RunCard), findsNWidgets(whole.runs.length));
+      expect(find.bySemanticsLabel('Vertical descent ${formatMetres(whole.stats.verticalDescentM)} metres'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Stop: the light goes out, the day stays.
+      (app.tracking as LiveTracking)
+        ..rec = false
+        ..poke();
+      await settle(tester);
+      expect(find.bySemanticsLabel('Recording now'), findsNothing);
+      expect(find.byType(RunCard), findsNWidgets(whole.runs.length));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with animations off a run opens at once', (tester) async {
+      final app = await makeApp(tester, reducedMotion: true);
+      await pumpDay(tester, app, named(syntheticDay()));
+      await tester.ensureVisible(find.text('Léo Lacroix'));
+      await tester.pump();
+      final card = find.ancestor(of: find.text('Léo Lacroix'), matching: find.byType(RunCard));
+      final closed = tester.getSize(card);
+      await tester.tap(find.text('Léo Lacroix'));
+      await tester.pump();
+      // Open in the very next frame, at its final size.
+      expect(find.byType(RunChart), findsOneWidget);
+      final open = tester.getSize(card);
+      expect(open.height, greaterThan(closed.height + 100));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(tester.getSize(card), open);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (size, scale) in const [(Size(320, 568), 1.3), (Size(320, 568), 1.0), (Size(412, 892), 1.3)]) {
+      testWidgets('fits ${size.width.round()} wide at text scale $scale', (tester) async {
+        final app = await makeApp(tester, size: size, textScale: scale);
+        for (final (name, day) in [('full day', named(syntheticDay())), ('25 runs', named(longDay(6))), ('one run', tinyDay())]) {
+          await pumpDay(tester, app, day);
+          expect(tester.takeException(), isNull, reason: name);
+          await tapVisible(tester, find.byType(RunCard).first);
+          expect(tester.takeException(), isNull, reason: '$name, run open');
+          await tapVisible(tester, find.byType(LiftRow).first);
+          expect(tester.takeException(), isNull, reason: '$name, lift selected');
+          final scroll = find.byType(Scrollable).first;
+          for (int i = 0; i < 6; i++) {
+            await tester.drag(scroll, const Offset(0, -500));
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(tester.takeException(), isNull, reason: '$name, scrolled $i');
+          }
+        }
+        await tester.tap(find.byTooltip('Share a picture of this day'));
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: 'share sheet');
+      });
+    }
+  });
+
+  testWidgets('the share picture is a 1080 x 1350 PNG whatever the text size', (tester) async {
+    await makeApp(tester, textScale: 1.3);
+    final day = named(syntheticDay());
+    final key = GlobalKey();
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(),
+      home: Center(
+        child: RepaintBoundary(
+          key: key,
+          child: ShareCard(profile: DayProfile.of(day.sessions), stats: day.stats, date: dayFromKey(day.day)),
+        ),
+      ),
+    ));
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byType(ShareCard)), ShareCard.size);
+    final image = await tester.runAsync(() async {
+      final png = await renderShareCard(key);
+      final codec = await ui.instantiateImageCodec(png);
+      return (await codec.getNextFrame()).image;
+    });
+    expect((image!.width, image.height), (1080, 1350));
+    image.dispose();
+    expect((key.currentContext!.findRenderObject()! as RenderRepaintBoundary).size, ShareCard.size);
+  });
+
+  group('history', () {
+    final now = DateTime.now();
+    DateTime ago(int days) => DateTime(now.year, now.month, now.day - days);
+
+    /// This season (today and two earlier days), the season before and the one
+    /// before that, whatever today's date is.
+    List<DayRow> threeSeasons() => [
+          DayRow(keyOf(ago(0)), 9000, 0, 0, statsOf(0.55, top: 21.5)),
+          DayRow(keyOf(ago(1)), 9000, 0, 0, statsOf(0.30, top: 19.0)),
+          DayRow(keyOf(ago(366)), 9000, 0, 0, statsOf(0.95, top: 26.9)),
+          DayRow(keyOf(ago(367)), 9000, 0, 0, statsOf(0.40, top: 20.1)),
+          DayRow(keyOf(ago(731)), 9000, 0, 0, statsOf(0.20, top: 16.5)),
+        ];
+
+    testWidgets('with nothing recorded invites the first day', (tester) async {
+      final app = await makeApp(tester);
+      await pumpHistory(tester, app, []);
+      expect(find.byType(EmptyHistory), findsOneWidget);
+      expect(find.text('Your season starts here'), findsOneWidget);
+      expect(find.byType(SeasonHeader), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the first day has a season but no records to beat', (tester) async {
+      final app = await makeApp(tester);
+      final today = keyOf(now);
+      await pumpHistory(tester, app, [DayRow(today, 9000, 0, 0, statsOf(0.3))]);
+      expect(find.text('SEASON ${seasonLabel(seasonOfDay(today))}'), findsOneWidget);
+      expect(find.text('Nothing to beat yet'), findsOneWidget);
+      expect(find.byType(RecordsGrid), findsNothing);
+      expect(find.byType(DayCard), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('seasons, records and months, newest first', (tester) async {
+      final app = await makeApp(tester, size: const Size(412, 4000));
+      final days = threeSeasons();
+      await pumpHistory(tester, app, days);
+      expect(tester.takeException(), isNull);
+
+      final seasons = {for (final d in days) seasonOfDay(d.day)}.toList()..sort((a, b) => b.compareTo(a));
+      for (final s in seasons) {
+        expect(find.text('SEASON ${seasonLabel(s)}'), findsOneWidget);
+      }
+      final tops = [for (final s in seasons) tester.getTopLeft(find.text('SEASON ${seasonLabel(s)}')).dy];
+      expect(tops, orderedEquals([...tops]..sort()));
+      expect(find.byType(SeasonHeader), findsNWidgets(seasons.length));
+      expect(find.text('PERSONAL BESTS'), findsOneWidget);
+      expect(find.byType(RecordsGrid), findsOneWidget);
+      expect(find.byType(DayCard), findsNWidgets(days.length));
+      final months = {for (final d in days) d.day ~/ 100};
+      expect(find.byType(MonthHeader), findsNWidgets(months.length));
+      // The best day of all carries its records on its card.
+      expect(find.descendant(of: find.byType(DayCard), matching: find.text('MOST VERTICAL')), findsOneWidget);
+    });
+
+    testWidgets('a day card and a record both open their day', (tester) async {
+      final app = await makeApp(tester, size: const Size(412, 4000));
+      final days = threeSeasons();
+      await pumpHistory(tester, app, days);
+      app.tracking.day = named(syntheticDay());
+
+      await tester.tap(find.byType(DayCard).at(1));
+      await settle(tester);
+      expect(tester.widget<DayScreen>(find.byType(DayScreen)).day, days[1].day);
+      await tester.pageBack();
+      await settle(tester);
+      expect(find.byType(DayScreen), findsNothing);
+
+      // Every record of these days was set on the biggest one.
+      await tester.tap(find.bySemanticsLabel(RegExp('^Most vertical: .*Opens that day')));
+      await settle(tester);
+      expect(tester.widget<DayScreen>(find.byType(DayScreen)).day, days[2].day);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("today's card follows the recording", (tester) async {
+      final app = await makeApp(tester);
+      final today = named(dayOn(now));
+      final morning = partOf(today, 0.45);
+      await pumpHistory(tester, app, [
+        DayRow(today.day, 100, 0, 0, null),
+        DayRow(keyOf(ago(1)), 9000, 0, 0, statsOf(0.30)),
+      ]);
+      expect(find.text('RECORDING'), findsNothing);
+
+      record(app, morning);
+      await settle(tester);
+      expect(find.text('RECORDING'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('${morning.stats.runCount} runs?')), findsWidgets);
+      record(app, today);
+      await settle(tester);
+      expect(find.text('RECORDING'), findsOneWidget);
+      (app.tracking as LiveTracking)
+        ..rec = false
+        ..poke();
+      await settle(tester);
+      expect(find.text('RECORDING'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('stored days are recomputed in one pass, however often the tab is tapped', (tester) async {
+      // Tall enough that the lazy list builds every card.
+      final app = await makeApp(tester, size: const Size(412, 4000), tracking: _SlowTracking.new);
+      final tracking = app.tracking as _SlowTracking;
+      final days = [
+        DayRow(keyOf(ago(0)), 9000, 0, 0, null),
+        DayRow(keyOf(ago(1)), 9000, 0, 0, statsOf(0.30)),
+        DayRow(keyOf(ago(2)), 9000, 0, 0, null),
+        DayRow(keyOf(ago(3)), 9000, 0, 0, null),
+      ];
+      final reload = await pumpHistory(tester, app, days);
+      // The first day is being worked on; all three are listed and announced.
+      expect(tracking.asked, [days[0].day]);
+      expect(find.text('Updating 3 days…'), findsOneWidget);
+      expect(find.text('Calculating…'), findsNWidgets(3));
+      expect(find.byType(DayCard), findsNWidgets(4));
+
+      // The tab is tapped again and again meanwhile: still one day in work.
+      reload.value++;
+      await settle(tester);
+      reload.value++;
+      await settle(tester);
+      expect(tracking.asked, [days[0].day]);
+
+      // Each day shows up as it finishes, and no day is done twice.
+      tracking.finishOne();
+      await settle(tester);
+      expect(tracking.asked, [days[0].day, days[2].day]);
+      expect(find.text('Updating 2 days…'), findsOneWidget);
+      expect(find.text('Calculating…'), findsNWidgets(2));
+      reload.value++;
+      tracking.finishOne();
+      await settle(tester);
+      expect(find.text('Updating 1 day…'), findsOneWidget);
+      tracking.finishOne();
+      await settle(tester);
+      expect(tracking.asked, [days[0].day, days[2].day, days[3].day]);
+      expect(find.byType(UpdatingDays), findsNothing);
+      expect(find.text('Calculating…'), findsNothing);
+
+      // Coming back later does not start over (this database keeps nothing).
+      reload.value++;
+      await settle(tester);
+      expect(tracking.asked, hasLength(3));
+      expect(find.byType(UpdatingDays), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (size, scale) in const [(Size(320, 568), 1.3), (Size(320, 568), 1.0), (Size(412, 892), 1.3)]) {
+      testWidgets('fits ${size.width.round()} wide at text scale $scale', (tester) async {
+        final app = await makeApp(tester, size: size, textScale: scale, tracking: _SlowTracking.new);
+        // Mid-update: a day still being recomputed, and the line that says so.
+        await pumpHistory(tester, app, [DayRow(keyOf(ago(4)), 9000, 0, 0, null), ...threeSeasons()]);
+        expect(find.byType(UpdatingDays), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: 'updating');
+        (app.tracking as _SlowTracking).finishOne();
+        await settle(tester);
+        await pumpHistory(tester, app, [DayRow(keyOf(now), 9000, 0, 0, statsOf(0.3))]);
+        expect(tester.takeException(), isNull, reason: 'one day');
+        await pumpHistory(tester, app, []);
+        expect(tester.takeException(), isNull, reason: 'empty');
+        await pumpHistory(tester, app, [...threeSeasons(), ...seasonsOfDays()]);
+        expect(tester.takeException(), isNull, reason: 'seasons');
+        final scroll = find.byType(Scrollable).first;
+        for (int i = 0; i < 12; i++) {
+          await tester.drag(scroll, const Offset(0, -500));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.takeException(), isNull, reason: 'scrolled $i');
+        }
+      });
+    }
+  });
+}

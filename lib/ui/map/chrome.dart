@@ -1,0 +1,748 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../services/app.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'map_style.dart';
+
+/// Everything that floats over the map, built from the shared design system.
+/// What is local here is what the system has no part for: a square icon
+/// button, a tappable pill, the legend, the attribution line, track badges.
+
+/// A [GlassPanel] lifted off the map by a shadow.
+class MapPanel extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final Color? tint;
+  final bool glow;
+  final VoidCallback? onTap;
+  final String? semanticLabel;
+  const MapPanel({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+    this.radius = Radii.md,
+    this.tint,
+    this.glow = false,
+    this.onTap,
+    this.semanticLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), boxShadow: Glow.overlay),
+      child: GlassPanel(
+        padding: padding,
+        radius: radius,
+        tint: tint,
+        glow: glow,
+        onTap: onTap,
+        semanticLabel: semanticLabel,
+        child: child,
+      ),
+    );
+  }
+}
+
+/// A square map control, [Sizes.tap] on a side.
+class MapButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  /// Lit in the accent colour (e.g. "following me").
+  final bool active;
+  const MapButton({super.key, required this.icon, required this.tooltip, required this.onPressed, this.active = false});
+
+  static const double size = Sizes.tap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: MapPanel(
+        padding: EdgeInsets.zero,
+        tint: active ? AppColors.accent : null,
+        glow: active,
+        onTap: onPressed,
+        semanticLabel: tooltip,
+        // The panel's edge is part of the 48 dp.
+        child: SizedBox.square(
+          dimension: size - 3,
+          child: Icon(icon, size: Sizes.icon + 2, color: active ? AppColors.accent : AppColors.text),
+        ),
+      ),
+    );
+  }
+}
+
+/// A vertical stack of [MapButton]s.
+class MapButtonColumn extends StatelessWidget {
+  final List<Widget> children;
+  const MapButtonColumn({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (int i = 0; i < children.length; i++) ...[
+          if (i > 0) const SizedBox(height: Space.sm),
+          children[i],
+        ],
+      ],
+    );
+  }
+}
+
+/// The map's legend: the speed scale of my track, and on a tap what the piste
+/// colours and lift symbols mean.
+class MapLegend extends StatelessWidget {
+  final MapPalette palette;
+  final bool showSpeed;
+  final bool showPistes;
+  final bool open;
+  final VoidCallback onToggle;
+
+  const MapLegend({
+    super.key,
+    required this.palette,
+    required this.showSpeed,
+    required this.showPistes,
+    required this.open,
+    required this.onToggle,
+  });
+
+  static const double _width = 176;
+
+  /// Finds the legend in tests.
+  static const tapKey = ValueKey('map-legend');
+
+  @override
+  Widget build(BuildContext context) {
+    if (!showSpeed && !showPistes) return const SizedBox.shrink();
+    final expanded = open && showPistes;
+    return ReadoutScale(
+      child: MapPanel(
+        key: tapKey,
+        padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.md, Space.sm),
+        onTap: showPistes ? onToggle : null,
+        semanticLabel: showPistes ? (expanded ? 'Map legend, shown' : 'Map legend') : null,
+        child: SizedBox(
+          width: _width,
+          child: EaseSize(
+            alignment: Alignment.bottomLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (expanded) ...[
+                  _pisteKey(),
+                  const SizedBox(height: Space.sm),
+                  _liftKey(),
+                  if (showSpeed) const Padding(padding: EdgeInsets.symmetric(vertical: Space.sm), child: Hairline()),
+                ],
+                if (showSpeed) _speedKey(),
+                if (!showSpeed && !expanded) _collapsedPisteKey(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static final _label = AppType.monoLabel.copyWith(letterSpacing: 1.2, height: 1.1);
+  static final _item = AppType.mono.copyWith(fontSize: 12, color: AppColors.text, height: 1.1);
+
+  Widget _speedKey() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('SPEED', style: _label)),
+            Text('km/h', style: _label.copyWith(letterSpacing: 0)),
+            if (showPistes) ...[
+              const SizedBox(width: Space.xs),
+              Icon(open ? Icons.expand_more : Icons.expand_less, size: Sizes.iconSm, color: AppColors.textDim),
+            ],
+          ],
+        ),
+        const SizedBox(height: 6),
+        Container(
+          height: 7,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(4),
+            gradient: LinearGradient(colors: speedGradientColors),
+          ),
+        ),
+        const SizedBox(height: Space.xs),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('0', style: _item),
+            Text('40', style: _item),
+            Text('80+', style: _item),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _collapsedPisteKey() {
+    return Row(
+      children: [
+        for (final d in const ['novice', 'easy', 'intermediate', 'advanced']) ...[
+          _swatch(d),
+          const SizedBox(width: 5),
+        ],
+        const Spacer(),
+        Text('PISTES', style: _label),
+        const SizedBox(width: Space.xxs),
+        const Icon(Icons.expand_less, size: Sizes.iconSm, color: AppColors.textDim),
+      ],
+    );
+  }
+
+  Widget _swatch(String difficulty) {
+    final black = difficulty == 'advanced';
+    if (difficulty == 'freeride') {
+      // Dotted, as on the map.
+      return SizedBox(
+        width: 16,
+        height: 6,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (int i = 0; i < 3; i++)
+              Container(width: 4, height: 4, decoration: BoxDecoration(color: palette.piste(difficulty), shape: BoxShape.circle)),
+          ],
+        ),
+      );
+    }
+    return Container(
+      width: 16,
+      height: 6,
+      decoration: BoxDecoration(
+        color: palette.piste(difficulty),
+        borderRadius: BorderRadius.circular(3),
+        border: black ? Border.all(color: const Color(0xFFE8E8E8), width: 1) : null,
+      ),
+    );
+  }
+
+  Widget _pisteKey() {
+    Widget item(String difficulty, String name) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _swatch(difficulty),
+            const SizedBox(width: 5),
+            Text(name, style: _item),
+          ],
+        );
+    return Wrap(
+      spacing: 10,
+      runSpacing: 7,
+      children: [
+        item('novice', 'Green'),
+        item('easy', 'Blue'),
+        item('intermediate', 'Red'),
+        item('advanced', 'Black'),
+        item('freeride', 'Route'),
+      ],
+    );
+  }
+
+  Widget _liftKey() {
+    Widget item(Widget symbol, String name) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 22, height: 9, child: symbol),
+            const SizedBox(width: 5),
+            Text(name, style: _item),
+          ],
+        );
+    return Wrap(
+      spacing: 10,
+      runSpacing: 7,
+      children: [
+        item(const CustomPaint(painter: _LiftSymbol(_LiftSymbolKind.cabin)), 'Gondola'),
+        item(const CustomPaint(painter: _LiftSymbol(_LiftSymbolKind.chair)), 'Chair'),
+        item(const CustomPaint(painter: _LiftSymbol(_LiftSymbolKind.surface)), 'Drag'),
+        item(const CustomPaint(painter: _LiftSymbol(_LiftSymbolKind.mine)), 'My lifts'),
+      ],
+    );
+  }
+}
+
+enum _LiftSymbolKind { cabin, chair, surface, mine }
+
+/// The lift line styles of the map, in miniature.
+class _LiftSymbol extends CustomPainter {
+  final _LiftSymbolKind kind;
+  const _LiftSymbol(this.kind);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    final line = Paint()
+      ..color = kind == _LiftSymbolKind.mine ? AppColors.lift : const Color(0xFFDCE3EA)
+      ..strokeWidth = kind == _LiftSymbolKind.mine ? 2.4 : 1.6;
+    switch (kind) {
+      case _LiftSymbolKind.cabin:
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
+        for (final x in [5.0, size.width - 5]) {
+          canvas.drawCircle(Offset(x, y), 2.4, line);
+        }
+      case _LiftSymbolKind.chair:
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
+        for (double x = 3; x < size.width; x += 5.3) {
+          canvas.drawLine(Offset(x, y - 3), Offset(x, y + 3), line);
+        }
+      case _LiftSymbolKind.surface:
+        for (double x = 0; x < size.width; x += 7) {
+          canvas.drawLine(Offset(x, y), Offset(x + 4, y), line);
+        }
+      case _LiftSymbolKind.mine:
+        for (double x = 0; x < size.width; x += 9) {
+          canvas.drawLine(Offset(x, y), Offset(x + 5.5, y), line);
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LiftSymbol old) => old.kind != kind;
+}
+
+/// Who made the map data. Always on screen, never under another control.
+class MapAttribution extends StatelessWidget {
+  final String text;
+  final bool darkMap;
+  const MapAttribution({super.key, required this.text, required this.darkMap});
+
+  static const double height = 16;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = darkMap ? const Color(0xFFC4CDD6) : const Color(0xFF2A3038);
+    final halo = darkMap ? const Color(0xE6000000) : const Color(0xE6FFFFFF);
+    // The one text below the 12 px floor: a credit line, not a read-out, and
+    // it has to fit beside the legend on a small phone.
+    return MediaQuery.withNoTextScaling(
+      child: SizedBox(
+        height: height,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Text(
+            text,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color,
+              shadows: [
+                Shadow(color: halo, blurRadius: 2),
+                Shadow(color: halo, blurRadius: 4),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A pill in the map's top bar that can be tapped: a friend (go to them), the
+/// state of the friend sync. The shared `Pill` is a tag, not an action, and is
+/// translucent, which does not read over a map.
+class MapPill extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String? detail;
+  final VoidCallback? onTap;
+
+  /// The label is cut with an ellipsis beyond this width (names in a row of
+  /// pills); a pill on its own can afford more.
+  final double maxLabelWidth;
+  const MapPill({
+    super.key,
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    this.detail,
+    this.onTap,
+    this.maxLabelWidth = 110,
+  });
+
+  /// Height of the tap target; the pill itself is slimmer.
+  static const double height = Sizes.tap;
+
+  @override
+  Widget build(BuildContext context) {
+    final onTap = this.onTap;
+    return MergeSemantics(
+      child: Semantics(
+        button: onTap != null,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap == null
+              ? null
+              : () {
+                  Haptics.tick();
+                  onTap();
+                },
+          child: SizedBox(
+            height: height,
+            child: Center(
+              widthFactor: 1,
+              child: ReadoutScale(
+                child: MapPanel(
+                  radius: Radii.pill,
+                  padding: const EdgeInsets.fromLTRB(10, 7, 13, 7),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: Sizes.iconSm + 2, color: iconColor),
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxLabelWidth),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppType.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.text, height: 1.15),
+                        ),
+                      ),
+                      if (detail != null) ...[
+                        const SizedBox(width: 6),
+                        Text(detail!, style: AppType.mono.copyWith(fontSize: 12, height: 1.15)),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What was tapped on the map: a title, a line of read-outs, a way to close.
+class MapInfoCard extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  final String title;
+  final String detail;
+  final VoidCallback onClose;
+  const MapInfoCard({
+    super.key,
+    required this.color,
+    required this.icon,
+    required this.title,
+    required this.detail,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return MapPanel(
+      radius: Radii.lg,
+      padding: const EdgeInsets.fromLTRB(Space.sm + 2, Space.sm, Space.xxs, Space.sm),
+      child: Row(
+        children: [
+          IconDisc(icon: icon, color: color, size: 38),
+          const SizedBox(width: Space.sm + 2),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(fontSize: 16, height: 1.2)),
+                if (detail.isNotEmpty)
+                  Text(detail,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.mono.copyWith(fontSize: 12.5, height: 1.3)),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: onClose,
+            tooltip: 'Close',
+            icon: const Icon(Icons.close, size: Sizes.icon, color: AppColors.textDim),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A small round badge pinned to the track (start, finish).
+class TrackBadge extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  const TrackBadge({super.key, required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLow,
+        shape: BoxShape.circle,
+        border: Border.all(color: color, width: 1.6),
+        boxShadow: Glow.overlay,
+      ),
+      child: Center(child: Icon(icon, size: 13, color: color)),
+    );
+  }
+}
+
+/// A point picked on the track (the moment under the finger on a chart): a
+/// white dot with a dark ring, readable on the track's colours and on every
+/// map style, and clearly not my own position.
+class TrackMarker extends StatelessWidget {
+  const TrackMarker({super.key});
+
+  static const double size = 18;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.surfaceLow, width: 3),
+        boxShadow: Glow.overlay,
+      ),
+    );
+  }
+}
+
+/// The fastest moment of the day, pinned where it happened.
+class TopSpeedBadge extends StatelessWidget {
+  final String kmh;
+  const TopSpeedBadge({super.key, required this.kmh});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.surfaceLow,
+          borderRadius: BorderRadius.circular(Radii.pill),
+          border: Border.all(color: speedGradientColors.last, width: 1.4),
+          boxShadow: Glow.overlay,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(5, 2, 7, 2),
+          child: MediaQuery.withNoTextScaling(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.bolt, size: 13, color: speedGradientColors.last),
+                const SizedBox(width: 1),
+                Text(kmh, style: AppType.mono.copyWith(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.text, height: 1.1)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet: map style, pistes on/off, the way to offline maps.
+Future<void> showMapLayersSheet(
+  BuildContext context, {
+  required bool pistesShown,
+  required ValueChanged<bool> onPistesChanged,
+  required VoidCallback onOfflineMaps,
+}) {
+  bool pistes = pistesShown;
+  return showAppSheet<void>(
+    context,
+    title: 'Map',
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheet) {
+        void setPistes(bool v) {
+          setSheet(() => pistes = v);
+          onPistesChanged(v);
+        }
+
+        return ListenableBuilder(
+          listenable: MapPrefs.instance,
+          builder: (ctx, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SectionHeader('STYLE'),
+              Row(
+                children: [
+                  for (final s in MapStyle.values) ...[
+                    if (s != MapStyle.values.first) const SizedBox(width: Space.sm),
+                    Expanded(child: _StyleChoice(style: s, selected: MapPrefs.instance.style == s)),
+                  ],
+                ],
+              ),
+              const SizedBox(height: Space.lg),
+              RowGroup(
+                children: [
+                  ListRow(
+                    leading: const Icon(Icons.downhill_skiing),
+                    title: 'Pistes and lifts',
+                    subtitle: 'Drawn from OpenStreetMap data',
+                    trailing: Switch(value: pistes, onChanged: setPistes),
+                    onTap: () => setPistes(!pistes),
+                  ),
+                  const SavedMapsOnlyRow(),
+                  ListRow(
+                    leading: const Icon(Icons.download_for_offline_outlined),
+                    title: 'Offline maps',
+                    subtitle: 'Save an area for use without signal',
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      onOfflineMaps();
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/// The data saver switch, the same in the layers sheet and on the Offline
+/// maps screen.
+class SavedMapsOnlyRow extends StatelessWidget {
+  final bool card;
+  const SavedMapsOnlyRow({super.key, this.card = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: MapPrefs.instance,
+      builder: (context, _) {
+        final on = MapPrefs.instance.savedMapsOnly;
+        void set(bool v) {
+          MapPrefs.instance.setSavedMapsOnly(v);
+          // At once, also with no map on screen to pass it on.
+          App.instance.tiles.allowNetwork = !v;
+        }
+
+        return ListRow(
+          card: card,
+          leading: const Icon(Icons.cloud_off_outlined),
+          title: 'Use saved maps only',
+          subtitle: 'Nothing is downloaded while you browse the map (roaming, a small data plan). '
+              'An area you choose to download still is.',
+          subtitleLines: 4,
+          chevron: false,
+          trailing: Switch(value: on, onChanged: set),
+          onTap: () => set(!on),
+        );
+      },
+    );
+  }
+}
+
+class _StyleChoice extends StatelessWidget {
+  final MapStyle style;
+  final bool selected;
+  const _StyleChoice({required this.style, required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = style.palette;
+    final color = selected ? AppColors.accent : AppColors.text;
+    return SurfaceCard(
+      padding: const EdgeInsets.all(Space.xs + 2),
+      tint: selected ? AppColors.accent : null,
+      onTap: () => MapPrefs.instance.setStyle(style),
+      semanticLabel: '${style.label} map${selected ? ', selected' : ''}',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.sm),
+            child: SizedBox(
+              height: 56,
+              child: ColoredBox(
+                color: p.background,
+                child: CustomPaint(painter: _StylePreview(p), child: const SizedBox.expand()),
+              ),
+            ),
+          ),
+          const SizedBox(height: Space.sm),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(style.icon, size: Sizes.iconSm, color: selected ? AppColors.accent : AppColors.textDim),
+                const SizedBox(width: 5),
+                Text(style.label, style: AppType.caption.copyWith(fontWeight: FontWeight.w700, color: color)),
+              ],
+            ),
+          ),
+          const SizedBox(height: Space.xxs),
+        ],
+      ),
+    );
+  }
+}
+
+/// Three pistes and a lift on the style's background: enough to tell the
+/// styles apart at a glance.
+class _StylePreview extends CustomPainter {
+  final MapPalette palette;
+  const _StylePreview(this.palette);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    void piste(Color c, Color casing, List<Offset> pts) {
+      final path = Path()..moveTo(pts[0].dx * w, pts[0].dy * h);
+      path.cubicTo(pts[1].dx * w, pts[1].dy * h, pts[2].dx * w, pts[2].dy * h, pts[3].dx * w, pts[3].dy * h);
+      final stroke = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(
+          path,
+          stroke
+            ..strokeWidth = 5
+            ..color = casing);
+      canvas.drawPath(
+          path,
+          stroke
+            ..strokeWidth = 3
+            ..color = c);
+    }
+
+    piste(palette.easy, palette.pisteCasing,
+        const [Offset(0.12, 0.2), Offset(0.3, 0.5), Offset(0.1, 0.7), Offset(0.35, 0.88)]);
+    piste(palette.intermediate, palette.pisteCasing,
+        const [Offset(0.45, 0.15), Offset(0.4, 0.5), Offset(0.65, 0.55), Offset(0.6, 0.9)]);
+    piste(palette.advanced, palette.advancedCasing,
+        const [Offset(0.8, 0.15), Offset(0.95, 0.4), Offset(0.7, 0.6), Offset(0.88, 0.85)]);
+    canvas.drawLine(
+        Offset(w * 0.08, h * 0.9),
+        Offset(w * 0.92, h * 0.1),
+        Paint()
+          ..color = palette.lift
+          ..strokeWidth = 1.4);
+  }
+
+  @override
+  bool shouldRepaint(_StylePreview old) => !identical(old.palette, palette);
+}

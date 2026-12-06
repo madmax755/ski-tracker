@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6 to 11 (Auto Backup). Everything is backed up except the offline
+     map tiles in files/tiles: at 80-150 MB they alone exceed the 25 MB an app
+     may back up, and when that limit is exceeded nothing is saved at all,
+     recorded days included. Tiles can be downloaded again. -->
+<full-backup-content>
+    <exclude domain="file" path="tiles" />
+</full-backup-content>
