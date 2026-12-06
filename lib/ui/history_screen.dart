@@ -72,8 +72,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         (stats == null ||
             (stats.runCount == old!.runCount &&
                 stats.verticalDescentM.round() == old.verticalDescentM.round() &&
-                formatKm(stats.skiDistanceM) == formatKm(old.skiDistanceM) &&
-                formatKmh(stats.topSpeed) == formatKmh(old.topSpeed)));
+                formatDistance(stats.skiDistanceM) == formatDistance(old.skiDistanceM) &&
+                formatSpeed(stats.topSpeed) == formatSpeed(old.topSpeed)));
     if (same) return;
     final stopped = stats == null;
     setState(() {

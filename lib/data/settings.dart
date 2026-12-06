@@ -26,6 +26,9 @@ class AppSettings extends ChangeNotifier {
   /// Show the mountain forecast. It sends the ski area's position, rounded to
   /// about 1 km, to the weather provider.
   bool weatherEnabled = true;
+
+  /// Speeds in mph and distances in miles, instead of km/h and km.
+  bool useMiles = false;
   GroupCredentials? group;
 
   /// Metres subtracted from the platform's altitude when [geoidOffsetIsManual],
@@ -76,6 +79,7 @@ class AppSettings extends ChangeNotifier {
     serverUrl = _prefs.getString('serverUrl') ?? defaultServerUrl;
     sharingEnabled = _prefs.getBool('sharingEnabled') ?? true;
     weatherEnabled = _prefs.getBool('weatherEnabled') ?? true;
+    useMiles = _prefs.getBool('useMiles') ?? false;
     final typedOffset = _prefs.getDouble('geoidOffsetM');
     geoidOffsetIsManual = typedOffset != null;
     geoidOffsetM = typedOffset ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
@@ -104,6 +108,12 @@ class AppSettings extends ChangeNotifier {
   Future<void> setServerUrl(String v) async {
     serverUrl = v.trim().isEmpty ? defaultServerUrl : v.trim();
     await _prefs.setString('serverUrl', serverUrl);
+    notifyListeners();
+  }
+
+  Future<void> setUseMiles(bool v) async {
+    useMiles = v;
+    await _prefs.setBool('useMiles', v);
     notifyListeners();
   }
 

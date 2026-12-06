@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../data/database.dart';
+import '../core/format.dart' as format;
 import '../data/settings.dart';
 import 'diagnostics.dart';
 import 'friends_service.dart';
@@ -62,6 +63,8 @@ class App {
     final friends = FriendsService(settings, tracking);
     final weather = WeatherService(support, enabled: settings.weatherEnabled);
     settings.addListener(() => weather.enabled = settings.weatherEnabled);
+    format.useMiles = settings.useMiles;
+    settings.addListener(() => format.useMiles = settings.useMiles);
     final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather);
     instance = app;
     // The forecast kept from last time, if any: no network here.

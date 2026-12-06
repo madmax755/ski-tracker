@@ -170,6 +170,22 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 title: 'DISPLAY AND FEEL',
                 children: [
                   SwitchRow(
+                    icon: Icons.speed,
+                    title: 'Miles and mph',
+                    subtitle: 'Speeds in mph and distances in miles. Heights stay in metres.',
+                    value: s.useMiles,
+                    onChanged: (v) async {
+                      await s.setUseMiles(v);
+                      // Every screen that shows a speed or a distance, built or kept alive.
+                      void rebuild(Element e) {
+                        e.markNeedsBuild();
+                        e.visitChildren(rebuild);
+                      }
+
+                      WidgetsBinding.instance.rootElement?.visitChildren(rebuild);
+                    },
+                  ),
+                  SwitchRow(
                     icon: Icons.cloud_outlined,
                     title: 'Mountain weather',
                     subtitle: 'Conditions on the Track screen. Sends the ski area\'s position, rounded to about 1 km, '

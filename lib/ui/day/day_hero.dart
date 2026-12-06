@@ -103,9 +103,9 @@ class DayHero extends StatelessWidget {
                     // The long word is cut short on a small phone with large text.
                     label: box.maxWidth / ReadoutScale.of(context) >= 250 ? 'Distance' : 'Skied',
                     number: s.skiDistanceM,
-                    format: formatKm,
-                    unit: 'km'),
-                InlineStat.number(label: 'Top speed', number: s.topSpeed, format: formatKmh, unit: 'km/h'),
+                    format: formatDistance,
+                    unit: distanceUnit),
+                InlineStat.number(label: 'Top speed', number: s.topSpeed, format: formatSpeed, unit: speedUnit),
               ],
             ),
           ),
@@ -230,13 +230,13 @@ class DayNumbers extends StatelessWidget {
                 size: size),
             StatTile.number(
                 label: 'Highest', number: s.maxAltitudeM, format: formatMetres, unit: 'm', icon: icon(Icons.terrain), size: size),
-            StatTile.number(label: 'Avg speed', number: avg, format: formatKmh, unit: 'km/h', icon: icon(Icons.speed), size: size),
+            StatTile.number(label: 'Avg speed', number: avg, format: formatSpeed, unit: speedUnit, icon: icon(Icons.speed), size: size),
             if (longestRunM != null)
               StatTile.number(
                   label: 'Longest run',
                   number: longestRunM!,
-                  format: formatKm,
-                  unit: 'km',
+                  format: formatDistance,
+                  unit: distanceUnit,
                   icon: icon(Icons.straighten),
                   size: size)
             else

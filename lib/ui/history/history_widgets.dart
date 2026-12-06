@@ -23,9 +23,9 @@ IconData recordIcon(RecordKind kind) => switch (kind) {
 
 ({String value, String? unit}) recordValue(PersonalRecord r) => switch (r.kind) {
       RecordKind.vertical => (value: formatMetres(r.value), unit: 'm'),
-      RecordKind.topSpeed => (value: formatKmh(r.value), unit: 'km/h'),
+      RecordKind.topSpeed => (value: formatSpeed(r.value), unit: speedUnit),
       RecordKind.runs => (value: '${r.value.round()}', unit: null),
-      RecordKind.distance => (value: formatKm(r.value), unit: 'km'),
+      RecordKind.distance => (value: formatDistance(r.value), unit: distanceUnit),
     };
 
 /// "7 Dec", with the year when it is not this year.
@@ -261,7 +261,7 @@ class DayCard extends StatelessWidget {
       label.write(', calculating');
     } else {
       label.write('. ${s.runCount} ${s.runCount == 1 ? 'run' : 'runs'}, ${formatMetres(s.verticalDescentM)} metres vertical, '
-          '${formatKm(s.skiDistanceM)} kilometres, top speed ${formatKmh(s.topSpeed)} kilometres per hour');
+          '${formatDistance(s.skiDistanceM)} $distanceUnitSpoken, top speed ${formatSpeed(s.topSpeed)} $speedUnitSpoken');
     }
     for (final r in records) {
       label.write('. Personal best: ${recordTitle(r).toLowerCase()}');
@@ -340,7 +340,7 @@ class DayCard extends StatelessWidget {
     final stats = <Widget>[
       InlineStat(label: s.runCount == 1 ? 'Run' : 'Runs', value: '${s.runCount}', color: AppColors.skiing, size: size),
       InlineStat(label: 'Vertical', value: formatMetres(s.verticalDescentM), unit: 'm', size: size),
-      InlineStat(label: 'Top speed', value: formatKmh(s.topSpeed), unit: 'km/h', size: size),
+      InlineStat(label: 'Top speed', value: formatSpeed(s.topSpeed), unit: speedUnit, size: size),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

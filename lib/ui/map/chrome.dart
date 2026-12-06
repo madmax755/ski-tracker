@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/format.dart';
 import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -208,7 +209,7 @@ class MapLegend extends StatelessWidget {
         Row(
           children: [
             Expanded(child: Text('SPEED', style: _label)),
-            Text('km/h', style: _label.copyWith(letterSpacing: 0)),
+            Text(speedUnit, style: _label.copyWith(letterSpacing: 0)),
             if (showPistes) ...[
               const SizedBox(width: Space.xs),
               Icon(open ? Icons.expand_more : Icons.expand_less, size: Sizes.iconSm, color: AppColors.textDim),
@@ -228,8 +229,8 @@ class MapLegend extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text('0', style: _item),
-            Text('40', style: _item),
-            Text('80+', style: _item),
+            Text(speedScaleLabels.mid, style: _item),
+            Text(speedScaleLabels.top, style: _item),
           ],
         ),
       ],

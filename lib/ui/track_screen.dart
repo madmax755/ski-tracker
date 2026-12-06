@@ -632,7 +632,7 @@ class _LiveReadout extends StatelessWidget {
         ),
         const SizedBox(height: Space.xs),
         Semantics(
-          label: finding ? 'Speed unknown, waiting for GPS' : 'Speed ${formatKmh(speed)} kilometres per hour',
+          label: finding ? 'Speed unknown, waiting for GPS' : 'Speed ${formatSpeed(speed)} $speedUnitSpoken',
           excludeSemantics: true,
           // Already as large as the panel allows: does not follow text scale.
           child: MediaQuery.withNoTextScaling(
@@ -647,11 +647,11 @@ class _LiveReadout extends StatelessWidget {
                   else
                     AnimatedNumber(
                       value: speed,
-                      format: formatKmh,
+                      format: formatSpeed,
                       style: AppType.readoutHero.copyWith(color: gpsOk ? AppColors.text : AppColors.textFaint),
                     ),
                   const SizedBox(width: Space.sm),
-                  Text('km/h', style: AppType.unit.copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
+                  Text(speedUnit, style: AppType.unit.copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
@@ -799,7 +799,7 @@ class _NowCard extends StatelessWidget {
         stats: [
           InlineStat.number(label: down ? 'Descent' : 'Climb', number: seg.verticalGainM.abs(), format: formatMetres, unit: 'm'),
           InlineStat(label: 'Time', value: formatClock(seg.durationMs)),
-          InlineStat.number(label: 'Length', number: seg.distanceM, format: formatKm, unit: 'km'),
+          InlineStat.number(label: 'Length', number: seg.distanceM, format: formatDistance, unit: distanceUnit),
         ],
       );
     } else {
@@ -808,7 +808,7 @@ class _NowCard extends StatelessWidget {
         stats: [
           InlineStat.number(label: 'Vertical', number: seg.verticalDropM, format: formatMetres, unit: 'm'),
           InlineStat(label: 'Time', value: formatClock(seg.movingMs)),
-          InlineStat.number(label: 'Max', number: seg.maxSpeed, format: formatKmh, unit: 'km/h'),
+          InlineStat.number(label: 'Max', number: seg.maxSpeed, format: formatSpeed, unit: speedUnit),
         ],
       );
     }
@@ -923,7 +923,7 @@ class _Today extends StatelessWidget {
               ),
               InlineStat.number(
                   label: 'Vertical', number: s.verticalDescentM, format: formatMetres, unit: 'm', size: StatSize.hero),
-              InlineStat.number(label: 'Top speed', number: s.topSpeed, format: formatKmh, unit: 'km/h', size: StatSize.hero),
+              InlineStat.number(label: 'Top speed', number: s.topSpeed, format: formatSpeed, unit: speedUnit, size: StatSize.hero),
             ],
           ),
           const SizedBox(height: Space.sm),
@@ -942,8 +942,8 @@ class _Today extends StatelessWidget {
               StatTile.number(
                   label: 'Ski distance',
                   number: s.skiDistanceM,
-                  format: formatKm,
-                  unit: 'km',
+                  format: formatDistance,
+                  unit: distanceUnit,
                   icon: Icons.straighten,
                   size: StatSize.compact),
               StatTile.number(
@@ -994,7 +994,7 @@ class _LastDay extends StatelessWidget {
           onTap: onOpen,
           padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
           semanticLabel: 'Last day, ${DateFormat('EEEE d MMMM').format(date)}: ${s.runCount} runs, '
-              '${formatMetres(s.verticalDescentM)} metres vertical, top speed ${formatKmh(s.topSpeed)} kilometres per hour. '
+              '${formatMetres(s.verticalDescentM)} metres vertical, top speed ${formatSpeed(s.topSpeed)} $speedUnitSpoken. '
               'Opens the day',
           child: Row(
             children: [
@@ -1005,7 +1005,7 @@ class _LastDay extends StatelessWidget {
                   stats: [
                     InlineStat(label: 'Runs', value: '${s.runCount}', color: AppColors.skiing),
                     InlineStat(label: 'Vertical', value: formatMetres(s.verticalDescentM), unit: 'm'),
-                    InlineStat(label: 'Top speed', value: formatKmh(s.topSpeed), unit: 'km/h'),
+                    InlineStat(label: 'Top speed', value: formatSpeed(s.topSpeed), unit: speedUnit),
                   ],
                 ),
               ),

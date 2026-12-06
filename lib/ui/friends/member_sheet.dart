@@ -79,7 +79,7 @@ class _MemberDetails extends StatelessWidget {
       if (rel?.altitudeText != null) (Icons.height, 'Height', _capital(rel!.altitudeText!)),
       if (f.ageMs != null && pos != null) (Icons.schedule, 'Position from', formatAgo(f.ageMs!)),
       if (pos?.alt != null) (Icons.terrain, 'Altitude', '${formatMetres(pos!.alt!)} m'),
-      if (f.isLive && (pos?.speed ?? 0) > 1) (Icons.speed, 'Speed', '${formatKmh(pos!.speed!)} km/h'),
+      if (f.isLive && (pos?.speed ?? 0) > 1) (Icons.speed, 'Speed', '${formatSpeed(pos!.speed!)} $speedUnit'),
       if (f.member.battery != null && pos != null)
         (f.lowBattery ? Icons.battery_alert : Icons.battery_std, 'Phone battery', '${f.member.battery}%'),
     ];
@@ -138,8 +138,8 @@ class _MemberDetails extends StatelessWidget {
             tiles: [
               StatTile(label: 'Runs', value: '${stats.runs ?? 0}', icon: Icons.downhill_skiing, color: AppColors.skiing, size: StatSize.compact),
               StatTile(label: 'Vertical', value: formatMetres(stats.verticalM ?? 0), unit: 'm', icon: Icons.south_east, size: StatSize.compact),
-              StatTile(label: 'Distance', value: formatKm(stats.distanceM ?? 0), unit: 'km', icon: Icons.straighten, size: StatSize.compact),
-              StatTile(label: 'Top speed', value: formatKmh(stats.topSpeed ?? 0), unit: 'km/h', icon: Icons.speed, size: StatSize.compact),
+              StatTile(label: 'Distance', value: formatDistance(stats.distanceM ?? 0), unit: distanceUnit, icon: Icons.straighten, size: StatSize.compact),
+              StatTile(label: 'Top speed', value: formatSpeed(stats.topSpeed ?? 0), unit: speedUnit, icon: Icons.speed, size: StatSize.compact),
             ],
           )
         else

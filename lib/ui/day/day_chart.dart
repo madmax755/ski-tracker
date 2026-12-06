@@ -268,7 +268,7 @@ class _Readout extends StatelessWidget {
           const SizedBox(width: Space.md),
           Text('${formatMetres(profile.altitude[i])} m', style: monoStyle(size: 14, color: AppColors.text)),
           const SizedBox(width: Space.md),
-          Text('${formatKmh(profile.speed[i])} km/h', style: monoStyle(size: 14, color: AppColors.text)),
+          Text('${formatSpeed(profile.speed[i])} $speedUnit', style: monoStyle(size: 14, color: AppColors.text)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(what,

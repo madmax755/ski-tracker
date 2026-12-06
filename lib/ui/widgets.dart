@@ -6,6 +6,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/format.dart';
 import 'theme.dart';
 
 export 'design/animated_number.dart';
@@ -45,14 +46,14 @@ class SpeedLegend extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 3),
-          const SizedBox(
+          SizedBox(
             width: 170,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('0', style: style),
-                Text('40', style: style),
-                Text('80+ km/h', style: style),
+                const Text('0', style: style),
+                Text(speedScaleLabels.mid, style: style),
+                Text('${speedScaleLabels.top} $speedUnit', style: style),
               ],
             ),
           ),

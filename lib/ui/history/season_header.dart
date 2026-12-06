@@ -78,8 +78,8 @@ class SeasonHeader extends StatelessWidget {
     final stats = <Widget>[
       InlineStat(label: t.days == 1 ? 'Day' : 'Days', value: '${t.days}', size: size),
       InlineStat(label: t.runs == 1 ? 'Run' : 'Runs', value: '${t.runs}', color: AppColors.skiing, size: size),
-      InlineStat(label: 'Distance', value: formatKm(t.distanceM), unit: 'km', size: size),
-      InlineStat(label: 'Top speed', value: formatKmh(t.topSpeed), unit: 'km/h', size: size),
+      InlineStat(label: 'Distance', value: formatDistance(t.distanceM), unit: distanceUnit, size: size),
+      InlineStat(label: 'Top speed', value: formatSpeed(t.topSpeed), unit: speedUnit, size: size),
     ];
     return LayoutBuilder(
       builder: (context, box) {

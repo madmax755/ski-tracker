@@ -25,6 +25,35 @@ String formatKmh(double metresPerSecond) => msToKmh(metresPerSecond).toStringAsF
 
 String formatKm(double metres) => (metres / 1000).toStringAsFixed(metres >= 100000 ? 0 : 1);
 
+/// Speed and distance as the skier wants to read them: km/h and km, or mph
+/// and miles. Heights stay in metres either way, as the mountain signs them.
+/// Set from the settings at start and whenever the choice changes.
+bool useMiles = false;
+
+const double _metresPerMile = 1609.344;
+
+/// Metres in one unit of distance (a kilometre or a mile).
+double get metresPerDistanceUnit => useMiles ? _metresPerMile : 1000;
+
+String get speedUnit => useMiles ? 'mph' : 'km/h';
+String get distanceUnit => useMiles ? 'mi' : 'km';
+String get speedUnitSpoken => useMiles ? 'miles per hour' : 'kilometres per hour';
+String get distanceUnitSpoken => useMiles ? 'miles' : 'kilometres';
+
+/// Metres per second in the chosen speed unit.
+double toSpeedUnit(double metresPerSecond) => useMiles ? metresPerSecond * 3600 / _metresPerMile : msToKmh(metresPerSecond);
+
+String formatSpeed(double metresPerSecond) => toSpeedUnit(metresPerSecond).toStringAsFixed(1);
+
+String formatDistance(double metres) {
+  if (!useMiles) return formatKm(metres);
+  final miles = metres / _metresPerMile;
+  return miles.toStringAsFixed(miles >= 100 ? 0 : 1);
+}
+
+/// The speed colour scale runs to 80 km/h: its middle and top as labels.
+({String mid, String top}) get speedScaleLabels => useMiles ? (mid: '25', top: '50+') : (mid: '40', top: '80+');
+
 String formatMetres(double metres) {
   final v = metres.round();
   final s = v.abs().toString();

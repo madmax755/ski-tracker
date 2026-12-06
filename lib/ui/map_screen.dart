@@ -559,8 +559,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final parts = run
         ? [
             '↓${formatMetres(seg.verticalDropM)} m',
-            '${formatKm(seg.distanceM)} km',
-            'max ${msToKmh(seg.maxSpeed).round()}',
+            '${formatDistance(seg.distanceM)} $distanceUnit',
+            'max ${toSpeedUnit(seg.maxSpeed).round()}',
             formatDuration(seg.endTime - seg.startTime),
           ]
         : [

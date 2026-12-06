@@ -25,24 +25,24 @@ extension LeaderboardMetricText on LeaderboardMetric {
   String get unit => switch (this) {
         LeaderboardMetric.vertical => 'm',
         LeaderboardMetric.runs => '',
-        LeaderboardMetric.distance => 'km',
-        LeaderboardMetric.topSpeed => 'km/h',
+        LeaderboardMetric.distance => distanceUnit,
+        LeaderboardMetric.topSpeed => speedUnit,
       };
 
   /// The ranked value as shown: "3,120", "6", "18.4", "72.4".
   String format(double v) => switch (this) {
         LeaderboardMetric.vertical => formatMetres(v),
         LeaderboardMetric.runs => v.round().toString(),
-        LeaderboardMetric.distance => formatKm(v),
-        LeaderboardMetric.topSpeed => formatKmh(v),
+        LeaderboardMetric.distance => formatDistance(v),
+        LeaderboardMetric.topSpeed => formatSpeed(v),
       };
 
   /// For a screen reader: "3,120 metres of vertical".
   String spoken(double v) => switch (this) {
         LeaderboardMetric.vertical => '${format(v)} metres of vertical',
         LeaderboardMetric.runs => v.round() == 1 ? '1 run' : '${v.round()} runs',
-        LeaderboardMetric.distance => '${format(v)} kilometres',
-        LeaderboardMetric.topSpeed => 'top speed ${format(v)} kilometres per hour',
+        LeaderboardMetric.distance => '${format(v)} $distanceUnitSpoken',
+        LeaderboardMetric.topSpeed => 'top speed ${format(v)} $speedUnitSpoken',
       };
 }
 

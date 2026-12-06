@@ -64,8 +64,8 @@ class RunCard extends StatelessWidget {
     if (name != null) label.write(', $name');
     if (colour.isNotEmpty) label.write(', $colour piste');
     label.write(', started ${_clock(run.startTime)}, ${formatShortDuration(run.movingMs)}, '
-        '${formatMetres(run.verticalDropM)} metres vertical, ${formatKm(run.distanceM)} kilometres, '
-        'top speed ${formatKmh(run.maxSpeed)}, average ${formatKmh(run.avgSpeed)} kilometres per hour');
+        '${formatMetres(run.verticalDropM)} metres vertical, ${formatDistance(run.distanceM)} $distanceUnitSpoken, '
+        'top speed ${formatSpeed(run.maxSpeed)}, average ${formatSpeed(run.avgSpeed)} $speedUnitSpoken');
     for (final b in bestOf) {
       label.write(', ${b.text.toLowerCase()} run of the day');
     }
@@ -149,10 +149,10 @@ class RunCard extends StatelessWidget {
     const size = StatSize.compact;
     final cells = <Widget>[
       InlineStat(label: 'Vertical', value: formatMetres(run.verticalDropM), unit: 'm', size: size),
-      InlineStat(label: 'Distance', value: formatKm(run.distanceM), unit: 'km', size: size),
+      InlineStat(label: 'Distance', value: formatDistance(run.distanceM), unit: distanceUnit, size: size),
       InlineStat(label: 'Time', value: formatShortDuration(run.movingMs), size: size),
-      InlineStat(label: 'Max speed', value: formatKmh(run.maxSpeed), unit: 'km/h', color: speedColor(run.maxSpeed), size: size),
-      InlineStat(label: 'Avg speed', value: formatKmh(run.avgSpeed), unit: 'km/h', size: size),
+      InlineStat(label: 'Max speed', value: formatSpeed(run.maxSpeed), unit: speedUnit, color: speedColor(run.maxSpeed), size: size),
+      InlineStat(label: 'Avg speed', value: formatSpeed(run.avgSpeed), unit: speedUnit, size: size),
       InlineStat(label: 'Start', value: _clock(run.startTime), size: size),
     ];
     return LayoutBuilder(
@@ -183,7 +183,7 @@ class RunCard extends StatelessWidget {
     final stopped = run.durationMs - run.movingMs;
     final facts = [
       (label: 'From', value: '${formatMetres(run.startAlt)} m to ${formatMetres(run.endAlt)} m'),
-      (label: 'Top speed at', value: '${(p.topSpeedDistance / 1000).toStringAsFixed(1)} km'),
+      (label: 'Top speed at', value: '${formatDistance(p.topSpeedDistance)} $distanceUnit'),
       (label: 'Average slope', value: '${(p.gradient * 100).round()} %'),
       if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
     ];

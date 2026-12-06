@@ -18,7 +18,7 @@ import 'segment_cards.dart';
     final n = profile.runNumber(seg);
     return (
       title: seg.name == null ? 'Run $n' : 'Run $n · ${seg.name}',
-      detail: '${formatMetres(seg.verticalDropM)} m · ${formatKm(seg.distanceM)} km · max ${formatKmh(seg.maxSpeed)} km/h',
+      detail: '${formatMetres(seg.verticalDropM)} m · ${formatDistance(seg.distanceM)} $distanceUnit · max ${formatSpeed(seg.maxSpeed)} $speedUnit',
     );
   }
   return (

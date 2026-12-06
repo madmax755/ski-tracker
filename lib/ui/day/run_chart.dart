@@ -85,8 +85,8 @@ class _RunChartState extends State<RunChart> {
             final width = box.maxWidth;
             _reduce(width);
             return Semantics(
-              label: 'Speed and altitude along the run. Top speed ${formatKmh(p.topSpeed)} kilometres per hour '
-                  'after ${formatKm(p.topSpeedDistance)} kilometres.',
+              label: 'Speed and altitude along the run. Top speed ${formatSpeed(p.topSpeed)} $speedUnitSpoken '
+                  'after ${formatDistance(p.topSpeedDistance)} $distanceUnitSpoken.',
               hint: 'Drag to read distance, altitude and speed.',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -140,7 +140,7 @@ class _RunChartState extends State<RunChart> {
 
 /// Speed axis top: the run's top speed rounded up to a round number.
 double _speedTop(SegmentProfile p) {
-  final kmh = msToKmh(p.topSpeed);
+  final kmh = toSpeedUnit(p.topSpeed);
   final step = niceStep(math.max(kmh, 10), 3);
   return (kmh / step).ceil() * step + step * 0.25;
 }
@@ -191,11 +191,11 @@ class _RunReadout extends StatelessWidget {
       final white = monoStyle(size: 14, color: AppColors.text);
       child = Row(
         children: [
-          Text('${(profile.distance[k] / 1000).toStringAsFixed(2)} km', style: monoStyle(size: 14, weight: FontWeight.w800, color: AppColors.text)),
+          Text('${(profile.distance[k] / metresPerDistanceUnit).toStringAsFixed(2)} $distanceUnit', style: monoStyle(size: 14, weight: FontWeight.w800, color: AppColors.text)),
           const SizedBox(width: 12),
           Text('${formatMetres(a.altitude[i])} m', style: white),
           const SizedBox(width: 12),
-          Text('${formatKmh(a.speed[i])} km/h', style: monoStyle(size: 14, weight: FontWeight.w800, color: speedColor(a.speed[i]))),
+          Text('${formatSpeed(a.speed[i])} $speedUnit', style: monoStyle(size: 14, weight: FontWeight.w800, color: speedColor(a.speed[i]))),
           const Spacer(),
           Text(time, style: monoStyle(size: 13)),
         ],
@@ -235,7 +235,7 @@ class _RunChartPainter extends CustomPainter {
     final range = _altRange(profile);
     double ya(double a) => plotHeight * (1 - (a - range.lo) / (range.hi - range.lo));
     final top = _speedTop(profile);
-    double ys(double metresPerSecond) => plotHeight * (1 - msToKmh(metresPerSecond) / top);
+    double ys(double metresPerSecond) => plotHeight * (1 - toSpeedUnit(metresPerSecond) / top);
 
     // The slope as a quiet backdrop.
     final slope = Path()..moveTo(x(alt[0]), ya(alt[1]));
@@ -273,7 +273,7 @@ class _RunChartPainter extends CustomPainter {
       final gy = plotHeight * (1 - v / top);
       if (gy < 10) continue;
       canvas.drawLine(Offset(0, gy), Offset(w, gy), grid);
-      labels.add((layoutText(v == step ? '${v.round()} km/h' : '${v.round()}', labelStyle, scaler), gy));
+      labels.add((layoutText(v == step ? '${v.round()} $speedUnit' : '${v.round()}', labelStyle, scaler), gy));
     }
     canvas.drawLine(Offset(0, plotHeight), Offset(w, plotHeight), grid);
 
@@ -301,7 +301,7 @@ class _RunChartPainter extends CustomPainter {
     final tx = x(profile.topSpeedDistance), ty = ys(profile.topSpeed);
     drawMarker(canvas, Offset(tx, ty), speedColor(profile.topSpeed), radius: 3.5);
     final flag = layoutText(
-        formatKmh(profile.topSpeed), base.copyWith(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.text), scaler);
+        formatSpeed(profile.topSpeed), base.copyWith(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.text), scaler);
     final double fx = (tx - flag.width / 2).clamp(6.0, math.max(6.0, w - flag.width - 6));
     final above = ty - flag.height - 9 >= 0;
     final fy = above ? ty - flag.height - 9 : ty + 9;
@@ -312,13 +312,15 @@ class _RunChartPainter extends CustomPainter {
     flag.paint(canvas, Offset(fx, fy));
 
     // Distance axis.
-    final probe = layoutText('0.0 km', labelStyle, scaler);
-    final dStep = niceStep(total, math.max(2, (w / (probe.width + 26)).floor()));
+    final probe = layoutText('0.0 $distanceUnit', labelStyle, scaler);
+    // Stepped in thousandths of the unit shown, so miles get round numbers too.
+    final per = metresPerDistanceUnit / 1000;
+    final dStep = niceStep(total / per, math.max(2, (w / (probe.width + 26)).floor()));
     final decimals = dStep >= 1000 ? 0 : (dStep >= 100 ? 1 : 2);
-    for (double d = 0; d <= total + 1; d += dStep) {
-      final dx = x(d);
+    for (double d = 0; d * per <= total + 1; d += dStep) {
+      final dx = x(d * per);
       canvas.drawLine(Offset(dx, plotHeight), Offset(dx, plotHeight + 3), grid);
-      final tp = layoutText(d == 0 ? '0' : '${(d / 1000).toStringAsFixed(decimals)} km', labelStyle, scaler);
+      final tp = layoutText(d == 0 ? '0' : '${(d / 1000).toStringAsFixed(decimals)} $distanceUnit', labelStyle, scaler);
       final lx = (dx - tp.width / 2).clamp(0.0, w - tp.width);
       tp.paint(canvas, Offset(lx, plotHeight + 5));
     }
@@ -349,7 +351,7 @@ class _RunCursorPainter extends CustomPainter {
     final x = profile.distance[k] / profile.totalDistance * size.width;
     final range = _altRange(profile);
     final ya = plotHeight * (1 - (a.altitude[i] - range.lo) / (range.hi - range.lo));
-    final ys = plotHeight * (1 - msToKmh(a.speed[i]) / _speedTop(profile));
+    final ys = plotHeight * (1 - toSpeedUnit(a.speed[i]) / _speedTop(profile));
     canvas.drawLine(
       Offset(x, 0),
       Offset(x, plotHeight),

@@ -471,7 +471,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                         height: 30,
                         rotate: true,
                         alignment: Alignment.topCenter,
-                        child: IgnorePointer(child: TopSpeedBadge(kmh: msToKmh(marks.topSpeed).round().toString())),
+                        child: IgnorePointer(child: TopSpeedBadge(kmh: toSpeedUnit(marks.topSpeed).round().toString())),
                       ),
                   ],
                 ),
