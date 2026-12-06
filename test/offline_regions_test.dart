@@ -147,8 +147,9 @@ void main() {
     // Low zooms come first, so a download that is stopped early is still a map.
     int zoomOf(String url) => int.parse(RegExp(r'/(\d+)/\d+/\d+\.png$').firstMatch(url)!.group(1)!);
     final zooms = tiles.fetched.map(zoomOf).toList();
-    expect(zooms.first, 6);
-    expect(zooms.last, 14);
+    // (Two workers: the first two may land either way round.)
+    expect(zooms.take(2), contains(6));
+    expect(zooms.skip(zooms.length - 2), contains(14));
     // (Two workers: neighbours may swap, the trend may not.)
     for (int i = 2; i < zooms.length; i++) {
       expect(zooms[i], greaterThanOrEqualTo(zooms[i - 2] - 1));

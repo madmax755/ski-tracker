@@ -13,6 +13,7 @@ import '../core/slope_status.dart';
 import '../services/app.dart';
 import '../services/offline_regions.dart';
 import '../services/ratings.dart';
+import 'run_rating.dart';
 import 'friends/friend_map_layers.dart';
 import 'friends/friend_view.dart';
 import 'friends/map_bar.dart';
@@ -566,7 +567,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 top: safe.top + topBarHeight + Space.xs,
                 left: Space.sm,
                 right: Space.sm,
-                child: _segmentCard(selected),
+                child: _segmentCard(selected, sessions),
               ),
             if (offerPistes || showValley)
               Positioned(
@@ -630,7 +631,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     );
   }
 
-  Widget _segmentCard(Segment seg) {
+  Widget _segmentCard(Segment seg, List<TrackAnalysis> sessions) {
+    // Somewhere on the run, to tell its pistes from namesakes elsewhere.
+    final at = sessions.where((a) => a.segments.contains(seg) && seg.startIndex < a.points.length).firstOrNull?.points[seg.startIndex];
     final run = seg.type == SegmentType.run;
     final parts = run
         ? [
@@ -648,6 +651,13 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       icon: run ? Icons.downhill_skiing : Icons.cable,
       title: seg.name ?? (run ? 'Run' : 'Lift'),
       detail: parts.join(' · '),
+      // My stars for the piste I just skied.
+      footer: run && seg.name != null && at != null
+          ? Padding(
+              padding: const EdgeInsets.only(top: Space.xxs),
+              child: RunRating(name: seg.name, lat: at.lat, lon: at.lon),
+            )
+          : null,
       onClose: () => setState(() => _selectedKey = null),
     );
   }
