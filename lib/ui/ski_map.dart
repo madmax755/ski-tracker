@@ -11,7 +11,6 @@ import '../core/motion_classifier.dart';
 import '../core/piste_chain.dart';
 import '../core/pistes.dart';
 import '../core/slope_status.dart';
-import '../core/terrain.dart';
 import '../data/settings.dart';
 import '../services/app.dart';
 import '../services/terrain_heights.dart';
@@ -343,8 +342,11 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     if (chain == null) return;
     final heights = TerrainHeights.of(_store);
     if (heights.knownVertical(chain) != null) return;
-    heights.verticalOf(chain).then((v) {
-      if (v != null && mounted && identical(_tapped, way)) setState(() {});
+    heights.verticalOf(chain).then((v) async {
+      if (v == null) return;
+      // Its profile with it, so that the card changes once.
+      await heights.profileOf(chain).catchError((Object _) => null);
+      if (mounted && identical(_tapped, way)) setState(() {});
     }, onError: (Object _) {
       // Without heights the card keeps to the length.
     });
@@ -665,8 +667,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     final mid = (way.pointCount ~/ 2) * 2;
     final lat = way.coords[mid], lon = way.coords[mid + 1];
     final colour = difficultyName(way.detail);
-    // "Red piste", "Chairlift": the title of a way without a name, the
-    // detail line of one with; then the length of the whole piste (all its
+    // "Red piste", "Chairlift": the title of a way without a name, under
+    // the name of one with; then the length of the whole piste (all its
     // pieces) or lift, and the drop or climb where the stored relief knows it.
     final kind = lift
         ? liftTypeName(way.detail)
@@ -674,12 +676,6 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
             ? 'Ski route (not groomed)'
             : (colour.isEmpty ? 'Piste' : '$colour piste');
     final chain = _chainOf(way);
-    final facts = wayFactsLine(
-      kind: way.name.isEmpty ? '' : kind,
-      lift: lift,
-      lengthM: chain?.lengthM,
-      verticalM: chain == null ? null : TerrainHeights.of(_store).knownVertical(chain),
-    );
     final now = SlopeClock.minutes();
     final words = status == null ? null : slopeWording(status, now);
     // Old news is said to be old.
@@ -688,22 +684,25 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
       color: lift ? AppColors.lift : difficultyColor(way.detail),
       icon: lift ? Icons.cable : Icons.downhill_skiing,
       title: way.name.isEmpty ? kind : way.name,
-      detail: facts,
+      kind: way.name.isEmpty ? null : kind,
+      facts: wayFacts(
+        lift: lift,
+        lengthM: chain?.lengthM,
+        verticalM: chain == null ? null : TerrainHeights.of(_store).knownVertical(chain),
+      ),
+      profile: chain == null ? null : TerrainHeights.of(_store).knownProfile(chain),
       badge: words?.badge,
       status: words?.detail,
       statusColor: words?.color,
       closingIn: words?.closingIn,
-      meta: age > 30 * 60000 ? 'Status checked ${formatAgo(age)}' : null,
+      meta: age > 30 * 60000 ? 'Checked ${formatAgo(age)}' : null,
       // My own stars, for a piste with a name to remember it by.
-      footer: lift || way.name.isEmpty
+      rating: lift || way.name.isEmpty
           ? null
-          : Padding(
-              padding: const EdgeInsets.only(top: Space.xxs),
-              child: StarRating(
-                size: 26,
-                stars: ratings.starsFor(way.name, lat, lon),
-                onRate: (s) => ratings.rate(way.name, lat, lon, s),
-              ),
+          : RatingRow(
+              label: 'My rating',
+              stars: ratings.starsFor(way.name, lat, lon),
+              onRate: (s) => ratings.rate(way.name, lat, lon, s),
             ),
       onClose: () => setState(() => _tapped = null),
     );

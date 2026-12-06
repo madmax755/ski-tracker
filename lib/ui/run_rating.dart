@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/app.dart';
-import 'theme.dart';
-import 'widgets.dart';
+import 'map/chrome.dart';
 
 /// The pistes a run went down, split from its name ("Jerusalem · Biolley").
 List<String> pistesOfRun(String? name) =>
@@ -13,8 +12,7 @@ List<String> pistesOfRun(String? name) =>
 class RunRating extends StatelessWidget {
   final String? name;
   final double lat, lon;
-  final double size;
-  const RunRating({super.key, required this.name, required this.lat, required this.lon, this.size = 26});
+  const RunRating({super.key, required this.name, required this.lat, required this.lon});
 
   @override
   Widget build(BuildContext context) {
@@ -24,23 +22,16 @@ class RunRating extends StatelessWidget {
     return ListenableBuilder(
       listenable: ratings,
       builder: (context, _) {
-        Widget stars(String piste) => StarRating(
-              size: size,
+        Widget row(String piste, String label, {bool caps = true}) => RatingRow(
+              label: label,
+              caps: caps,
               stars: ratings.starsFor(piste, lat, lon),
               onRate: (s) => ratings.rate(piste, lat, lon, s),
             );
-        if (pistes.length == 1) return stars(pistes.single);
+        if (pistes.length == 1) return row(pistes.single, 'My rating');
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final piste in pistes)
-              Row(
-                children: [
-                  Expanded(child: Text(piste, style: AppType.caption, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  stars(piste),
-                ],
-              ),
-          ],
+          children: [for (final piste in pistes) row(piste, piste, caps: false)],
         );
       },
     );

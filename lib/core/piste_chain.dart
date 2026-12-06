@@ -369,3 +369,44 @@ class PisteChains {
     return _byKey = out;
   }
 }
+
+/// The points of [chain] in its order, as one flat lat, lon list; a point
+/// two pieces share is given once.
+List<double> chainCoords(PisteChain chain) {
+  final out = <double>[];
+  for (final p in chain.pieces) {
+    final c = p.way.coords;
+    final step = p.reversed ? -1 : 1;
+    for (int i = p.reversed ? p.last : p.first;; i += step) {
+      final lat = c[2 * i], lon = c[2 * i + 1];
+      if (out.isEmpty || out[out.length - 2] != lat || out.last != lon) out.addAll([lat, lon]);
+      if (i == (p.reversed ? p.first : p.last)) break;
+    }
+  }
+  return out;
+}
+
+/// [n] (at least 2) places evenly spaced along the polyline [coords] (flat
+/// lat, lon list), both ends included, each with its distance from the start.
+List<({double lat, double lon, double atM})> samplesAlong(List<double> coords, int n) {
+  final total = polylineLengthM(coords);
+  final out = <({double lat, double lon, double atM})>[(lat: coords[0], lon: coords[1], atM: 0)];
+  int i = 2;
+  double before = 0, segment = coords.length > 3 ? groundDistanceM(coords[0], coords[1], coords[2], coords[3]) : 0;
+  for (int k = 1; k < n - 1; k++) {
+    final want = total * k / (n - 1);
+    while (i + 3 < coords.length && before + segment < want) {
+      before += segment;
+      i += 2;
+      segment = groundDistanceM(coords[i - 2], coords[i - 1], coords[i], coords[i + 1]);
+    }
+    final t = segment <= 0 ? 0.0 : ((want - before) / segment).clamp(0.0, 1.0);
+    out.add((
+      lat: coords[i - 2] + (coords[i] - coords[i - 2]) * t,
+      lon: coords[i - 1] + (coords[i + 1] - coords[i - 1]) * t,
+      atM: want,
+    ));
+  }
+  if (n > 1) out.add((lat: coords[coords.length - 2], lon: coords.last, atM: total));
+  return out;
+}

@@ -182,3 +182,68 @@ String wayFactsLine({required String kind, required bool lift, double? lengthM, 
   ].join(' · ');
   return [what, steep].where((s) => s.isNotEmpty).join('\n');
 }
+
+/// Heights along a piste from top to bottom, or a lift from bottom to top:
+/// what its profile looks like from the side.
+class HeightProfile {
+  /// Metres along the way from the left end of the profile, and the height
+  /// there; only places whose height is known.
+  final List<double> atM, heightM;
+  const HeightProfile(this.atM, this.heightM);
+
+  double get lengthM => atM.last;
+  double get top => heightM.reduce(math.max);
+  double get bottom => heightM.reduce(math.min);
+
+  /// The stretch, about a sixth of the way long, that falls (or climbs)
+  /// most for its length: from and to an index of [atM].
+  ({int from, int to}) get steepest {
+    final span = math.max(1, (atM.length / 6).round());
+    var best = (from: 0, to: math.min(span, atM.length - 1));
+    double bestGrade = -1;
+    for (int i = 0; i + 1 < atM.length; i++) {
+      final j = math.min(atM.length - 1, i + span);
+      // Only full-length stretches, unless the profile is that short.
+      if (j - i < span && i > 0) break;
+      final run = atM[j] - atM[i];
+      if (run <= 0) continue;
+      final grade = (heightM[j] - heightM[i]).abs() / run;
+      if (grade > bestGrade) {
+        bestGrade = grade;
+        best = (from: i, to: j);
+      }
+    }
+    return best;
+  }
+}
+
+/// A [HeightProfile] from heights read at places [atM] metres along a way
+/// (null where not known), turned to run downhill left to right, or uphill
+/// for a [climb]. Null when either end is unknown, when more than a quarter
+/// of the places are, or when more than two in a row are: a gap would have
+/// to be made up.
+HeightProfile? heightProfile(List<double> atM, List<double?> heights, {required bool climb}) {
+  final n = heights.length;
+  if (n < 2 || atM.length != n || heights.first == null || heights.last == null) return null;
+  int missing = 0, run = 0;
+  for (final h in heights) {
+    if (h != null) {
+      run = 0;
+      continue;
+    }
+    missing++;
+    if (++run > 2) return null;
+  }
+  if (missing * 4 > n) return null;
+  final flip = climb ? heights.first! > heights.last! : heights.first! < heights.last!;
+  final total = atM.last;
+  final at = <double>[], hs = <double>[];
+  for (int k = 0; k < n; k++) {
+    final i = flip ? n - 1 - k : k;
+    final h = heights[i];
+    if (h == null) continue;
+    at.add(flip ? total - atM[i] : atM[i]);
+    hs.add(h);
+  }
+  return HeightProfile(at, hs);
+}

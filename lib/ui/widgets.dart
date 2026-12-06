@@ -138,13 +138,18 @@ class StarRating extends StatelessWidget {
   final int? stars;
   final ValueChanged<int> onRate;
   final double size;
-  const StarRating({super.key, required this.stars, required this.onRate, this.size = 30});
+
+  /// The area each star answers taps in, when it should be larger than the
+  /// star (about [Sizes.tap], for gloves) without drawing the star larger.
+  final Size? tapSize;
+  const StarRating({super.key, required this.stars, required this.onRate, this.size = 30, this.tapSize});
 
   static const Color gold = Color(0xFFFFC53D);
 
   @override
   Widget build(BuildContext context) {
     final given = stars ?? 0;
+    Widget star(bool on) => Icon(on ? Icons.star_rounded : Icons.star_outline_rounded, size: size, color: on ? gold : AppColors.textFaint);
     return Semantics(
       label: given == 0 ? 'Not rated' : 'Rated $given of 5 stars',
       container: true,
@@ -157,16 +162,14 @@ class StarRating extends StatelessWidget {
               label: i == given ? 'Remove rating' : 'Rate $i ${i == 1 ? 'star' : 'stars'}',
               excludeSemantics: true,
               child: InkResponse(
-                radius: size * 0.7,
+                radius: tapSize == null ? size * 0.7 : tapSize!.shortestSide / 2,
                 onTap: () {
                   Haptics.tick();
                   onRate(i == given ? 0 : i);
                 },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
-                  child: Icon(i <= given ? Icons.star_rounded : Icons.star_outline_rounded,
-                      size: size, color: i <= given ? gold : AppColors.textFaint),
-                ),
+                child: tapSize == null
+                    ? Padding(padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6), child: star(i <= given))
+                    : SizedBox.fromSize(size: tapSize, child: Center(child: star(i <= given))),
               ),
             ),
         ],

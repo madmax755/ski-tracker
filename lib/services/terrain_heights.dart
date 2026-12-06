@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import '../core/piste_chain.dart';
+import '../core/pistes.dart';
 import '../core/terrain.dart';
 import '../core/tile_math.dart';
 import 'tile_cache.dart';
@@ -69,6 +70,31 @@ class TerrainHeights {
     final v = verticalBetween(a, await heightAt(chain.endLat, chain.endLon));
     if (v != null) _verticals[key] = v;
     return v;
+  }
+
+  /// Profiles of chains, by where their ends are.
+  final Map<int, HeightProfile> _profiles = {};
+
+  /// The profile of [chain], kept once known.
+  HeightProfile? knownProfile(PisteChain chain) => _profiles[_chainKey(chain)];
+
+  /// Heights at [samples] places evenly along [chain], as a profile from
+  /// top to bottom (bottom to top for a lift). Null when the stored tiles
+  /// leave too much of it unknown; nothing is made up.
+  Future<HeightProfile?> profileOf(PisteChain chain, {int samples = 48}) async {
+    final key = _chainKey(chain);
+    final known = _profiles[key];
+    if (known != null) return known;
+    if (chain.endsMeet) return null;
+    final places = samplesAlong(chainCoords(chain), samples);
+    final heights = <double?>[];
+    for (final p in places) {
+      heights.add(await heightAt(p.lat, p.lon));
+    }
+    final profile =
+        heightProfile([for (final p in places) p.atM], heights, climb: chain.pieces.first.way.kind == MapWayKind.lift);
+    if (profile != null) _profiles[key] = profile;
+    return profile;
   }
 
   static int _chainKey(PisteChain c) => Object.hash(c.startLat, c.startLon, c.endLat, c.endLon);

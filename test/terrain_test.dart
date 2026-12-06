@@ -144,6 +144,47 @@ void main() {
     });
   });
 
+  group('profiles', () {
+    test('places evenly along a line, ends included', () {
+      // Two legs of 1 km and 3 km due north.
+      const k = 1000 / 111320;
+      final line = [45.0, 6.5, 45.0 + k, 6.5, 45.0 + 4 * k, 6.5];
+      final s = samplesAlong(line, 5);
+      expect(s.length, 5);
+      expect([for (final x in s) x.atM.round()], [0, 1000, 2000, 3000, 4000]);
+      expect([for (final x in s) ((x.lat - 45) / k).toStringAsFixed(2)], ['0.00', '1.00', '2.00', '3.00', '4.00']);
+      expect(s.last.lat, line[4]);
+      expect(samplesAlong(line, 2).map((x) => x.atM.round()), [0, 4000]);
+    });
+
+    test('a piste runs downhill and a lift uphill, left to right', () {
+      const at = <double>[0, 100, 200, 300];
+      final down = heightProfile(at, [1800, 1900, 2000, 2100], climb: false)!;
+      expect(down.heightM, [2100, 2000, 1900, 1800]);
+      expect(down.atM, [0, 100, 200, 300]);
+      expect(heightProfile(at, [1800, 1900, 2000, 2100], climb: true)!.heightM, [1800, 1900, 2000, 2100]);
+      expect(down.top, 2100);
+      expect(down.bottom, 1800);
+    });
+
+    test('gaps are skipped, never filled; too many leave no profile', () {
+      final at = [for (int i = 0; i < 12; i++) i * 10.0];
+      final one = heightProfile(at, [for (int i = 0; i < 12; i++) i == 5 ? null : 2000.0 - i], climb: false)!;
+      expect(one.atM.length, 11);
+      expect(one.atM, isNot(contains(50)));
+      // An end unknown, three in a row, or more than a quarter of them.
+      expect(heightProfile(at, [null, for (int i = 1; i < 12; i++) 2000.0 - i], climb: false), isNull);
+      expect(heightProfile(at, [for (int i = 0; i < 12; i++) i >= 4 && i <= 6 ? null : 2000.0 - i], climb: false), isNull);
+      expect(heightProfile(at, [for (int i = 0; i < 12; i++) i.isOdd && i < 8 ? null : 2000.0 - i], climb: false), isNull);
+    });
+
+    test('the steepest stretch', () {
+      final at = [for (int i = 0; i < 12; i++) i * 100.0];
+      final hs = <double>[2000, 1990, 1980, 1970, 1960, 1900, 1840, 1830, 1820, 1810, 1800, 1790];
+      expect(heightProfile(at, hs, climb: false)!.steepest, (from: 4, to: 6));
+    });
+  });
+
   group('heights from stored tiles', () {
     late Directory dir;
     late _NoNetwork store;
@@ -196,6 +237,41 @@ void main() {
         latAt(20), lonAt(30), latAt(80), lonAt(70), latAt(20.01), lonAt(30.01), //
       ]);
       expect(await heights.verticalOf(chainThrough(loop, [loop])), isNull);
+      expect(store.fetches, 0);
+    });
+
+    test('a profile along the piste, top to bottom; a lift bottom to top', () async {
+      final p = terrainPixel(lat, lon, 12);
+      storeTile(p.tile, tile);
+      final n = 1 << 12;
+      double latAt(double py) => latFromMercatorY((p.tile.y + py / 256) / n);
+      double lonAt(double px) => lonFromMercatorX((p.tile.x + px / 256) / n);
+      // Drawn uphill, 100 px south to north: the profile still starts at the top.
+      final way = MapWay(id: 4, kind: MapWayKind.piste, name: 'Bettex', detail: 'easy', coords: [
+        latAt(120), lonAt(50), latAt(70), lonAt(50), latAt(20), lonAt(50), //
+      ]);
+      final heights = TerrainHeights(store);
+      final chain = chainThrough(way, [way]);
+      expect(heights.knownProfile(chain), isNull);
+      final profile = (await heights.profileOf(chain, samples: 11))!;
+      expect(profile.atM.length, 11);
+      expect(profile.atM.first, 0);
+      expect(profile.lengthM, closeTo(chain.lengthM, 1));
+      // 2 m a pixel southwards: 200 m from end to end, falling all the way.
+      expect(profile.heightM.first - profile.heightM.last, closeTo(200, 1));
+      for (int i = 1; i < 11; i++) {
+        expect(profile.heightM[i], lessThan(profile.heightM[i - 1]));
+        expect(profile.atM[i] - profile.atM[i - 1], closeTo(chain.lengthM / 10, 1));
+      }
+      expect(identical(heights.knownProfile(chain), profile), isTrue);
+
+      final lift = MapWay(id: 5, kind: MapWayKind.lift, name: '', detail: 'chair_lift', coords: [latAt(20), lonAt(50), latAt(120), lonAt(50)]);
+      final up = (await heights.profileOf(chainThrough(lift, [lift]), samples: 5))!;
+      expect(up.heightM.last - up.heightM.first, closeTo(200, 1));
+
+      // Mostly off the stored tiles: no profile, nothing made up.
+      final off = MapWay(id: 6, kind: MapWayKind.piste, name: 'Loin', detail: 'easy', coords: [lat, lon, lat - 0.2, lon]);
+      expect(await heights.profileOf(chainThrough(off, [off])), isNull);
       expect(store.fetches, 0);
     });
 

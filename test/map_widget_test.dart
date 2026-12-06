@@ -260,8 +260,9 @@ void main() {
       expect(find.byType(MapInfoCard), findsOneWidget);
       expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(lift!.name)), findsOneWidget);
       // What it is and how long, along the ground.
-      expect(tester.widget<MapInfoCard>(find.byType(MapInfoCard)).detail,
-          '${liftTypeName(lift.detail)} · ${formatDistance(wayLengthM(lift))} $distanceUnit');
+      final card = tester.widget<MapInfoCard>(find.byType(MapInfoCard));
+      expect(card.kind, liftTypeName(lift.detail));
+      expect(card.facts.join(' · '), 'Length ${formatDistance(wayLengthM(lift))} $distanceUnit');
       expect(wayLengthM(lift), greaterThan(100));
       expect(mapTaps, 1);
       // Lifts are not rated.

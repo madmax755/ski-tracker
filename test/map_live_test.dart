@@ -510,8 +510,10 @@ void main() {
     await tester.tapAt(controller.camera.latLngToScreenOffset(const LatLng(45.3215, 6.5405)) + topLeft);
     await tester.pump(const Duration(milliseconds: 400));
     expect(tester.widget<MapInfoCard>(find.byType(MapInfoCard)).title, 'Chairlift');
-    // Nothing to say before the length: no name to put the kind under.
-    expect(tester.widget<MapInfoCard>(find.byType(MapInfoCard)).detail, matches(RegExp(r'^\d+\.\d km$')));
+    // No name to put the kind under: the title says it; then the length.
+    final card = tester.widget<MapInfoCard>(find.byType(MapInfoCard));
+    expect(card.kind, isNull);
+    expect(card.facts.join(' · '), matches(RegExp(r'^Length \d+\.\d km$')));
     expect(tester.takeException(), isNull);
   });
 }

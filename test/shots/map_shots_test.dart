@@ -4,8 +4,11 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'dart:io';
 
+import 'package:skitracker/core/format.dart';
+import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/core/slope_status.dart';
+import 'package:skitracker/core/terrain.dart';
 import 'package:skitracker/main.dart';
 import 'package:skitracker/services/app.dart';
 import 'package:skitracker/services/tile_cache.dart';
@@ -15,6 +18,8 @@ import 'package:skitracker/ui/map/slope_view.dart';
 import 'package:skitracker/ui/map/valley_status.dart';
 import 'package:skitracker/ui/offline_maps_screen.dart';
 import 'package:skitracker/ui/ski_map.dart';
+import 'package:skitracker/ui/theme.dart';
+import 'package:skitracker/ui/widgets.dart';
 
 import '../support/piste_fixture.dart';
 import 'support.dart';
@@ -311,4 +316,243 @@ void main() {
     await pumpShot(tester, const OfflineMapsScreen());
     await _snap(tester, 'offline_maps_320');
   }, skip: skipShots != null);
+
+  // The card a tap on a piste or lift opens, in every state it can be in.
+  group('map card', () {
+    const area = 'les-menuires';
+    SlopeStatus piste(SlopeState state, {String? opens, String? closes, bool? groomed, int ageMin = 5, String name = 'Bettex'}) =>
+        SlopeStatus(
+          name: name,
+          isLift: false,
+          state: state,
+          area: area,
+          opens: opens,
+          closes: closes,
+          groomed: groomed,
+          checkedAt: SlopeClock.now().millisecondsSinceEpoch - ageMin * 60000,
+          source: SlopeSource.resortPage,
+        );
+    SlopeStatus lift(String closes) => SlopeStatus(
+          name: 'Bettex',
+          isLift: true,
+          state: SlopeState.open,
+          area: area,
+          opens: '09:00',
+          closes: closes,
+          checkedAt: SlopeClock.now().millisecondsSinceEpoch - 5 * 60000,
+          source: SlopeSource.resortPage,
+        );
+
+    /// [reports] on the board, which a fresh report elsewhere keeps from
+    /// being too old by the phone's own clock.
+    void board(ShotApp s, List<SlopeStatus> reports) => s.app.slopeStatus.setForTesting([
+          ...reports,
+          SlopeStatus(
+            name: 'Elsewhere',
+            isLift: true,
+            state: SlopeState.open,
+            area: area,
+            checkedAt: DateTime.now().millisecondsSinceEpoch,
+            source: SlopeSource.resortPage,
+          ),
+        ]);
+
+    /// The map at Bettex, and a tap on a way: its middle, or else the point
+    /// nearest its end that is on screen, below where the card opens.
+    Future<({ShotApp s, Future<void> Function(MapWay) tap, List<MapWay> ways})> open(WidgetTester tester,
+        {Size size = const Size(412, 892), bool terrain = true, double textScale = 1, List<MapWay>? ways}) async {
+      shotPhone(tester, size: size);
+      if (textScale != 1) {
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      final s = await _app(tester, zoom: 14.4);
+      if (ways != null) s.app.pistes.setRegionForTesting('fixture', ways, fixtureBounds);
+      if (terrain) _withTerrain(s);
+      _lateAfternoon();
+      useMiles = true;
+      addTearDown(() => useMiles = false);
+      final controller = MapController();
+      addTearDown(controller.dispose);
+      await pumpShot(
+          tester, Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true)));
+      Future<void> tap(MapWay w) async {
+        if (find.byTooltip('Close').evaluate().isNotEmpty) {
+          await tester.tap(find.byTooltip('Close'));
+          await tester.pump();
+        }
+        final c = w.coords;
+        final mid = (w.pointCount ~/ 2) * 2;
+        final places = [
+          LatLng(c[mid], c[mid + 1]),
+          for (int i = c.length - 4; i >= 0; i -= 2)
+            for (int k = 20; k > 0; k--) LatLng(c[i] + (c[i + 2] - c[i]) * k / 20, c[i + 1] + (c[i + 3] - c[i + 1]) * k / 20),
+        ];
+        for (final p in places) {
+          final at = controller.camera.latLngToScreenOffset(p);
+          if (at.dx < 30 || at.dx > size.width - 30 || at.dy < 10 || at.dy > size.height - 140) continue;
+          await tester.tapAt(at + tester.getTopLeft(find.byType(SkiMap)));
+          return;
+        }
+        fail('${w.name} is not on screen');
+      }
+
+      return (s: s, tap: tap, ways: s.app.pistes.index!.ways);
+    }
+
+    MapWay bettexPiste(List<MapWay> ways) => ways.firstWhere((w) => w.id == 107706609);
+    MapWay bettexLift(List<MapWay> ways) => ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.lift);
+
+    testWidgets('a piste through the day, and a lift', (tester) async {
+      final m = await open(tester);
+      final p = bettexPiste(m.ways);
+      // The owner's case: not open yet, the status an hour old.
+      board(m.s, [piste(SlopeState.scheduled, opens: '09:10', closes: '16:45', ageMin: 65)]);
+      await m.tap(p);
+      await _snap(tester, 'card_piste_not_yet');
+      for (final style in [MapStyle.snow, MapStyle.classic]) {
+        MapPrefs.instance.setStyle(style);
+        await _snap(tester, 'card_piste_not_yet_${style.name}');
+      }
+      MapPrefs.instance.setStyle(MapStyle.night);
+      board(m.s, [piste(SlopeState.open, opens: '09:00', closes: '17:00', groomed: true)]);
+      await tester.runAsync(() => m.s.app.ratings.rate('Bettex', p.coords[0], p.coords[1], 4));
+      await m.tap(p);
+      await _snap(tester, 'card_piste_open_rated');
+      board(m.s, [piste(SlopeState.closed, opens: '09:00', closes: '16:30')]);
+      await m.tap(p);
+      await _snap(tester, 'card_piste_closed');
+      board(m.s, [piste(SlopeState.offSeason)]);
+      await m.tap(p);
+      await _snap(tester, 'card_piste_off_season');
+      board(m.s, []);
+      await m.tap(p);
+      await _snap(tester, 'card_piste_no_status');
+      board(m.s, [lift('16:30')]);
+      await m.tap(bettexLift(m.ways));
+      await _snap(tester, 'card_lift_closing');
+      board(m.s, [lift('17:30')]);
+      await m.tap(bettexLift(m.ways));
+      await _snap(tester, 'card_lift_open');
+    }, skip: skipShots != null);
+
+    testWidgets('no relief stored: the length alone', (tester) async {
+      final m = await open(tester, terrain: false);
+      board(m.s, [piste(SlopeState.scheduled, opens: '09:10', closes: '16:45', ageMin: 65)]);
+      await m.tap(bettexPiste(m.ways));
+      await _snap(tester, 'card_piste_length_only');
+    }, skip: skipShots != null);
+
+    testWidgets('a long name, and a piste with none', (tester) async {
+      const long = 'Boulevard de la Loze par les Crêtes';
+      final ways = [
+        for (final w in fixtureWays())
+          w.name == 'Bettex' && w.kind == MapWayKind.piste
+              ? MapWay(id: w.id, kind: w.kind, name: w.id == 107706609 ? '' : long, detail: w.detail, coords: w.coords)
+              : w,
+      ];
+      final m = await open(tester, ways: ways);
+      board(m.s, [piste(SlopeState.open, opens: '09:00', closes: '16:45', name: long)]);
+      await m.tap(m.ways.firstWhere((w) => w.name == long && w.pointCount > 6));
+      await _snap(tester, 'card_piste_long_name');
+      await m.tap(bettexPiste(m.ways));
+      await _snap(tester, 'card_piste_unnamed');
+    }, skip: skipShots != null);
+
+    // Room at the bottom for one action, at both widths.
+    for (final size in const [Size(320, 568), Size(412, 892)]) {
+      testWidgets('with an action (${size.width.toInt()})', (tester) async {
+        shotPhone(tester, size: size);
+        await _app(tester);
+        useMiles = true;
+        addTearDown(() => useMiles = false);
+        await pumpShot(
+          tester,
+          Scaffold(
+            backgroundColor: const Color(0xFF26323C),
+            body: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(Space.sm),
+                child: MapInfoCard(
+                  color: difficultyColor('easy'),
+                  icon: Icons.downhill_skiing,
+                  title: 'Creux',
+                  kind: 'Blue piste',
+                  facts: wayFacts(lift: false, lengthM: 4350, verticalM: 840),
+                  profile: const HeightProfile([0, 1000, 2000, 3000, 4350], [2704, 2500, 2240, 2050, 1864]),
+                  badge: 'NOT YET',
+                  status: 'expected today · 09:10–16:45',
+                  statusColor: AppColors.warning,
+                  meta: 'Checked 1 h ago',
+                  rating: RatingRow(label: 'My rating', stars: null, onRate: (_) {}),
+                  footer: SecondaryButton(
+                      label: 'Directions', icon: Icons.directions, size: ButtonSize.compact, onPressed: () {}),
+                  onClose: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await _snap(tester, 'card_with_action_${size.width.toInt()}');
+      }, skip: skipShots != null);
+    }
+
+    for (final size in const [Size(320, 568), Size(412, 892)]) {
+      testWidgets('large text (${size.width.toInt()})', (tester) async {
+        final m = await open(tester, size: size, textScale: 1.3);
+        final p = bettexPiste(m.ways);
+        board(m.s, [
+          piste(SlopeState.closed, opens: '09:00', closes: '16:30', ageMin: 65),
+          lift('16:30'),
+        ]);
+        await tester.runAsync(() => m.s.app.ratings.rate('Bettex', p.coords[0], p.coords[1], 3));
+        await m.tap(p);
+        await _snap(tester, 'card_piste_large_text_${size.width.toInt()}');
+        await m.tap(bettexLift(m.ways));
+        await _snap(tester, 'card_lift_large_text_${size.width.toInt()}');
+        expect(tester.takeException(), isNull);
+      }, skip: skipShots != null);
+    }
+
+    for (final (size, scale) in const [(Size(412, 892), 1.0), (Size(320, 568), 1.3)]) {
+      testWidgets('a recorded run and lift (${size.width.toInt()}, x$scale)', (tester) async {
+        shotPhone(tester, size: size);
+        if (scale != 1) {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        }
+        final s = await _app(tester);
+        useMiles = true;
+        addTearDown(() => useMiles = false);
+        final day = syntheticDayAnalysis();
+        final runs = day.sessions.first.runs.toList(), lifts = day.sessions.first.lifts.toList();
+        runs[0]
+          ..name = 'Bettex'
+          ..difficulty = 'easy';
+        runs[1]
+          ..name = 'Jerusalem · Biolley'
+          ..difficulty = 'intermediate';
+        lifts[0].name = 'Bettex';
+        final at = day.sessions.first.points[runs[0].startIndex];
+        await tester.runAsync(() => s.app.ratings.rate('Bettex', at.lat, at.lon, 4));
+        await pumpShot(tester, const HomeShell());
+        await tester.tap(find.text('Map'));
+        startFakeRecording(s, day);
+        await settleShot(tester);
+        final w = '${size.width.toInt()}${scale == 1 ? '' : '_large'}';
+        Future<void> pick(Segment seg) async {
+          tester.widget<SkiMap>(find.byType(SkiMap)).onSegmentTap!(seg);
+          await tester.pump();
+        }
+
+        await pick(runs[0]);
+        await _snap(tester, 'card_run_$w');
+        await pick(runs[1]);
+        await _snap(tester, 'card_run_two_pistes_$w');
+        await pick(lifts[0]);
+        await _snap(tester, 'card_run_lift_$w');
+        expect(tester.takeException(), isNull);
+      }, skip: skipShots != null);
+    }
+  });
 }

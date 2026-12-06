@@ -672,29 +672,31 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     // Somewhere on the run, to tell its pistes from namesakes elsewhere.
     final at = sessions.where((a) => a.segments.contains(seg) && seg.startIndex < a.points.length).firstOrNull?.points[seg.startIndex];
     final run = seg.type == SegmentType.run;
-    final parts = run
+    final time = formatDuration(seg.endTime - seg.startTime);
+    final facts = run
         ? [
-            '↓${formatMetres(seg.verticalDropM)} m',
-            '${formatDistance(seg.distanceM)} $distanceUnit',
-            'max ${toSpeedUnit(seg.maxSpeed).round()}',
-            formatDuration(seg.endTime - seg.startTime),
+            MapFact('Drop', formatMetres(seg.verticalDropM), 'm'),
+            MapFact('Distance', formatDistance(seg.distanceM), distanceUnit),
+            MapFact('Max', '${toSpeedUnit(seg.maxSpeed).round()}', speedUnit),
+            MapFact('Time', time),
           ]
         : [
-            '${seg.verticalGainM < 0 ? '↓' : '↑'}${formatMetres(seg.verticalGainM.abs())} m',
-            formatDuration(seg.endTime - seg.startTime),
+            MapFact(seg.verticalGainM < 0 ? 'Descent' : 'Climb', formatMetres(seg.verticalGainM.abs()), 'm'),
+            MapFact('Time', time),
           ];
+    // "Blue run · 10:42": what it was and when it started.
+    final start = DateTime.fromMillisecondsSinceEpoch(seg.startTime);
+    final clock = '${start.hour.toString().padLeft(2, '0')}:${start.minute.toString().padLeft(2, '0')}';
+    final colour = run ? difficultyName(seg.difficulty) : '';
     return MapInfoCard(
       color: run ? (seg.difficulty == null ? AppColors.skiing : difficultyColor(seg.difficulty)) : AppColors.lift,
       icon: run ? Icons.downhill_skiing : Icons.cable,
       title: seg.name ?? (run ? 'Run' : 'Lift'),
-      detail: parts.join(' · '),
+      kind: seg.name == null ? 'At $clock' : '${!run ? 'Lift' : colour.isEmpty ? 'Run' : '$colour run'} · $clock',
+      facts: facts,
+      factColumns: 4,
       // My stars for the piste I just skied.
-      footer: run && seg.name != null && at != null
-          ? Padding(
-              padding: const EdgeInsets.only(top: Space.xxs),
-              child: RunRating(name: seg.name, lat: at.lat, lon: at.lon),
-            )
-          : null,
+      rating: run && seg.name != null && at != null ? RunRating(name: seg.name, lat: at.lat, lon: at.lon) : null,
       onClose: () => setState(() => _selectedKey = null),
     );
   }

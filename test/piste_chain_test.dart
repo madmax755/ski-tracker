@@ -21,6 +21,15 @@ MapWay _piste(List<(double, double)> pts, {String name = 'Bettex', String detail
 List<int> _ids(PisteChain c) => [for (final p in c.pieces) p.way.id];
 
 void main() {
+  test('the points of a chain in its order, a reversed piece walked backwards, shared points once', () {
+    final a = _piste([(0, 1000), (0, 600)]);
+    final b = _piste([(50, 300), (20, 450), (0, 600)]); // drawn uphill
+    final c = _piste([(50, 300), (50, 0)]);
+    final chain = chainThrough(a, [a, b, c]);
+    expect(chain.pieces[1].reversed, isTrue);
+    expect(chainCoords(chain), _line([(0, 1000), (0, 600), (20, 450), (50, 300), (50, 0)]));
+  });
+
   group('joining the pieces of one piste', () {
     test('pieces end to end make one chain, whichever is tapped', () {
       final a = _piste([(0, 1000), (0, 600)]);

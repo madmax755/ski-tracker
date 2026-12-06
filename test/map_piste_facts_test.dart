@@ -12,6 +12,7 @@ import 'package:skitracker/services/terrain_heights.dart';
 import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/ui/map/chrome.dart';
 import 'package:skitracker/ui/map/map_style.dart';
+import 'package:skitracker/ui/map/slope_view.dart';
 import 'package:skitracker/ui/ski_map.dart';
 import 'package:skitracker/ui/theme.dart';
 
@@ -73,7 +74,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  String detail(WidgetTester tester) => tester.widget<MapInfoCard>(find.byType(MapInfoCard)).detail;
+  MapInfoCard card(WidgetTester tester) => tester.widget<MapInfoCard>(find.byType(MapInfoCard));
+  String detail(WidgetTester tester) => card(tester).facts.join(' · ');
 
   testWidgets('a piece of a piste gives the whole piste, and its drop once the relief is stored', (tester) async {
     final s = await makeApp(tester);
@@ -101,7 +103,8 @@ void main() {
     await tapWay(tester, controller, piece);
     await settle(tester);
     // No relief stored: the length alone, nothing made up.
-    expect(detail(tester), 'Blue piste · 2.9 km');
+    expect(card(tester).kind, 'Blue piste');
+    expect(detail(tester), 'Length 2.9 km');
 
     storeTerrain(chain);
     final expected = await tester.runAsync(() => TerrainHeights(tiles).verticalOf(chain));
@@ -110,16 +113,24 @@ void main() {
     await tester.pump();
     await tapWay(tester, controller, piece);
     await settle(tester);
-    expect(detail(tester), wayFactsLine(kind: 'Blue piste', lift: false, lengthM: chain.lengthM, verticalM: expected));
-    expect(detail(tester), matches(RegExp(r'^Blue piste · 2\.9 km\n\d+ m drop · avg \d+%$')));
+    expect(detail(tester), wayFacts(lift: false, lengthM: chain.lengthM, verticalM: expected).join(' · '));
+    expect(detail(tester), matches(RegExp(r'^Length 2\.9 km · Drop \d+ m · Avg grade \d+ %$')));
+    // With its profile, top to bottom.
+    final profile = card(tester).profile!;
+    expect(profile.heightM.first - profile.heightM.last, closeTo(expected!, 15));
+    expect(find.byType(HeightProfileStrip), findsOneWidget);
     expect(tiles.missing.where((m) => m.contains('/$terrainLayerName/')), isEmpty);
 
     // A lift: its own length and climb.
     final lift = index.ways.firstWhere((w) => w.kind == MapWayKind.lift && w.name == 'Bettex');
     storeTerrain(PisteChains.of(index).chainFor(lift));
+    // The card, with its profile now, covers the lift.
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
     await tapWay(tester, controller, lift);
     await settle(tester);
-    expect(detail(tester), matches(RegExp(r'^Chairlift · 1\.7 km\n\d+ m climb$')));
+    expect(card(tester).kind, 'Chairlift');
+    expect(detail(tester), matches(RegExp(r'^Length 1\.7 km · Climb \d+ m$')));
     expect(tester.takeException(), isNull);
   });
 }
