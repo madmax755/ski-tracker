@@ -387,7 +387,7 @@ void main() {
             : fakePhone(manufacturer: maker, model: 'A long model name', os: 'Android 15', granted: false, battery: false, notifications: false));
         await pumpScreen(tester, const SetupScreen());
         expect(tester.takeException(), isNull);
-        for (int i = 0; i < 14; i++) {
+        for (int i = 0; i < 20; i++) {
           await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
           await tester.pump(const Duration(milliseconds: 100));
           expect(tester.takeException(), isNull, reason: 'after scroll $i');

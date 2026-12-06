@@ -9,10 +9,12 @@
 ///  * stat.dart       StatTile, InlineStat, StatGrid, StatStrip, SplitBar
 ///  * badge.dart      Pill, ActivityBadge, StatusDot, IconDisc
 ///  * buttons.dart    PrimaryButton, SecondaryButton, HoldButton
+///  * controls.dart   SquareIconButton, ChoicePill, SegmentedControl, ProgressBar, Avatar
 ///  * rows.dart       SectionHeader, ListRow, RowGroup
 ///  * feedback.dart   InlineBanner, EmptyState
 ///  * sheet.dart      showAppSheet, SheetScaffold
-///  * motion.dart     SwapFade, PulseRing
+///  * motion.dart     SwapFade, EaseSize, PulseRing
+///  * fit.dart        ShrinkToFit
 ///  * animated_number.dart  AnimatedNumber
 ///  * haptics.dart    Haptics
 ///  * nav_bar.dart    AppNavBar, NavItem
@@ -22,7 +24,9 @@ export 'activity.dart';
 export 'animated_number.dart';
 export 'badge.dart';
 export 'buttons.dart';
+export 'controls.dart';
 export 'feedback.dart';
+export 'fit.dart';
 export 'haptics.dart';
 export 'motion.dart';
 export 'nav_bar.dart';

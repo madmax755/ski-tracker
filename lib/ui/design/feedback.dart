@@ -29,6 +29,9 @@ enum BannerTone {
 ///
 /// Use for conditions that persist ("Location is switched off"). For the
 /// result of something the user just did, use `showSnack`.
+///
+/// On a narrow screen or at a large text size the [actionLabel] or
+/// [trailing] widget moves under the text instead of squeezing it.
 class InlineBanner extends StatelessWidget {
   final BannerTone tone;
   final String title;
@@ -56,6 +59,18 @@ class InlineBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = tone.color;
+    // Banners run the width of the page, so the page is the measure.
+    final narrow = MediaQuery.sizeOf(context).width / ReadoutScale.of(context) < 340;
+    final below = narrow && (trailing != null || (this.onTap != null && actionLabel != null));
+    final action = actionLabel == null
+        ? null
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: Text(actionLabel!.toUpperCase(), style: AppType.label.copyWith(color: color))),
+              if (below) Icon(Icons.chevron_right, size: 18, color: color),
+            ],
+          );
     final body = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: Sizes.tap + 8),
       child: Padding(
@@ -74,18 +89,21 @@ class InlineBanner extends StatelessWidget {
                     const SizedBox(height: Space.xxs),
                     Text(message!, style: AppType.caption.copyWith(color: AppColors.text.withValues(alpha: 0.82))),
                   ],
+                  if (below) ...[
+                    const SizedBox(height: Space.sm),
+                    trailing ?? action!,
+                  ],
                 ],
               ),
             ),
-            if (trailing != null) ...[
+            if (below)
+              const SizedBox.shrink()
+            else if (trailing != null) ...[
               const SizedBox(width: Space.sm),
               trailing!,
             ] else if (this.onTap != null) ...[
               const SizedBox(width: Space.sm),
-              if (actionLabel != null)
-                Text(actionLabel!.toUpperCase(), style: AppType.label.copyWith(color: color))
-              else
-                const Icon(Icons.chevron_right, color: AppColors.textDim),
+              action ?? const Icon(Icons.chevron_right, color: AppColors.textDim),
             ],
           ],
         ),

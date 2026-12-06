@@ -11,7 +11,9 @@ import 'tokens.dart';
 ///
 /// [tint] colours the edge (and, with [glow], adds a halo): the panel is
 /// "live" in that colour. Tint and glow animate when they change.
-/// With [onTap] the whole panel is a button with ink, focus and semantics.
+/// With [onTap] or [onLongPress] the whole panel is a button with ink, focus
+/// and semantics. [floating] gives it a drop shadow, for a panel that sits
+/// over a map or a photo rather than on the page.
 class GlassPanel extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -19,6 +21,8 @@ class GlassPanel extends StatelessWidget {
   final bool glow;
   final double radius;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool floating;
 
   /// Read by screen readers instead of the content when [onTap] is set.
   final String? semanticLabel;
@@ -31,6 +35,8 @@ class GlassPanel extends StatelessWidget {
     this.glow = false,
     this.radius = Radii.xl,
     this.onTap,
+    this.onLongPress,
+    this.floating = false,
     this.semanticLabel,
   });
 
@@ -48,7 +54,10 @@ class GlassPanel extends StatelessWidget {
           colors: [AppColors.surfaceHigh, AppColors.surface],
         ),
         border: Border.all(color: tint == null ? AppColors.hairline : AppColors.tintEdge(tint), width: 1.5),
-        boxShadow: tint != null && glow ? Glow.soft(tint) : Glow.none,
+        boxShadow: [
+          if (floating) ...Glow.overlay,
+          if (tint != null && glow) ...Glow.soft(tint),
+        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius - 1.5),
@@ -66,6 +75,7 @@ class GlassPanel extends StatelessWidget {
             ),
             _Tappable(
               onTap: onTap,
+              onLongPress: onLongPress,
               radius: radius - 1.5,
               semanticLabel: semanticLabel,
               child: Padding(padding: padding, child: child),
@@ -82,6 +92,7 @@ class GlassPanel extends StatelessWidget {
 /// and semantics (never wrap a card in a bare GestureDetector).
 ///
 /// [tint] gives it a translucent coloured fill and edge (status cards).
+/// [floating] gives it a drop shadow, for a card over a map.
 class SurfaceCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -89,6 +100,7 @@ class SurfaceCard extends StatelessWidget {
   final double radius;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final bool floating;
 
   /// Read by screen readers instead of the content when [onTap] is set.
   final String? semanticLabel;
@@ -101,6 +113,7 @@ class SurfaceCard extends StatelessWidget {
     this.radius = Radii.lg,
     this.onTap,
     this.onLongPress,
+    this.floating = false,
     this.semanticLabel,
   });
 
@@ -115,6 +128,7 @@ class SurfaceCard extends StatelessWidget {
         color: tint == null ? AppColors.surface : Color.alphaBlend(AppColors.tintFill(tint), AppColors.background),
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: tint == null ? AppColors.hairline : AppColors.tintEdge(tint), width: tint == null ? 1 : 1.2),
+        boxShadow: floating ? Glow.overlay : Glow.none,
       ),
       child: _Tappable(
         onTap: onTap,
