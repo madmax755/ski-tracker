@@ -6,9 +6,44 @@ import '../widgets.dart';
 /// The few friends-only pieces the shared design system has no part for: the
 /// member disc and a selectable chip. Everything else comes from `design/`.
 
-/// A small mono read-out line in the given size and colour.
+/// A small mono read-out line in the given size and colour: for codes,
+/// compass points and units, as on the other screens. Words go in [factText].
 TextStyle monoValue({double size = 14, Color color = AppColors.text, FontWeight weight = FontWeight.w700}) =>
     AppType.mono.copyWith(fontSize: size, height: 1.2, fontWeight: weight, color: color);
+
+/// A short line of words and figures under a name ("15 s ago", "near
+/// Doron"): the text face, with figures that do not jump as they count.
+TextStyle factText({double size = 13.5, Color color = AppColors.textDim, FontWeight weight = FontWeight.w500}) =>
+    AppType.caption.copyWith(fontSize: size, height: 1.25, fontWeight: weight, color: color, fontFeatures: AppType.tabular);
+
+/// A figure with its unit as the stat tiles show them: "1.2" in the read-out
+/// face, "km" small and mono beside it. [text] is split at its first space;
+/// a single word ("here") is all figure.
+class FigureWithUnit extends StatelessWidget {
+  final String text;
+  final Color color;
+  final double size;
+  const FigureWithUnit(this.text, {super.key, this.color = AppColors.text, this.size = 20});
+
+  @override
+  Widget build(BuildContext context) {
+    final cut = text.indexOf(' ');
+    final figure = cut < 0 ? text : text.substring(0, cut);
+    final unit = cut < 0 ? null : text.substring(cut + 1);
+    return Text.rich(
+      TextSpan(
+        text: figure,
+        style: AppType.readoutSm.copyWith(fontSize: size, color: color),
+        children: [
+          if (unit != null)
+            TextSpan(text: ' $unit', style: AppType.unit.copyWith(fontSize: size * 0.62, color: AppColors.textDim)),
+        ],
+      ),
+      maxLines: 1,
+      softWrap: false,
+    );
+  }
+}
 
 /// A member's disc: initials inside a ring of their state colour. The same
 /// disc is the marker on the map, so a face in the list is found again there.
@@ -191,6 +226,65 @@ class ErrorLine extends StatelessWidget {
                 child: InlineBanner(tone: BannerTone.warning, title: text!),
               ),
             ),
+    );
+  }
+}
+
+/// One fact in a sheet: what it is on the left, its value as a read-out on
+/// the right. (`ListRow` has no compact key-and-value form.)
+class FactRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+
+  /// Worth a second look (a low battery).
+  final bool warn;
+  final Color? valueColor;
+  const FactRow({super.key, required this.icon, required this.label, required this.value, this.warn = false, this.valueColor});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = warn ? AppColors.stop : (valueColor ?? AppColors.text);
+    return MergeSemantics(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: warn ? AppColors.stop : AppColors.textDim),
+              const SizedBox(width: Space.md),
+              Text(label, style: AppType.caption.copyWith(fontSize: 15)),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: Text(value,
+                    textAlign: TextAlign.right, style: factText(size: 15, color: color, weight: FontWeight.w700)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// [FactRow]s in one card, with hairlines between them.
+class FactCard extends StatelessWidget {
+  final List<FactRow> rows;
+  const FactCard({super.key, required this.rows});
+
+  @override
+  Widget build(BuildContext context) {
+    return SurfaceCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: Space.xs),
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const Hairline(),
+            rows[i],
+          ],
+        ],
+      ),
     );
   }
 }

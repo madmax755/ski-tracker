@@ -220,6 +220,34 @@ List<GroupMember> crew({int? now}) {
   ];
 }
 
+/// Twelve people, several of them in one restaurant, some with long names.
+List<GroupMember> bigCrew() {
+  final base = crew();
+  final t = DateTime.now().millisecondsSinceEpoch;
+  GroupMember at(String id, String name, double bearing, double metres, String state, int ageS, {int? battery}) {
+    final p = destination(45.3322, 6.5562, bearing, metres);
+    return GroupMember(
+      id: id,
+      name: name,
+      lastSeen: t - ageS * 1000,
+      state: state,
+      battery: battery,
+      position: SharedPosition(t: t - ageS * 1000, lat: p.lat, lon: p.lon, alt: 2705, state: state),
+      stats: statsToday(runs: 3 + id.length % 4, vertical: 1500.0 + 210 * id.length, distance: 9000.0 + 800 * id.length, topKmh: 48.0 + 3 * id.length),
+    );
+  }
+
+  return [
+    ...base,
+    at('m7', 'Maximilian von Hohenzollern-Sigmaringen', 20, 12, 'idle', 30),
+    at('m8', 'Sara', 100, 18, 'idle', 55, battery: 9),
+    at('m9', 'Sam', 190, 9, 'idle', 70),
+    at('m10', 'Béatrice', 280, 22, 'idle', 20),
+    at('m11', 'Oli', 330, 30, 'idle', 95),
+    at('m12', 'Wojciech Szczęsny-Kowalski', 60, 900, 'skiing', 25),
+  ];
+}
+
 MeetPoint crewMeetup({int? now, bool withTime = true}) {
   final t = now ?? DateTime.now().millisecondsSinceEpoch;
   return MeetPoint(

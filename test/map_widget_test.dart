@@ -346,7 +346,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.byTooltip('Centre on me'), findsOneWidget);
-      expect(find.byType(FriendDisc), findsNWidgets(2)); // Samantha and Jo; Alex never shared a position
+      // On the map: Samantha and Jo; Alex never shared a position. All three
+      // have a chip in the row at the top.
+      final markers = find.descendant(of: find.byType(FriendMarkersLayer), matching: find.byType(FriendDisc));
+      expect(markers, findsNWidgets(2));
+      expect(find.byType(FriendDisc), findsNWidgets(5));
       expect(tester.takeException(), isNull);
     });
 

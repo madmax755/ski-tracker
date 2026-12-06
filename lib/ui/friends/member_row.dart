@@ -185,7 +185,7 @@ class FriendRow extends StatelessWidget {
                             child: Text(meta.join(' · '),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: monoValue(size: 12.5, color: AppColors.textDim, weight: FontWeight.w600)),
+                                style: factText()),
                           ),
                         if (f.status != null)
                           Padding(
@@ -245,7 +245,7 @@ class _DistanceReadout extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Text(here ? 'here' : rel.distanceText, style: monoValue(size: 17, color: main, weight: FontWeight.w800)),
+        FigureWithUnit(here ? 'here' : rel.distanceText, color: main),
         if (!here) Text(rel.compass, style: monoValue(size: 12.5, color: dim ? AppColors.textDim : AppColors.accent)),
         if (showDz)
           Row(

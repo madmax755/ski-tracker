@@ -125,17 +125,10 @@ class _MemberDetails extends StatelessWidget {
         ],
         if (facts.isNotEmpty) ...[
           const SizedBox(height: Space.lg),
-          SurfaceCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: Space.xs),
-            child: Column(
-              children: [
-                for (var i = 0; i < facts.length; i++) ...[
-                  if (i > 0) const Hairline(),
-                  _Fact(icon: facts[i].$1, label: facts[i].$2, value: facts[i].$3, warn: facts[i].$1 == Icons.battery_alert),
-                ],
-              ],
-            ),
-          ),
+          FactCard(rows: [
+            for (final (icon, label, value) in facts)
+              FactRow(icon: icon, label: label, value: value, warn: icon == Icons.battery_alert),
+          ]),
         ],
         const SizedBox(height: Space.lg),
         const SectionHeader('TODAY'),
@@ -164,38 +157,4 @@ String _capital(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring
 String _firstName(String name) {
   final first = name.trim().split(RegExp(r'\s+')).first;
   return first.length > 14 ? '${first.substring(0, 13)}…' : first;
-}
-
-/// One fact: what it is on the left, its value as a read-out on the right.
-class _Fact extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final bool warn;
-  const _Fact({required this.icon, required this.label, required this.value, this.warn = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return MergeSemantics(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: warn ? AppColors.stop : AppColors.textDim),
-              const SizedBox(width: Space.md),
-              Text(label, style: AppType.caption.copyWith(fontSize: 15)),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: Text(value,
-                    textAlign: TextAlign.right,
-                    style: monoValue(size: 15, color: warn ? AppColors.stop : AppColors.text)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

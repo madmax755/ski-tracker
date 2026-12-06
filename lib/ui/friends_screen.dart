@@ -12,11 +12,13 @@ import 'friends/friend_map_layers.dart' show meetupCaption;
 import 'friends/friend_view.dart';
 import 'friends/group_sheets.dart';
 import 'friends/invite_sheet.dart';
+import 'friends/kit.dart';
 import 'friends/leaderboard_panel.dart';
 import 'friends/map_point_picker.dart';
 import 'friends/me_panel.dart';
 import 'friends/meetup_editor.dart';
 import 'friends/meetup_panel.dart';
+import 'friends/meetup_sheet.dart';
 import 'friends/member_row.dart';
 import 'friends/member_sheet.dart';
 import 'friends/welcome.dart';
@@ -172,22 +174,9 @@ class _FriendsScreenState extends State<FriendsScreen> {
     await showCustomStatusSheet(context, initial: isPreset ? null : current);
   }
 
-  Future<void> _editMeetup({MeetupPlace? at}) async {
-    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => MeetupEditorScreen(current: at == null ? App.instance.friends.engine.meetup : null, initialPlace: at),
-    ));
-    if (ok == true && mounted) showSnack(context, 'Meet-up point set. Everyone in the group can see it.');
-  }
+  Future<void> _editMeetup({MeetupPlace? at}) => editMeetup(context, at: at);
 
-  Future<void> _clearMeetup() async {
-    final ok = await confirm(context,
-        title: 'Clear the meet-up point?',
-        message: 'It disappears for everyone in the group.',
-        action: 'Clear',
-        destructive: true);
-    if (!ok) return;
-    await _run(App.instance.friends.clearMeetup, done: 'Meet-up point cleared.');
-  }
+  Future<void> _clearMeetup() => clearMeetup(context);
 
   void _showMeetupOnMap(MeetPoint m) {
     final onMap = widget.onShowMeetupOnMap;
@@ -470,7 +459,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                               : '$line · $people ${people == 1 ? 'person' : 'people'}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: AppType.mono.copyWith(fontSize: 13),
+                          style: factText(size: 14),
                         ),
                       ),
                     ],

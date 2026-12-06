@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -9,6 +11,9 @@ import '../core/motion_classifier.dart';
 import '../services/app.dart';
 import '../services/offline_regions.dart';
 import 'friends/friend_map_layers.dart';
+import 'friends/friend_view.dart';
+import 'friends/map_bar.dart';
+import 'friends/meetup_sheet.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
 import 'map/map_style.dart';
@@ -49,12 +54,20 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   /// with a full label.
   String? _selectedFriend;
 
+  /// The meet-up point was the last thing picked.
+  bool _meetupSelected = false;
+
+  /// A friend (or the meet-up point) asked for before the map could move:
+  /// shown as soon as it can.
+  String? _pendingFocus;
+
   /// Piste data covers the middle of the view (true until told otherwise).
   bool _covered = true;
 
   /// What the screen is rebuilt on, passed on only while it is showing.
   late final _WhileShown _changes =
-      _WhileShown(Listenable.merge([App.instance.tracking, App.instance.friends, App.instance.settings]));
+      _WhileShown(Listenable.merge(
+          [App.instance.tracking, App.instance.friends, App.instance.settings, App.instance.pistes]));
 
   /// The opening view has been settled (see [_openOnRegion]).
   bool _opened = false;
@@ -194,6 +207,14 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final id = widget.focusMember.value;
     if (id == null) return;
     widget.focusMember.value = null;
+    _focus(id);
+  }
+
+  void _focus(String id) {
+    if (!_ready) {
+      _pendingFocus = id;
+      return;
+    }
     if (id == MapScreen.meetupFocus) {
       _centreOnMeetup();
       return;
@@ -212,24 +233,69 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       showSnack(context, '${m.name} has not shared a position yet');
       return;
     }
-    if (!_ready) return;
+    if (!_ready) {
+      _pendingFocus = m.id;
+      return;
+    }
     setState(() {
       _followMe = false;
       _selectedFriend = m.id;
+      _meetupSelected = false;
+      // One thing at a time: a selected run dims everything else.
+      _selectedKey = null;
     });
-    final zoom = _controller.camera.zoom;
-    _animator.moveTo(LatLng(p.lat, p.lon), zoom: zoom < 15 ? 15 : zoom);
+    final zoom = _controller.camera.zoom < 15 ? 15.0 : _controller.camera.zoom;
+    // A little above the middle: their label (or, in a crowd, the row of
+    // discs and the label under it) needs the room below, clear of the legend.
+    final degreesPerPixel = 360 / (256 * math.pow(2, zoom)) * math.cos(p.lat * math.pi / 180);
+    _animator.moveTo(LatLng(p.lat - 36 * degreesPerPixel, p.lon), zoom: zoom);
   }
 
   void _centreOnMeetup() {
     final m = App.instance.friends.engine.meetup;
-    if (m == null || !_ready) return;
+    if (m == null) return;
+    if (!_ready) {
+      _pendingFocus = MapScreen.meetupFocus;
+      return;
+    }
     setState(() {
       _followMe = false;
       _selectedFriend = null;
+      _meetupSelected = true;
+      _selectedKey = null;
     });
     final zoom = _controller.camera.zoom;
     _animator.moveTo(LatLng(m.lat, m.lon), zoom: zoom < 15 ? 15 : zoom);
+  }
+
+  /// The pin itself was tapped: what there is to know and do about it.
+  void _openMeetup() {
+    if (App.instance.friends.engine.meetup == null) return;
+    setState(() {
+      _selectedFriend = null;
+      _meetupSelected = true;
+    });
+    showMeetupSheet(context, me: () => _myPosition);
+  }
+
+  /// Where I am for "how far and which way": the recorder's fix while it is
+  /// current.
+  MyPosition? get _myPosition {
+    final tracking = App.instance.tracking;
+    final fix = tracking.lastFix;
+    final at = tracking.lastFixAt;
+    if (fix == null) return null;
+    if (!tracking.isRecording && (at == null || DateTime.now().difference(at).inMinutes >= 15)) return null;
+    return MyPosition(fix.lat, fix.lon, fix.alt);
+  }
+
+  /// What the group's connection has to say, when it is not simply live.
+  MapGroupState? get _groupState {
+    final engine = App.instance.friends.engine;
+    if (!engine.inGroup) return null;
+    if (engine.membershipLost) return MapGroupState.removed;
+    if (engine.online) return null;
+    return engine.lastSyncAt == null && engine.consecutiveFailures == 0 ? MapGroupState.connecting : MapGroupState.offline;
   }
 
   /// Markers too close together to tell apart were tapped: spread them out.
@@ -269,12 +335,15 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     _animator.moveTo(me, zoom: zoom < 14.5 ? 15 : zoom);
   }
 
-  /// Everyone in view: me and every friend who has shared a position.
+  /// Everyone in view: me, every friend who has shared a position, and the
+  /// place we are meeting.
   void _fitEveryone(List<FriendMarkerData> others) {
+    final meetup = App.instance.friends.engine.meetup;
     final points = <LatLng>[
       if (App.instance.tracking.isRecording && _me != null) _me!,
       for (final f in others)
         if (f.member.position != null) LatLng(f.member.position!.lat, f.member.position!.lon),
+      if (meetup != null) LatLng(meetup.lat, meetup.lon),
     ];
     if (points.isEmpty || !_ready) return;
     setState(() => _followMe = false);
@@ -319,9 +388,21 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         // selected run would otherwise be.
         final offerPistes = !_covered && app.settings.showPisteOverlay && selected == null;
         final safe = MediaQuery.paddingOf(context);
-        final hasTopBar = engine.inGroup || others.isNotEmpty;
-        final topBarHeight = hasTopBar ? MapPill.height : 0.0;
+        // The same views, in the same order, as the Friends tab.
+        final friends = orderFriends(buildFriendViews(
+          members: engine.members,
+          ageOf: engine.lastSeenAgeMs,
+          statusOf: engine.statusOf,
+          myId: myId,
+          pistes: app.pistes.index,
+          me: _myPosition,
+        ));
+        final groupState = _groupState;
+        final meetup = engine.meetup;
+        final hasTopBar = MapFriendsBar.hasContent(friends: friends.length, meetup: meetup, state: groupState);
+        final topBarHeight = hasTopBar ? MapFriendsBar.height : 0.0;
         final anyoneToFit = others.any((f) => f.member.position != null);
+        final lastSync = engine.lastSyncAt;
         return Stack(
           children: [
             SkiMap(
@@ -333,13 +414,17 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 myId: myId,
                 pistes: app.pistes.index,
                 selectedId: _selectedFriend,
-                meetup: engine.meetup,
+                meetup: meetup,
                 myPosition: _me,
                 myAltitude: fix?.alt,
                 statusOf: engine.statusOf,
                 onTap: _centreOn,
                 onGroupTap: _fitMembers,
-                onMeetupTap: _centreOnMeetup,
+                onMeetupTap: _openMeetup,
+                keepClear: EdgeInsets.only(
+                  top: safe.top + topBarHeight + Space.xs,
+                  right: MapButton.size + 2 * Space.sm,
+                ),
               ),
               myPosition: recording ? _me : null,
               // A course is only meaningful while actually moving.
@@ -357,13 +442,17 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                   // The map fits the run with its own animator; ours lets go.
                   _animator.stop();
                   _followMe = false;
+                  // A run, a friend and the meet-up are never selected together.
+                  _selectedFriend = null;
+                  _meetupSelected = false;
                 }
               }),
               onMapTap: () {
-                if (_selectedKey != null || _selectedFriend != null) {
+                if (_selectedKey != null || _selectedFriend != null || _meetupSelected) {
                   setState(() {
                     _selectedKey = null;
                     _selectedFriend = null;
+                    _meetupSelected = false;
                   });
                 }
               },
@@ -374,7 +463,16 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               },
               onMapReady: () {
                 _ready = true;
-                _openOnRegion();
+                final pending = _pendingFocus;
+                _pendingFocus = null;
+                // Asked for from the Friends tab before the map could move.
+                if (pending != null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _focus(pending);
+                  });
+                } else {
+                  _openOnRegion();
+                }
               },
               onCoverageChanged: _setCovered,
             ),
@@ -383,18 +481,15 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 top: safe.top,
                 left: 0,
                 right: 0,
-                height: MapPill.height,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-                  children: [
-                    if (engine.inGroup) _syncPill(),
-                    for (final f in others)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: _friendPill(f),
-                      ),
-                  ],
+                child: MapFriendsBar(
+                  friends: friends,
+                  selectedId: _selectedFriend,
+                  meetup: meetup,
+                  meetupSelected: _meetupSelected && meetup != null,
+                  state: groupState,
+                  sinceSyncMs: lastSync == null ? null : DateTime.now().difference(lastSync).inMilliseconds,
+                  onFriend: (f) => _centreOn(f.member),
+                  onMeetup: _centreOnMeetup,
                 ),
               ),
             if (selected != null)
@@ -454,47 +549,6 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
           ],
         );
       },
-    );
-  }
-
-  Widget _friendPill(FriendMarkerData f) {
-    final activity = activityFromWire(f.member.state);
-    final age = f.ageMs;
-    final stale = age == null || age > 5 * 60 * 1000;
-    return MapPill(
-      icon: activity == null ? Icons.person : activityIcon(activity),
-      iconColor: stale || activity == null ? AppColors.idle : activityColor(activity),
-      label: f.member.name,
-      detail: age == null ? '–' : _shortAgo(age),
-      onTap: () => _centreOn(f.member),
-    );
-  }
-
-  /// "now", "40s", "7m", "3h": the pill has no room for "7 min ago".
-  static String _shortAgo(int ms) {
-    final s = ms ~/ 1000;
-    if (s < 10) return 'now';
-    if (s < 60) return '${s}s';
-    if (s < 3600) return '${s ~/ 60}m';
-    if (s < 86400) return '${s ~/ 3600}h';
-    return '${s ~/ 86400}d';
-  }
-
-  Widget _syncPill() {
-    final engine = App.instance.friends.engine;
-    final online = engine.online;
-    final last = engine.lastSyncAt;
-    if (engine.membershipLost) {
-      return const MapPill(icon: Icons.error_outline, iconColor: AppColors.warning, label: 'Removed from group');
-    }
-    return MapPill(
-      icon: online ? Icons.cloud_done_outlined : Icons.cloud_off,
-      iconColor: online ? AppColors.start : AppColors.warning,
-      label: online ? 'Live' : 'Offline',
-      // How stale the friends are, once it is worth saying.
-      detail: online || last == null || DateTime.now().difference(last).inSeconds < 60
-          ? null
-          : _shortAgo(DateTime.now().difference(last).inMilliseconds),
     );
   }
 
