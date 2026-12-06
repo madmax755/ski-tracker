@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../core/friends/models.dart';
 import '../../core/friends/whereabouts.dart';
+import '../../core/motion_classifier.dart' show Activity;
 import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -11,6 +12,7 @@ import 'friend_view.dart';
 import 'kit.dart';
 import 'meetup_arrivals.dart';
 import 'meetup_editor.dart';
+import 'meetup_eta.dart';
 
 /// Open the editor for the group's meet-up point: the current one, or a new
 /// one starting [at] a place.
@@ -60,7 +62,7 @@ Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Functio
     context,
     title: first.label ?? 'Meet-up point',
     builder: (_) => ListenableBuilder(
-      listenable: Listenable.merge([app.friends, app.tracking]),
+      listenable: Listenable.merge([app.friends, app.tracking, app.slopeStatus, SkiRoutes.instance]),
       builder: (context, _) {
         final m = app.friends.engine.meetup;
         if (m == null) return const Text('The meet-up point has been cleared.', style: AppType.caption);
@@ -122,7 +124,16 @@ class _MeetupDetails extends StatelessWidget {
       ageOf: engine.lastSeenAgeMs,
       myId: engine.credentials?.memberId,
     );
-    final arrivals = arrivalsAt(m, views, myPosition: me);
+    final scale = mySpeedScale();
+    final arrivals = arrivalsAt(
+      m,
+      views,
+      myPosition: me,
+      meOnLift: app.tracking.isRecording && app.tracking.activity == Activity.lift,
+      etaOf: (lat, lon, {required isMe, required onLift}) =>
+          meetupEta(m, lat: lat, lon: lon, onLift: onLift, scale: isMe ? scale : 1),
+    );
+    final eta = arrivals.where((a) => a.isMe).firstOrNull?.eta;
     final headline = time == null ? 'No time set' : '${formatTimeOfDay(time)} · ${formatUntil(time, DateTime.now())}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -150,6 +161,10 @@ class _MeetupDetails extends StatelessWidget {
             ],
           ),
         ),
+        if (eta != null) ...[
+          const SizedBox(height: Space.lg),
+          MeetupVerdict(eta: eta),
+        ],
         const SizedBox(height: Space.lg),
         FactCard(rows: [
           if (rel != null)

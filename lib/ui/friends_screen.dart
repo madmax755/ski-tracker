@@ -7,6 +7,7 @@ import '../core/format.dart';
 import '../core/friends/leaderboard.dart';
 import '../core/friends/models.dart';
 import '../core/friends/whereabouts.dart';
+import '../core/motion_classifier.dart' show Activity;
 import '../services/app.dart';
 import 'friends/friend_map_layers.dart' show meetupCaption;
 import 'friends/friend_view.dart';
@@ -18,6 +19,7 @@ import 'friends/map_point_picker.dart';
 import 'friends/me_panel.dart';
 import 'friends/meetup_arrivals.dart';
 import 'friends/meetup_editor.dart';
+import 'friends/meetup_eta.dart';
 import 'friends/meetup_panel.dart';
 import 'friends/meetup_sheet.dart';
 import 'friends/member_row.dart';
@@ -105,11 +107,19 @@ class _FriendsScreenState extends State<FriendsScreen> {
     return null;
   }
 
-  /// Everyone's distance to the meet-up point; empty when nobody but me has
-  /// a position, as my own is in the panel already.
+  /// Everyone's distance to the meet-up point, and how long by piste and
+  /// lift where the piste map knows a way.
   List<Arrival> _arrivals(MeetPoint meetup, List<FriendView> views, MyPosition? me) {
-    final list = arrivalsAt(meetup, views, myPosition: me);
-    return list.any((a) => !a.isMe) ? list : const [];
+    final tracking = App.instance.tracking;
+    final scale = mySpeedScale();
+    return arrivalsAt(
+      meetup,
+      views,
+      myPosition: me,
+      meOnLift: tracking.isRecording && tracking.activity == Activity.lift,
+      etaOf: (lat, lon, {required isMe, required onLift}) =>
+          meetupEta(meetup, lat: lat, lon: lon, onLift: onLift, scale: isMe ? scale : 1),
+    );
   }
 
   // ---- actions ----
@@ -228,7 +238,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
   Widget build(BuildContext context) {
     final app = App.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([app.friends, app.settings, app.tracking, app.pistes]),
+      listenable: Listenable.merge([app.friends, app.settings, app.tracking, app.pistes, app.slopeStatus, SkiRoutes.instance]),
       builder: (context, _) {
         final creds = app.friends.engine.credentials;
         return SafeArea(
@@ -253,6 +263,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
     final meetup = engine.meetup;
     final canMeet = engine.supports(ServerFeature.meetup) && !engine.membershipLost;
     final today = dayKey(DateTime.now());
+    final arrivals = meetup == null ? const <Arrival>[] : _arrivals(meetup, views, myPos);
 
     // My own row of the board comes from this phone: it is ahead of what the
     // server last heard, and there even when sharing is paused.
@@ -312,7 +323,9 @@ class _FriendsScreenState extends State<FriendsScreen> {
               where: index == null
                   ? null
                   : describeWhereabouts(index, lat: meetup.lat, lon: meetup.lon, state: 'idle', pisteRangeM: 80),
-              arrivals: _arrivals(meetup, views, myPos),
+              // My own way is in the panel already: the strip is for the group.
+              arrivals: arrivals.any((a) => !a.isMe) ? arrivals : const [],
+              eta: arrivals.where((a) => a.isMe).firstOrNull?.eta,
               serverNowMs: engine.serverNowMs,
               setByMe: meetup.setById == creds.memberId,
               busy: _busy || !canMeet,

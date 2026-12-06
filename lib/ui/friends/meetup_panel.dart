@@ -9,6 +9,7 @@ import 'distance.dart';
 import 'friend_view.dart';
 import 'kit.dart';
 import 'meetup_arrivals.dart';
+import 'meetup_eta.dart';
 
 /// The group's meet-up point, large enough to be the first thing read: where,
 /// when and how far from me as two read-outs, then how far everyone else is,
@@ -24,6 +25,10 @@ class MeetupPanel extends StatelessWidget {
 
   /// The group's distances to it, nearest first; empty hides the strip.
   final List<Arrival> arrivals;
+
+  /// My way there by piste and lift, said under the read-outs; null (no
+  /// piste map, no way found) leaves the card as it was.
+  final MeetupEta? eta;
   final int? serverNowMs;
   final bool setByMe;
   final bool busy;
@@ -40,6 +45,7 @@ class MeetupPanel extends StatelessWidget {
     this.relative,
     this.where,
     this.arrivals = const [],
+    this.eta,
     this.serverNowMs,
     this.setByMe = false,
     this.busy = false,
@@ -57,6 +63,8 @@ class MeetupPanel extends StatelessWidget {
     final until = time == null ? null : formatUntil(time, now);
     final late = time != null && now.difference(time).inMinutes >= 1;
     final rel = relative;
+    // Within reach of the point there is no way to work out, only arriving.
+    final e = rel != null && rel.distanceM > arrivedWithinM ? eta : null;
     final spoken = [
       'Meet-up point: $title',
       if (time != null) 'at ${formatTimeOfDay(time)}, $until',
@@ -138,6 +146,10 @@ class MeetupPanel extends StatelessWidget {
               ],
             ),
           ),
+          if (e != null) ...[
+            const SizedBox(height: Space.md),
+            MeetupVerdict(eta: e),
+          ],
           if (arrivals.isNotEmpty) ...[
             const SizedBox(height: Space.md),
             MeetupArrivals(arrivals: arrivals),

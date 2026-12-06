@@ -2,3 +2,8 @@ les_menuires_overpass.json.gz
   Pistes and lifts around Les Menuires / Val Thorens (bbox 45.24,6.44,45.37,6.64), an Overpass API extract.
   Map data (c) OpenStreetMap contributors, licensed under the Open Database License (ODbL) 1.0.
   https://www.openstreetmap.org/copyright
+
+les_menuires_line_ends_ele.json
+  Ground height (m, rounded) at both ends of every piste line and lift in the extract above, keyed
+  "lat,lon" to 6 decimals: SRTM 1 arc-second (30 m) elevation, NASA/USGS, public domain, read
+  through the OpenTopoData API. Used only to check which way the map's lines run.

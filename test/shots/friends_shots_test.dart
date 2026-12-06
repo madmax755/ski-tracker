@@ -10,8 +10,12 @@ import 'package:skitracker/ui/friends/map_point_picker.dart';
 import 'package:skitracker/ui/friends/meetup_editor.dart';
 import 'package:skitracker/ui/friends/place_search.dart';
 import 'package:skitracker/ui/friends/friend_view.dart';
+import 'package:skitracker/core/pistes.dart';
+import 'package:skitracker/core/ski_route.dart';
+import 'package:skitracker/ui/friends/meetup_sheet.dart';
 import 'package:skitracker/ui/friends_screen.dart';
 
+import '../support/piste_fixture.dart';
 import 'friends_fixture.dart';
 import 'support.dart';
 
@@ -273,4 +277,70 @@ void main() {
     await pumpShot(tester, map(selected: 'jo', zoom: 16, centre: const LatLng(45.3320, 6.5560)));
     await shot(tester, 'map_friends_crowd');
   }, skip: skipShots != null);
+
+  group('meet-up: will I make it', () {
+    // The real piste map of Les Menuires and Val Thorens, the group set to
+    // meet at the top of Roc 1 at [minutes] from now.
+    Future<FriendsShotApp> app(WidgetTester tester, {int? minutes}) async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final m = crewMeetup(now: now);
+      final a = await makeFriendsApp(tester,
+          server: FakeFriendServer(
+            members: crew(now: now),
+            meetup: MeetPoint(
+              lat: m.lat,
+              lon: m.lon,
+              label: m.label,
+              time: minutes == null ? null : now + minutes * 60000,
+              setById: m.setById,
+              setByName: m.setByName,
+              setAt: m.setAt,
+              expiresAt: m.expiresAt,
+            ),
+          ));
+      final index = PisteIndex(fixtureWays());
+      SkiGraph.of(index);
+      a.app.pistes.index = index;
+      return a;
+    }
+
+    for (final (name, minutes) in [('calm', 60), ('tight', 18), ('late', 10), ('no_time', null)]) {
+      testWidgets('friends: on time or not ($name)', (tester) async {
+        shotPhone(tester);
+        await app(tester, minutes: minutes);
+        await pumpShot(tester, _screen());
+        await shot(tester, 'meetup_eta_$name');
+      }, skip: skipShots != null);
+    }
+
+    testWidgets('friends: on time or not, small phone with large text', (tester) async {
+      shotPhone(tester, size: _small);
+      _largeText(tester);
+      await app(tester, minutes: 33);
+      await pumpShot(tester, _screen());
+      await shot(tester, 'meetup_eta_small');
+      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await shot(tester, 'meetup_eta_small_2');
+    }, skip: skipShots != null);
+
+    testWidgets('map: the meet-up sheet', (tester) async {
+      shotPhone(tester);
+      await app(tester, minutes: 60);
+      await pumpShot(
+          tester,
+          Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: TextButton(
+                  onPressed: () => showMeetupSheet(context, me: () => const MyPosition(myLat, myLon, myAlt)),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ));
+      await tester.tap(find.text('open'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await shot(tester, 'meetup_eta_sheet');
+    }, skip: skipShots != null);
+  });
 }
