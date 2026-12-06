@@ -51,9 +51,10 @@ class _DayScreenState extends State<DayScreen> {
   /// Index into the day's points of the fix being scrubbed in a chart.
   final ValueNotifier<int?> _scrub = ValueNotifier(null);
 
-  /// Where the map's marker is. Follows [_scrub] at a limited rate: the map
-  /// rebuilds its layers for each move, which is too much to do per frame.
-  final ValueNotifier<LatLng?> _marker = ValueNotifier(null);
+  /// What the map marks: the scrubbed moment, and the skier while recording.
+  /// Follows [_scrub] at a limited rate: the map rebuilds its layers for each
+  /// move, which is too much to do per frame.
+  final ValueNotifier<({LatLng? scrub, LatLng? me})> _marker = ValueNotifier((scrub: null, me: null));
   Timer? _markerTimer;
 
   /// Bumped whenever the day or the selection changes (the full-screen map
@@ -150,13 +151,11 @@ class _DayScreenState extends State<DayScreen> {
     if (!mounted) return;
     final i = _scrub.value;
     final pts = _profile.points;
-    if (i != null && i >= 0 && i < pts.length) {
-      _marker.value = LatLng(pts[i].lat, pts[i].lon);
-    } else {
-      // Not scrubbing: while recording, show where the skier is now.
-      final fix = _live ? _tracking.lastFix : null;
-      _marker.value = fix == null ? null : LatLng(fix.lat, fix.lon);
-    }
+    final fix = _live ? _tracking.lastFix : null;
+    _marker.value = (
+      scrub: i != null && i >= 0 && i < pts.length ? LatLng(pts[i].lat, pts[i].lon) : null,
+      me: fix == null ? null : LatLng(fix.lat, fix.lon),
+    );
   }
 
   /// Select [seg]; selecting what is already selected clears it.
@@ -379,14 +378,17 @@ class _DayScreenState extends State<DayScreen> {
                   // opens the map full screen, where it can be explored.
                   IgnorePointer(
                     child: ExcludeSemantics(
-                      child: ValueListenableBuilder<LatLng?>(
+                      child: ValueListenableBuilder<({LatLng? scrub, LatLng? me})>(
                         valueListenable: _marker,
-                        builder: (context, marker, _) => SkiMap(
+                        builder: (context, marks, _) => SkiMap(
                           controller: _map,
                           analyses: a.sessions,
                           initialBounds: boundsOf(a.sessions),
                           highlight: selected,
-                          myPosition: marker,
+                          live: _live,
+                          myPosition: marks.me,
+                          marker: marks.scrub,
+                          preview: true,
                         ),
                       ),
                     ),

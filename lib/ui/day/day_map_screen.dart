@@ -45,6 +45,16 @@ class DayMapScreen extends StatefulWidget {
 
 class _DayMapScreenState extends State<DayMapScreen> {
   final MapController _map = MapController();
+  final GlobalKey _barKey = GlobalKey();
+
+  /// Height of the bar at the bottom, so the map keeps its legend, its
+  /// credits and a highlighted run clear of it.
+  double _barHeight = 76;
+
+  void _measureBar() {
+    final h = _barKey.currentContext?.size?.height;
+    if (mounted && h != null && (h - _barHeight).abs() > 0.5) setState(() => _barHeight = h);
+  }
 
   @override
   void dispose() {
@@ -85,6 +95,9 @@ class _DayMapScreenState extends State<DayMapScreen> {
             detail: order.isEmpty ? 'No runs or lifts' : 'Tap a run or lift, or step through with the arrows',
           )
         : describeSegment(profile, selected);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureBar());
+    final safe = MediaQuery.paddingOf(context);
+    const margin = 10.0;
     return Scaffold(
       body: Stack(
         children: [
@@ -94,6 +107,12 @@ class _DayMapScreenState extends State<DayMapScreen> {
               analyses: widget.sessions,
               initialBounds: boundsOf(widget.sessions),
               highlight: selected,
+              showLegend: true,
+              // The back button at the top, the bar at the bottom.
+              overlayPadding: EdgeInsets.only(
+                top: safe.top + margin + Sizes.tap + Space.xs,
+                bottom: safe.bottom + margin + _barHeight + Space.xs,
+              ),
               onSegmentTap: (seg) {
                 Haptics.tick();
                 widget.onSelect(identical(seg, selected) ? null : seg);
@@ -102,15 +121,14 @@ class _DayMapScreenState extends State<DayMapScreen> {
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(margin),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _RoundButton(icon: Icons.arrow_back, tooltip: 'Back', onPressed: () => Navigator.of(context).maybePop()),
                   const Spacer(),
-                  const Align(alignment: Alignment.centerLeft, child: SpeedLegend()),
-                  const SizedBox(height: Space.sm),
                   DecoratedBox(
+                    key: _barKey,
                     decoration: const BoxDecoration(
                       borderRadius: BorderRadius.all(Radius.circular(Radii.lg)),
                       boxShadow: Glow.overlay,
@@ -171,8 +189,6 @@ class _DayMapScreenState extends State<DayMapScreen> {
                       ),
                     ),
                   ),
-                  // Keep clear of the map's attribution line.
-                  const SizedBox(height: Space.lg),
                 ],
               ),
             ),

@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../core/analysis_version.dart';
+import '../core/day_import.dart';
 import '../core/format.dart';
 import '../core/motion_classifier.dart';
 import '../core/track_point.dart';
@@ -63,6 +64,22 @@ class SessionSummary {
   const SessionSummary(
       this.id, this.startedAt, this.endedAt, this.pointCount, this.firstTime, this.lastTime, this.withPressure,
       {this.altOffset});
+}
+
+/// What [AppDatabase.importRecordings] did with one file.
+class ImportWrite {
+  /// Every day the file has fixes on, and whether they were stored.
+  final Map<int, ImportDayStatus> days;
+
+  /// Recordings and fixes added.
+  final int sessions;
+  final int points;
+  const ImportWrite(this.days, {this.sessions = 0, this.points = 0});
+
+  List<int> get imported => [
+        for (final e in days.entries)
+          if (e.value == ImportDayStatus.ok) e.key,
+      ];
 }
 
 /// SQLite storage. Every GPS fix is written as soon as it arrives so a crash
@@ -356,6 +373,85 @@ class AppDatabase {
             r['last'] as int?, r['np'] as int,
             altOffset: (r['off'] as num?)?.toDouble()),
     ];
+  }
+
+  /// What each recording has stored on [day], oldest first.
+  Future<List<StoredSpan>> recordingSpans(int day) => _recordingSpans(db, day);
+
+  static Future<List<StoredSpan>> _recordingSpans(DatabaseExecutor on, int day) async {
+    final rows = await on.rawQuery('''
+      SELECT p.session_id AS id, MIN(p.t) AS t0, MAX(p.t) AS t1, COUNT(*) AS n,
+             (SELECT COUNT(*) FROM sessions s WHERE s.id = p.session_id AND s.ended_at IS NULL) AS live
+      FROM points p WHERE p.day = ? GROUP BY p.session_id ORDER BY t0''', [day]);
+    return [
+      for (final r in rows)
+        StoredSpan(r['id'] as int, r['t0'] as int, r['t1'] as int, r['n'] as int, active: (r['live'] as int) > 0),
+    ];
+  }
+
+  /// Start times of the recordings that are still running (normally none or one).
+  Future<List<int>> activeSessionStarts() => _activeStarts(db);
+
+  static Future<List<int>> _activeStarts(DatabaseExecutor on) async {
+    final rows = await on.query('sessions', columns: ['started_at'], where: 'ended_at IS NULL');
+    return [for (final r in rows) r['started_at'] as int];
+  }
+
+  /// Add the recordings of one imported file, in a single transaction: all
+  /// of it is stored or, if anything fails, none of it.
+  ///
+  /// Only ever inserts. Each recording becomes an ordinary ended session with
+  /// its fixes; no existing row is changed or deleted (a day's cached summary
+  /// goes stale by its point count and is recomputed when next listed). Day
+  /// by day, the file's fixes are left out where [importDayStatus] says they
+  /// would land on top of a stored recording or on a day being recorded, so
+  /// importing the same file again adds nothing. Fixes without a finite
+  /// altitude are not stored: the column cannot hold them.
+  Future<ImportWrite> importRecordings(List<List<TrackPoint>> recordings) {
+    return db.transaction((txn) async {
+      final byRecording = [
+        for (final r in recordings) splitByDay(r.where(isStorable).toList()..sort((a, b) => a.t.compareTo(b.t))),
+      ];
+      final days = <int>{for (final r in byRecording) ...r.keys}.toList()..sort();
+      final active = await _activeStarts(txn);
+      final status = <int, ImportDayStatus>{};
+      for (final day in days) {
+        status[day] = importDayStatus(
+          day: day,
+          parts: [for (final r in byRecording) r[day] ?? const <TrackPoint>[]],
+          stored: await _recordingSpans(txn, day),
+          activeStarts: active,
+        );
+      }
+      int sessions = 0, points = 0;
+      for (final r in byRecording) {
+        final keep = [
+          for (final e in r.entries)
+            if (status[e.key] == ImportDayStatus.ok) ...e.value,
+        ];
+        if (keep.isEmpty) continue;
+        final id = await txn.insert('sessions', {'started_at': keep.first.t, 'ended_at': keep.last.t});
+        sessions++;
+        final batch = txn.batch();
+        for (final pt in keep) {
+          batch.insert('points', {
+            'session_id': id,
+            'day': dayKey(DateTime.fromMillisecondsSinceEpoch(pt.t)),
+            't': pt.t,
+            'lat': pt.lat,
+            'lon': pt.lon,
+            'alt': pt.alt,
+            'speed': pt.speed,
+            'accuracy': pt.accuracy,
+            'heading': pt.heading,
+            'pressure': pt.pressure,
+          });
+        }
+        await batch.commit(noResult: true);
+        points += keep.length;
+      }
+      return ImportWrite(status, sessions: sessions, points: points);
+    });
   }
 
   /// Days that have data, oldest first.

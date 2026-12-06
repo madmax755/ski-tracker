@@ -505,6 +505,27 @@ class TrackBadge extends StatelessWidget {
   }
 }
 
+/// A point picked on the track (the moment under the finger on a chart): a
+/// white dot with a dark ring, readable on the track's colours and on every
+/// map style, and clearly not my own position.
+class TrackMarker extends StatelessWidget {
+  const TrackMarker({super.key});
+
+  static const double size = 18;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.surfaceLow, width: 3),
+        boxShadow: Glow.overlay,
+      ),
+    );
+  }
+}
+
 /// The fastest moment of the day, pinned where it happened.
 class TopSpeedBadge extends StatelessWidget {
   final String kmh;
