@@ -385,7 +385,7 @@ class DayCard extends StatelessWidget {
             children: [
               if (live) const Pill(label: 'RECORDING', icon: Icons.fiber_manual_record, color: AppColors.stop),
               for (final r in records)
-                Pill(label: recordTitle(r).toUpperCase(), icon: Icons.emoji_events_outlined, color: AppColors.accent),
+                Pill(label: recordTitle(r).toUpperCase(), icon: Icons.emoji_events_outlined, color: StarRating.gold),
             ],
           ),
         ],

@@ -7,6 +7,7 @@ import 'package:skitracker/core/day_profile.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/main.dart';
+import 'package:skitracker/services/app.dart';
 import 'package:skitracker/ui/day/day_chart.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
 import 'package:skitracker/ui/day/share_card.dart';
@@ -31,6 +32,20 @@ Future<ShotApp> _app(WidgetTester tester) async {
   return s;
 }
 
+/// A few pistes of the area starred, as after a week of rating them.
+void rateSomePistes(App app) {
+  for (final (name, stars) in const [
+    ('Jerusalem', 5),
+    ('Léo Lacroix', 5),
+    ('Petit Creux', 4),
+    ('Biolley', 3),
+    ('Combe Saulire', 4),
+    ('Lac Creux', 2),
+  ]) {
+    app.ratings.rate(name, 45.40, 6.60, stars);
+  }
+}
+
 void main() {
   testWidgets('history: empty, first days, several seasons', (tester) async {
     shotPhone(tester);
@@ -50,10 +65,17 @@ void main() {
     // The very first day: no records, nothing to compare with.
     await show([DayRow(20261205, 1000, 0, 0, syntheticDayAnalysis().stats)], 'history_one_day');
 
+    rateSomePistes(s.app);
     await show(seasonsOfDays(), 'history');
+    await tester.tap(find.text('Top speed'));
+    await shot(tester, 'history_trip_speed');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -620));
+    await shot(tester, 'history_season');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+    await shot(tester, 'history_bests');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -620));
     await shot(tester, 'history_months');
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -1500));
     await shot(tester, 'history_last_season');
   }, skip: skipShots != null);
 
@@ -63,16 +85,51 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final s = await _app(tester);
     s.db.days = seasonsOfDays();
+    rateSomePistes(s.app);
     // On its own: the Track tab is not this file's business.
     final reload = ValueNotifier(0);
     addTearDown(reload.dispose);
     await pumpShot(tester, Scaffold(body: HistoryScreen(reload: reload)));
     await shot(tester, 'history_small');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -520));
+    await shot(tester, 'history_small_trip');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -520));
+    await shot(tester, 'history_small_season');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -1000));
     await shot(tester, 'history_small_bests');
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -420));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
     await shot(tester, 'history_small_days');
   }, skip: skipShots != null);
+
+  for (final small in [false, true]) {
+    testWidgets('history: a week away${small ? ' (small phone, large text)' : ''}', (tester) async {
+      if (small) {
+        shotPhone(tester, size: const Size(320, 568));
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      } else {
+        shotPhone(tester);
+      }
+      final s = await _app(tester);
+      // Six days on snow ending yesterday, a rest day in the middle, and a
+      // weekend the month before.
+      final now = DateTime.now();
+      int ago(int d) => dayKey(DateTime(now.year, now.month, now.day - d));
+      s.db.days = [
+        for (final (d, size, top) in const [
+          (1, 0.62, 23.4), (2, 0.48, 22.0), (3, 0.85, 25.3), (5, 0.40, 20.6), (6, 0.55, 21.8), (7, 0.22, 17.9),
+          (30, 0.35, 19.0), (31, 0.30, 18.2),
+        ])
+          DayRow(ago(d), 9000, 0, 0, statsOf(size, top: top)),
+      ];
+      final reload = ValueNotifier(0);
+      addTearDown(reload.dispose);
+      await pumpShot(tester, Scaffold(body: HistoryScreen(reload: reload)));
+      await shot(tester, 'history_week${small ? '_small' : ''}');
+      await tester.tap(find.text('Distance'));
+      await shot(tester, 'history_week_distance${small ? '_small' : ''}');
+    }, skip: skipShots != null);
+  }
 
   testWidgets('history: days being recomputed', (tester) async {
     shotPhone(tester, size: const Size(412, 480));

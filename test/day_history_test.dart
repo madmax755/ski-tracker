@@ -26,7 +26,9 @@ import 'package:skitracker/ui/day/segment_cards.dart';
 import 'package:skitracker/ui/day/share_card.dart';
 import 'package:skitracker/ui/day_screen.dart';
 import 'package:skitracker/ui/history/history_widgets.dart';
+import 'package:skitracker/ui/history/rated_pistes.dart';
 import 'package:skitracker/ui/history/season_header.dart';
+import 'package:skitracker/ui/history/trip_panel.dart';
 import 'package:skitracker/ui/history_screen.dart';
 import 'package:skitracker/ui/theme.dart';
 
@@ -445,8 +447,78 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('the trip under way comes first, day by day', (tester) async {
+      final app = await makeApp(tester, size: const Size(412, 4000));
+      final days = threeSeasons();
+      await pumpHistory(tester, app, days);
+      expect(find.byType(TripPanel), findsOneWidget);
+      expect(find.text('THIS TRIP'), findsOneWidget);
+      expect(tester.getTopLeft(find.byType(TripPanel)).dy, lessThan(tester.getTopLeft(find.byType(SeasonHeader).first).dy));
+      final trip = find.byType(TripPanel);
+      final vertical = days[0].stats!.verticalDescentM + days[1].stats!.verticalDescentM;
+      expect(find.descendant(of: trip, matching: find.text(formatMetres(vertical))), findsOneWidget);
+      expect(find.descendant(of: trip, matching: find.text(formatMetres(vertical / 2))), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Bar chart of vertical by day')), findsOneWidget);
+      // Today was the bigger day.
+      final more = days[0].stats!.verticalDescentM - days[1].stats!.verticalDescentM;
+      expect(find.text('+${formatMetres(more)} m'), findsOneWidget);
+
+      // Speed: the fastest of the trip and the average of its days' tops.
+      await tester.tap(find.descendant(of: trip, matching: find.text('Top speed')));
+      await settle(tester);
+      expect(find.bySemanticsLabel(RegExp('^Bar chart of top speed by day')), findsOneWidget);
+      expect(find.descendant(of: trip, matching: find.text('FASTEST')), findsOneWidget);
+      expect(find.descendant(of: trip, matching: find.text(formatSpeed(21.5))), findsOneWidget);
+
+      // A bar opens its day: yesterday is the left one.
+      app.tracking.day = named(syntheticDay());
+      final bars = tester.getRect(find.byType(TripBars));
+      await tester.tapAt(bars.centerLeft + Offset(bars.width / 4, 0));
+      await settle(tester);
+      expect(tester.widget<DayScreen>(find.byType(DayScreen)).day, days[1].day);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a trip that is over follows the season; one day is no trip', (tester) async {
+      final app = await makeApp(tester, size: const Size(412, 4000));
+      await pumpHistory(tester, app, [
+        DayRow(keyOf(ago(10)), 9000, 0, 0, statsOf(0.5)),
+        DayRow(keyOf(ago(11)), 9000, 0, 0, statsOf(0.4)),
+      ]);
+      expect(find.text('LAST TRIP'), findsOneWidget);
+      expect(tester.getTopLeft(find.byType(TripPanel)).dy, greaterThan(tester.getTopLeft(find.byType(SeasonHeader)).dy));
+      await pumpHistory(tester, app, [DayRow(keyOf(now), 9000, 0, 0, statsOf(0.5))]);
+      expect(find.byType(TripPanel), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('rated pistes are listed best first, the rest a tap away', (tester) async {
+      final app = await makeApp(tester, size: const Size(412, 4000));
+      await pumpHistory(tester, app, threeSeasons());
+      expect(find.text('PISTES YOU RATED'), findsNothing);
+      for (final (name, stars) in const [('Lac Creux', 2), ('Jerusalem', 5), ('Biolley', 3), ('Bouquetin', 1), ('Marmottes', 1), ('Chamois', 1)]) {
+        app.app.ratings.rate(name, 45.4, 6.6, stars);
+      }
+      await settle(tester);
+      expect(find.text('PISTES YOU RATED'), findsOneWidget);
+      final rows = ['Jerusalem', 'Biolley', 'Lac Creux'].map((n) => tester.getTopLeft(find.text(n)).dy).toList();
+      expect(rows, orderedEquals([...rows]..sort()));
+      expect(find.bySemanticsLabel('Jerusalem, 5 of 5 stars'), findsOneWidget);
+      // Five shown; the sixth behind "Show all".
+      expect(find.byType(RatedPistes), findsOneWidget);
+      expect(find.text('Show all 6'), findsOneWidget);
+      await tester.tap(find.text('Show all 6'));
+      await settle(tester);
+      expect(find.text('Show fewer'), findsOneWidget);
+      for (final n in ['Bouquetin', 'Marmottes', 'Chamois']) {
+        expect(find.text(n), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets("today's card follows the recording", (tester) async {
-      final app = await makeApp(tester);
+      // Tall enough for the cards below the trip.
+      final app = await makeApp(tester, size: const Size(412, 2400));
       final today = named(dayOn(now));
       final morning = partOf(today, 0.45);
       await pumpHistory(tester, app, [
@@ -531,6 +603,8 @@ void main() {
         expect(tester.takeException(), isNull, reason: 'one day');
         await pumpHistory(tester, app, []);
         expect(tester.takeException(), isNull, reason: 'empty');
+        app.app.ratings.rate('Mont Vallon (Combe de la Saulire par le Grand Couloir)', 45.4, 6.6, 5);
+        app.app.ratings.rate('Jerusalem', 45.4, 6.6, 4);
         await pumpHistory(tester, app, [...threeSeasons(), ...seasonsOfDays()]);
         expect(tester.takeException(), isNull, reason: 'seasons');
         final scroll = find.byType(Scrollable).first;
