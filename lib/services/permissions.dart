@@ -126,7 +126,7 @@ class Permissions {
     try {
       final plugin = DeviceInfoPlugin();
       if (Platform.isAndroid) {
-        final a = await plugin.androidInfo.timeout(const Duration(seconds: 4));
+        final a = await plugin.androidInfo;
         found = DeviceIdentity(
           android: true,
           ios: false,
@@ -137,7 +137,7 @@ class Permissions {
         );
         _device = found;
       } else if (Platform.isIOS) {
-        final i = await plugin.iosInfo.timeout(const Duration(seconds: 4));
+        final i = await plugin.iosInfo;
         found = DeviceIdentity(
             android: false, ios: true, model: i.utsname.machine, os: '${i.systemName} ${i.systemVersion}');
         _device = found;

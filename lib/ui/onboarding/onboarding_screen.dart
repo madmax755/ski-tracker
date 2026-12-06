@@ -319,7 +319,7 @@ class _WelcomePage extends StatelessWidget {
           icon: Icons.lock_outline,
           color: AppColors.start,
           title: 'Stays on your phone',
-          text: 'No account. Your tracks never leave this phone.',
+          text: 'No account. Your recorded days stay here unless you export them.',
         ),
       ],
     );

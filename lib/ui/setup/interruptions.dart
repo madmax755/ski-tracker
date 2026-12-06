@@ -126,7 +126,7 @@ Future<RecordingInterruptions?> loadRecentInterruptions(AppDatabase db, {DateTim
     final rows = await db.db.rawQuery(
       'SELECT t, src, kind, msg FROM events WHERE t >= ? AND kind IN (?, ?, ?) ORDER BY id',
       [since, DiagKind.recStart, DiagKind.recResume, DiagKind.gap],
-    ).timeout(const Duration(seconds: 2));
+    );
     return summariseInterruptions([
       for (final r in rows) EventRow(r['t'] as int, r['src'] as String, r['kind'] as String, r['msg'] as String),
     ]);
