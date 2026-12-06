@@ -101,6 +101,14 @@ class ClassifierConfig {
   /// cabin; gentle cat tracks, where skiers do glide steadily, are excluded.
   final double downLiftMinGrade;
 
+  /// A skier has no engine: the speed at a fix cannot exceed what the speed
+  /// [speedGainMinMs]..[speedGainMaxMs] earlier plus the height lost since
+  /// then gives in free fall. [speedGainSlackM] of extra height allows for
+  /// altitude error and skating.
+  final int speedGainMinMs;
+  final int speedGainMaxMs;
+  final double speedGainSlackM;
+
   const ClassifierConfig({
     this.maxAccuracyM = 40,
     this.maxPlausibleSpeed = 70,
@@ -138,6 +146,9 @@ class ClassifierConfig {
     this.downLiftMinStraightness = 0.99,
     this.downLiftMaxLateralM = 12,
     this.downLiftMinGrade = 0.15,
+    this.speedGainMinMs = 10000,
+    this.speedGainMaxMs = 30000,
+    this.speedGainSlackM = 10,
   });
 }
 
@@ -429,7 +440,7 @@ class MotionClassifier {
     final hSpeed = List<double>.filled(n, 0);
     final vRate = List<double>.filled(n, 0);
     _windowRates(pts, alt, cum, hSpeed, vRate);
-    final speed = _robustSpeed(pts, cum, hSpeed);
+    final speed = _robustSpeed(pts, alt, cum, hSpeed);
 
     final lifts = _findLifts(pts, alt, cum, hSpeed, vRate, start);
     final segments = <Segment>[];
@@ -580,8 +591,9 @@ class MotionClassifier {
 
   /// Per-fix speed: receiver speed when present, otherwise derived from
   /// positions; then a 5-sample median to remove single-fix spikes, capped by
-  /// the speed implied by the positions around it.
-  List<double> _robustSpeed(List<TrackPoint> pts, List<double> cum, List<double> hSpeed) {
+  /// the speed implied by the positions around it and by what the height
+  /// lost over the preceding seconds can have given.
+  List<double> _robustSpeed(List<TrackPoint> pts, List<double> alt, List<double> cum, List<double> hSpeed) {
     final n = pts.length;
     final rawV = List<double>.filled(n, 0);
     for (int i = 0; i < n; i++) {
@@ -613,6 +625,37 @@ class MotionClassifier {
       }
       if (v > cap) v = cap;
       out[i] = math.min(v, config.maxPlausibleSpeed);
+    }
+    // Twice, so that a bad reading cannot vouch for the next one; not more,
+    // so that a speed still depends only on the fixes of the last minute.
+    return _energyBound(pts, alt, _energyBound(pts, alt, out));
+  }
+
+  /// Positions that jump about (a receiver that reports no accuracy to reject
+  /// them by) imply any speed at all. Whatever the positions say, energy is
+  /// conserved: against every fix a little earlier, the speed now is at most
+  /// the speed then plus a free fall through the height lost since. Looking
+  /// back 10 s and more, an honest reading is far inside this (a skier doing
+  /// 90 km/h loses several times the slack in that time).
+  List<double> _energyBound(List<TrackPoint> pts, List<double> alt, List<double> v) {
+    final out = List<double>.of(v);
+    int lo = 0, hi = 0;
+    for (int i = 0; i < pts.length; i++) {
+      final t = pts[i].t;
+      while (pts[lo].t < t - config.speedGainMaxMs) {
+        lo++;
+      }
+      while (hi < i && pts[hi].t <= t - config.speedGainMinMs) {
+        hi++;
+      }
+      // Some loggers repeat the last altitude for many seconds. One that has
+      // not changed at all in that time says nothing about the height lost.
+      if (hi > lo && pts[hi - 1].alt == pts[i].alt) continue;
+      for (int j = lo; j < hi; j++) {
+        final drop = math.max(0.0, alt[j] - alt[i]);
+        final limit = math.sqrt(v[j] * v[j] + 2 * 9.81 * (drop + config.speedGainSlackM));
+        if (out[i] > limit) out[i] = limit;
+      }
     }
     return out;
   }

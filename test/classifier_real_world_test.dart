@@ -2,11 +2,13 @@
 // test/corpus/README.md for how real days are checked). Each scenario is a
 // synthetic reconstruction of what the real track looked like.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skitracker/core/geo.dart';
 import 'package:skitracker/core/incremental_analyzer.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/track_point.dart';
 
 import 'support/synthetic_day.dart';
+import 'support/track_sketch.dart';
 
 String _describe(TrackAnalysis a) => a.segments
     .map((x) => '${x.type.name}(${(x.durationMs / 1000).round()}s,-${x.verticalDropM.round()},+${x.verticalGainM.round()})')
@@ -205,6 +207,93 @@ void main() {
         final a = classifier.analyze(g.build().points);
         expect(a.stats.liftCount, 2, reason: 'seed $seed: ${_describe(a)}');
         expect(a.stats.runCount, 2, reason: 'seed $seed: ${_describe(a)}');
+      }
+    });
+  });
+
+  group('top speed from positions alone', () {
+    // What the speeds would be without the energy bound.
+    const unbounded = MotionClassifier(ClassifierConfig(speedGainSlackM: 1e9));
+
+    /// A run with an honest 86 km/h schuss in it and a stop half-way down,
+    /// recorded as an imported GPX has it: no receiver speed, no accuracy.
+    ({List<TrackPoint> points, int stopFrom, int stopTo}) run(int seed) {
+      final k = TrackSketch(seed: seed, bare: true)..stand(60);
+      k.ski(dropM: 150, speed: 12, bearing: 40);
+      k.straight(alongM: 80, gainM: -24, speed: 18, bearing: 40);
+      k.straight(alongM: 290, gainM: -90, speed: 24, bearing: 40);
+      k.ski(dropM: 60, speed: 10, bearing: 40);
+      final from = k.points.length;
+      k.stand(300, every: 8);
+      final to = k.points.length;
+      k.ski(dropM: 200, speed: 12, bearing: 40);
+      k.stand(60);
+      return (points: k.points, stopFrom: from, stopTo: to);
+    }
+
+    // A watch without sky (in a pocket, indoors) that flips between where
+    // it is and a guess half a kilometre away, a few fixes at a time. With
+    // no accuracy to reject them by, the positions alone say 220 km/h. The
+    // bound looks back a minute: a burst within that is held, a longer
+    // one only at its start.
+    test('positions that flip-flop while standing still do not set the top speed', () {
+      for (final seed in seeds) {
+        final r = run(seed);
+        final pts = [...r.points];
+        for (int i = r.stopFrom + 3; i < r.stopFrom + 6; i += 2) {
+          final away = destination(pts[i].lat, pts[i].lon, 120, 500);
+          pts[i] = TrackPoint(t: pts[i].t, lat: away.lat, lon: away.lon, alt: pts[i].alt);
+        }
+        final honest = classifier.analyze(r.points).stats.topSpeed;
+        expect(honest, closeTo(24, 1.5), reason: 'seed $seed');
+        expect(unbounded.analyze(pts).stats.topSpeed, greaterThan(40), reason: 'seed $seed');
+
+        final a = classifier.analyze(pts);
+        expect(a.points.length, pts.length, reason: 'none of it is rejected as a teleport');
+        expect(a.stats.topSpeed, closeTo(honest, 0.01), reason: 'seed $seed');
+        // Standing on level ground, nothing gets past what a free fall
+        // through the altitude slack (twice over, at most) would give,
+        // however far the positions jump.
+        for (int i = r.stopFrom + 2; i < r.stopTo; i++) {
+          expect(a.speed[i], lessThan(23), reason: 'seed $seed fix $i');
+        }
+      }
+    });
+
+    test('an honest 86 km/h is left exactly as it was', () {
+      for (final seed in seeds) {
+        final r = run(seed);
+        final a = classifier.analyze(r.points), b = unbounded.analyze(r.points);
+        expect(a.stats.topSpeed, closeTo(24, 1.5), reason: 'seed $seed');
+        expect(a.stats.topSpeed, b.stats.topSpeed, reason: 'seed $seed');
+        for (final s in a.runs) {
+          expect(s.maxSpeed, b.segments[a.segments.indexOf(s)].maxSpeed);
+        }
+        // So is a day recorded by the app, receiver speed and all.
+        final day = SyntheticDayGenerator.fullDay(seed: seed).points;
+        expect(classifier.analyze(day).stats.topSpeed, unbounded.analyze(day).stats.topSpeed, reason: 'seed $seed');
+      }
+    });
+
+    // Ski Tracks exports repeat one altitude for 16 to 24 s at a time. Read
+    // literally, a skier who speeds up within such a stretch lost no height
+    // to do it with.
+    test('a logger that repeats its altitude for 20 s does not lower an honest reading', () {
+      for (final seed in seeds) {
+        final r = run(seed);
+        double held = 0;
+        final pts = [
+          for (int i = 0; i < r.points.length; i++)
+            TrackPoint(
+              t: r.points[i].t,
+              lat: r.points[i].lat,
+              lon: r.points[i].lon,
+              alt: held = (r.points[i].t ~/ 1000) % 20 == 0 || i == 0 ? r.points[i].alt : held,
+            ),
+        ];
+        final a = classifier.analyze(pts);
+        expect(a.stats.topSpeed, closeTo(24, 1.5), reason: 'seed $seed');
+        expect(a.stats.topSpeed, unbounded.analyze(pts).stats.topSpeed, reason: 'seed $seed');
       }
     });
   });
