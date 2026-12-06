@@ -1,0 +1,82 @@
+# ski-tracker-server infrastructure
+
+Public URL: `https://ski-tracker.maxkendall.com` (Cloudflare-proxied HTTPS).
+
+`ski.maxkendall.com` is already the live ski-trip participant/organiser app (`ski-trip.service` on port 4317). Do not reuse that hostname.
+
+## Layout
+
+| What | Where |
+|------|--------|
+| App code | `/opt/ski-tracker-server` |
+| systemd unit | `ski-tracker.service` |
+| Service user | `ski-tracker` (group `ski-tracker`; `max-kendall` is a member) |
+| Environment / secrets | `/etc/ski-tracker.env` (root-only, mode 600; systemd `EnvironmentFile`) |
+| Data directory | `/var/lib/ski-tracker` (writable by the service; `state.json` holds groups) |
+| Listen address | `127.0.0.1:3077` |
+| Node | `/usr/bin/node` (v20 on server1) |
+| nginx site | `/etc/nginx/sites-available/ski-tracker.maxkendall.com` |
+| Rate-limit zone | `/etc/nginx/conf.d/ski-tracker-limit.conf` (`ski_tracker`, 10r/s) |
+| TLS | Cloudflare Origin wildcard `/etc/ssl/cert-sterling.pem` (same as other `*.maxkendall.com` sites). No extra certbot cert. Auto-renew is not needed for the Origin cert (valid to 2040); Cloudflare Universal SSL covers the public hostname. |
+| DNS | CNAME `ski-tracker.maxkendall.com` → `ms.maxkendall.com`, proxied (orange cloud). `ms` is the A record updated by `cloudflare-ddns`. |
+| Health monitor | Uptime Kuma on `https://status.maxkendall.com`, monitor 59, `Public | ski-tracker /health` |
+| Deploy script | `/usr/local/sbin/ski-tracker-deploy` (source in this repo: `server/tools/ski-tracker-deploy.sh`) |
+| Code backups | `/var/backups/ski-tracker-server/<UTC stamp>/` (plus a copy of `state.json` beside it, for disaster recovery only) |
+| GitHub runner | `server1-ski-tracker` (user `ski-tracker-gha`, `/opt/ski-tracker-gha`), labels `self-hosted`, `server1`, `ski-tracker` |
+
+## Automatic deploys
+
+A push to **`main`** that changes anything under `server/` (or `.github/workflows/deploy-server.yml`) runs the **Deploy server** workflow: it tests the server on server1, then deploys. You can also use *Actions → Deploy server → Run workflow* and pick a branch.
+
+The job runs on a **repo-scoped self-hosted runner** on server1. It never opens SSH to the internet and there is no deploy key or Tailscale key in GitHub secrets. The runner user can only `sudo /usr/local/sbin/ski-tracker-deploy` (see `/etc/sudoers.d/ski-tracker-deploy`).
+
+The deploy script is idempotent: it backs up `/opt/ski-tracker-server`, copies the new `server/` tree, restarts `ski-tracker.service`, waits for `GET /health` to return `{"ok":true}`, and **rolls the code back** if health fails or group identities change. It never writes into `/var/lib/ski-tracker` on a successful deploy, so existing groups survive.
+
+To ship a server change:
+
+```bash
+# on main (or merge the change into main), then:
+git push origin main
+```
+
+Or *Run workflow*. App-only changes that do not touch `server/` do not deploy.
+
+To update the deploy script itself, install the new copy on server1 first, then push:
+
+```bash
+sudo install -o root -g root -m 755 server/tools/ski-tracker-deploy.sh /usr/local/sbin/ski-tracker-deploy
+```
+
+## Manual deploy
+
+From a checkout, as someone who can SSH to server1 and sudo:
+
+```bash
+# run tests first, from the repo:
+node --test server/test/*.test.js
+
+# copy the tree and run the same script CI uses:
+rsync -a --delete --exclude node_modules ./server/ server1:/tmp/ski-tracker-src/server/
+ssh server1 "sudo /usr/local/sbin/ski-tracker-deploy /tmp/ski-tracker-src \$(git rev-parse HEAD)"
+```
+
+Do not `chown -R max-kendall` `/opt/ski-tracker-server` — that breaks the service user. Keep ownership `ski-tracker:ski-tracker` and mode `2775` on the directory.
+
+`GET /health` must return JSON `{ok:true}` with HTTP 200, both at `http://127.0.0.1:3077/health` and `https://ski-tracker.maxkendall.com/health`.
+
+A two-client smoke test (does not keep a leftover group unless you pass `--keep`):
+
+```bash
+ssh server1 'node /opt/ski-tracker-server/tools/simulate.js http://127.0.0.1:3077 --clients 2 --rounds 4 --interval 0'
+```
+
+## Restart and logs
+
+```bash
+sudo systemctl restart ski-tracker.service
+sudo systemctl reload nginx          # only if the vhost changed; run nginx -t first
+journalctl -u ski-tracker.service -f
+journalctl -u ski-tracker.service -n 100 --no-pager
+```
+
+The `DEPLOYED` file in `/opt/ski-tracker-server` records the commit and UTC time of the last successful deploy.
