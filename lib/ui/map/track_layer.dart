@@ -94,6 +94,38 @@ final List<Color> speedLevelColors = [
   for (int i = 0; i < speedLevels; i++) speedColor(i / (speedLevels - 1) * speedScaleMax),
 ];
 
+/// What stays the same about a run or lift from one analysis to the next.
+/// While recording, the end of the day is classified afresh every few seconds
+/// and comes back as new [Segment] objects, so "the run I tapped" cannot be
+/// remembered as an object.
+typedef SegmentKey = ({SegmentType type, int startTime, int endTime});
+
+SegmentKey segmentKey(Segment s) => (type: s.type, startTime: s.startTime, endTime: s.endTime);
+
+/// Whether [a] and [b] are the same stretch of the day: the same kind of
+/// thing at the same time. (A run in progress grows, and its start can shift
+/// by a fix or two, so the times only have to overlap.)
+bool sameSegment(Segment a, Segment b) =>
+    identical(a, b) || (a.type == b.type && a.startTime < b.endTime && b.startTime < a.endTime);
+
+/// The segment of [analyses] that [key] stands for now, if it is still there.
+Segment? resolveSegment(List<TrackAnalysis> analyses, SegmentKey key) {
+  Segment? best;
+  int bestOverlap = 0;
+  for (final a in analyses) {
+    for (final s in a.segments) {
+      if (s.type != key.type) continue;
+      if (s.startTime == key.startTime) return s;
+      final overlap = math.min<int>(s.endTime, key.endTime) - math.max<int>(s.startTime, key.startTime);
+      if (overlap > bestOverlap) {
+        best = s;
+        bestOverlap = overlap;
+      }
+    }
+  }
+  return best;
+}
+
 /// The run being skied right now: the newest run or lift of the newest
 /// recording, unless the day has moved on to something else.
 Segment? currentSegment(List<TrackAnalysis> analyses) {

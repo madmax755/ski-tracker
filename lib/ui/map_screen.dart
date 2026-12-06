@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import 'friends/friend_map_layers.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
 import 'map/map_style.dart';
+import 'map/track_layer.dart';
 import 'offline_maps_screen.dart';
 import 'ski_map.dart';
 import 'theme.dart';
@@ -30,7 +32,7 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMixin {
+class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final MapController _controller = MapController();
   late final MapAnimator _animator = MapAnimator(_controller, this);
   bool _ready = false;
@@ -39,42 +41,66 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   /// The user has moved the map by hand at least once.
   bool _touched = false;
 
-  /// A run or lift of today the user tapped.
-  Segment? _selected;
+  /// A run or lift of today the user tapped. Kept as what identifies it, not
+  /// as the object: the analysis hands out new objects every few seconds.
+  SegmentKey? _selectedKey;
 
   /// The friend last picked (from the list, a pill or the map): drawn on top
   /// with a full label.
   String? _selectedFriend;
 
   /// Piste data covers the middle of the view (true until told otherwise).
-  final ValueNotifier<bool> _covered = ValueNotifier(true);
+  bool _covered = true;
+
+  /// What the screen is rebuilt on, passed on only while it is showing.
+  late final _WhileShown _changes =
+      _WhileShown(Listenable.merge([App.instance.tracking, App.instance.friends, App.instance.settings]));
+
+  /// The opening view has been settled (see [_openOnRegion]).
+  bool _opened = false;
+
+  /// The map had a position or an earlier view to open on.
+  bool _hadMemory = false;
+
+  /// My position changed while nobody was looking: one jump on return.
+  bool _catchUp = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.focusMember.addListener(_onFocus);
     App.instance.tracking.addListener(_onTracking);
-    // With nothing else to go on, open on the newest downloaded region.
-    final regions = OfflineRegions.of();
-    regions.load().then((_) {
-      final prefs = MapPrefs.instance;
-      if (!mounted || !_ready || _touched || _me != null || prefs.lastFix != null || prefs.lastCenter != null) return;
-      if (regions.regions.isEmpty) return;
-      final b = regions.regions.first.bounds;
-      _animator.fit(
-        CameraFit.bounds(bounds: LatLngBounds(LatLng(b.south, b.west), LatLng(b.north, b.east))),
-        duration: Duration.zero,
-      );
-    });
+    final prefs = MapPrefs.instance;
+    void noteMemory() => _hadMemory = prefs.lastFix != null || prefs.lastCenter != null;
+    prefs.loaded ? noteMemory() : prefs.load().then((_) => noteMemory());
+    OfflineRegions.of().load().then((_) => _openOnRegion());
+  }
+
+  /// With nothing else to go on, open on the newest downloaded region. Called
+  /// when the list of regions has been read and when the map can be moved,
+  /// whichever comes last (usually the map).
+  void _openOnRegion() {
+    if (_opened || !_ready || !mounted) return;
+    final regions = OfflineRegions.of().regions;
+    if (regions.isEmpty) return;
+    _opened = true;
+    if (_touched || _me != null || _hadMemory) return;
+    final b = regions.first.bounds;
+    _animator.fit(
+      CameraFit.bounds(bounds: LatLngBounds(LatLng(b.south, b.west), LatLng(b.north, b.east))),
+      duration: Duration.zero,
+    );
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.focusMember.removeListener(_onFocus);
     App.instance.tracking.removeListener(_onTracking);
+    _changes.dispose();
     _animator.dispose();
     _controller.dispose();
-    _covered.dispose();
     super.dispose();
   }
 
@@ -86,26 +112,82 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   void _onTracking() {
     final me = _me;
     if (me == null || !App.instance.tracking.isRecording) return;
-    MapPrefs.instance.rememberFix(me);
+    MapPrefs.instance.rememberFix(me, background: !_shown);
     if (!_ready || !_followMe || !mounted) return;
-    // On a hidden tab nobody sees the glide: jump, and spare the frames.
-    if (!_visible || Motion.reduced(context)) {
+    // Nobody is looking (another tab, or the screen is off): the camera stays
+    // put. Every move would load map tiles for a view that is never seen.
+    if (!_shown) {
       _animator.stop();
-      _controller.move(me, _controller.camera.zoom);
+      _catchUp = true;
+      return;
+    }
+    _follow(me);
+  }
+
+  void _follow(LatLng me, {bool jump = false}) {
+    // Opened on a whole country (first start, nothing remembered): the first
+    // position brings the map down to the resort.
+    final zoom = _animator.targetZoom < 11 ? 14.0 : null;
+    if (jump || Motion.reduced(context)) {
+      _animator.stop();
+      _controller.move(me, zoom ?? _controller.camera.zoom);
       return;
     }
     // Glide for about as long as it takes the next fix to arrive: the map
     // moves steadily under a still marker instead of hopping once a second.
-    _animator.moveTo(me, duration: const Duration(milliseconds: 950), curve: Curves.linear);
+    _animator.moveTo(me, zoom: zoom, duration: const Duration(milliseconds: 950), curve: Curves.linear);
   }
 
   /// False while another tab of the shell is showing.
   bool _visible = true;
 
+  /// False with the app in the background or the screen off.
+  bool _foreground = true;
+
+  bool get _shown => _visible && _foreground;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _visible = Visibility.of(context);
+    final visible = Visibility.of(context);
+    if (visible == _visible) return;
+    _visible = visible;
+    // Not in the middle of this build.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _shownChanged());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // (Inactive is still on screen: split screen, a system dialog on top.)
+    final foreground = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+    if (foreground == _foreground) return;
+    _foreground = foreground;
+    _shownChanged();
+    if (mounted && foreground) setState(() {});
+  }
+
+  void _shownChanged() {
+    if (!mounted) return;
+    _changes.open = _shown;
+    if (!_shown) {
+      _animator.stop();
+      MapPrefs.instance.persist();
+      return;
+    }
+    final me = _me;
+    if (_catchUp && _ready && _followMe && me != null && App.instance.tracking.isRecording) {
+      _follow(me, jump: true);
+    }
+    _catchUp = false;
+  }
+
+  void _setCovered(bool covered) {
+    if (covered == _covered || !mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _setCovered(covered));
+      return;
+    }
+    setState(() => _covered = covered);
   }
 
   void _onFocus() {
@@ -180,7 +262,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     }
     setState(() {
       _followMe = true;
-      _selected = null;
+      _selectedKey = null;
     });
     if (!_ready) return;
     final zoom = _controller.camera.zoom;
@@ -218,7 +300,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   Widget build(BuildContext context) {
     final app = App.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([app.tracking, app.friends, app.settings]),
+      listenable: _changes,
       builder: (context, _) {
         final engine = app.friends.engine;
         final myId = engine.credentials?.memberId;
@@ -229,10 +311,13 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         final sessions = app.tracking.todayAnalysis.sessions;
         final recording = app.tracking.isRecording;
         final fix = app.tracking.lastFix;
-        // A selection from an earlier analysis may no longer be part of today.
-        final selected = _selected != null && sessions.any((a) => a.segments.any((s) => identical(s, _selected)))
-            ? _selected
-            : null;
+        // The selected run or lift as this analysis has it (a run in progress
+        // comes back longer each time).
+        final selected = _selectedKey == null ? null : resolveSegment(sessions, _selectedKey!);
+        if (selected != null) _selectedKey = segmentKey(selected);
+        // Outside the piste data: offer to fetch it, where the card of a
+        // selected run would otherwise be.
+        final offerPistes = !_covered && app.settings.showPisteOverlay && selected == null;
         final safe = MediaQuery.paddingOf(context);
         final hasTopBar = engine.inGroup || others.isNotEmpty;
         final topBarHeight = hasTopBar ? MapPill.height : 0.0;
@@ -265,15 +350,19 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               live: recording,
               rememberCamera: true,
               highlight: selected,
-              overlayPadding: EdgeInsets.only(top: safe.top + topBarHeight),
+              overlayPadding: EdgeInsets.only(top: safe.top + topBarHeight + (offerPistes ? MapPill.height : 0)),
               onSegmentTap: (seg) => setState(() {
-                _selected = identical(seg, _selected) ? null : seg;
-                if (_selected != null) _followMe = false;
+                _selectedKey = selected != null && sameSegment(seg, selected) ? null : segmentKey(seg);
+                if (_selectedKey != null) {
+                  // The map fits the run with its own animator; ours lets go.
+                  _animator.stop();
+                  _followMe = false;
+                }
               }),
               onMapTap: () {
-                if (_selected != null || _selectedFriend != null) {
+                if (_selectedKey != null || _selectedFriend != null) {
                   setState(() {
-                    _selected = null;
+                    _selectedKey = null;
                     _selectedFriend = null;
                   });
                 }
@@ -283,8 +372,11 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 _touched = true;
                 if (_followMe) setState(() => _followMe = false);
               },
-              onMapReady: () => _ready = true,
-              onCoverageChanged: (c) => _covered.value = c,
+              onMapReady: () {
+                _ready = true;
+                _openOnRegion();
+              },
+              onCoverageChanged: _setCovered,
             ),
             if (hasTopBar)
               Positioned(
@@ -312,6 +404,17 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 right: Space.sm,
                 child: _segmentCard(selected),
               ),
+            if (offerPistes)
+              Positioned(
+                top: safe.top + topBarHeight,
+                left: Space.sm,
+                child: MapPill(
+                  icon: Icons.download_for_offline_outlined,
+                  iconColor: AppColors.accent,
+                  label: 'Get piste map',
+                  onTap: _openOfflineMaps,
+                ),
+              ),
             Positioned(
               right: Space.sm,
               bottom: MapAttribution.height + 6,
@@ -319,20 +422,6 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  ValueListenableBuilder<bool>(
-                    valueListenable: _covered,
-                    builder: (context, covered, _) => covered || !app.settings.showPisteOverlay
-                        ? const SizedBox.shrink()
-                        : Padding(
-                            padding: const EdgeInsets.only(bottom: Space.xs),
-                            child: MapPill(
-                              icon: Icons.download_for_offline_outlined,
-                              iconColor: AppColors.accent,
-                              label: 'Get piste map',
-                              onTap: _openOfflineMaps,
-                            ),
-                          ),
-                  ),
                   MapButtonColumn(
                     children: [
                       MapButton(
@@ -427,7 +516,35 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       icon: run ? Icons.downhill_skiing : Icons.cable,
       title: seg.name ?? (run ? 'Run' : 'Lift'),
       detail: parts.join(' · '),
-      onClose: () => setState(() => _selected = null),
+      onClose: () => setState(() => _selectedKey = null),
     );
+  }
+}
+
+/// Passes on the notifications of [source] only while [open]: a map on a
+/// hidden tab, or behind a dark screen, is not rebuilt for every position.
+class _WhileShown extends ChangeNotifier {
+  _WhileShown(this.source) {
+    source.addListener(_forward);
+  }
+
+  final Listenable source;
+  bool _open = true;
+
+  set open(bool value) {
+    if (value == _open) return;
+    _open = value;
+    // Whatever changed meanwhile.
+    if (value) notifyListeners();
+  }
+
+  void _forward() {
+    if (_open) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    source.removeListener(_forward);
+    super.dispose();
   }
 }

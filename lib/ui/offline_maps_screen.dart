@@ -236,6 +236,8 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
                 for (final r in regions)
                   Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _regionTile(r)),
               const SizedBox(height: Space.lg),
+              const SavedMapsOnlyRow(card: true),
+              const SizedBox(height: Space.lg),
               Text(
                 'Map tiles are also kept as you browse; the total above counts those too. '
                 'Base map © OpenStreetMap contributors (ODbL), served by ${_host(App.instance.settings.baseTileUrl)}. '
@@ -264,6 +266,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
         builder: (context, bounds, _) {
           final plan = bounds == null ? null : _regions.plan(bounds, _detail);
           final tooLarge = plan?.tooLarge ?? false;
+          final noBase = plan?.baseLeftOut ?? false;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -307,23 +310,31 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
                     : tooLarge
                         ? 'Zoom in on one resort or valley. A download is limited to ${RegionPlan.maxTiles} map '
                             'tiles to stay light on the free map servers.'
-                        : '${plan.baseTiles} base map tiles (zoom ${OfflineRegions.baseMinZoom}–${_detail.maxZoom}), '
-                            '${plan.terrainTiles} relief tiles, and every piste and lift in the frame. '
-                            'Pistes and lifts stay sharp at any zoom; ${_detail == RegionDetail.standard ? 'the base map gets soft when zoomed right in' : 'the base map is stored down to street level'}.',
+                        : noBase
+                            ? 'Every piste and lift in the frame and ${plan.terrainTiles} relief tiles. '
+                                'The street map underneath is not part of the download: the usage policy of '
+                                '${_host(App.instance.settings.baseTileUrl)} does not allow saving areas. '
+                                'The parts of it you look at while online are kept.'
+                            : '${plan.baseTiles} base map tiles (zoom ${OfflineRegions.baseMinZoom}–${_detail.maxZoom}), '
+                                '${plan.terrainTiles} relief tiles, and every piste and lift in the frame. '
+                                'Pistes and lifts stay sharp at any zoom; ${_detail == RegionDetail.standard ? 'the base map gets soft when zoomed right in' : 'the base map is stored down to street level'}.',
                 style: AppType.caption,
               ),
               const SizedBox(height: Space.md),
-              // The design system has no segmented control; Material's is
-              // themed by the app theme.
-              SegmentedButton<RegionDetail>(
-                showSelectedIcon: false,
-                segments: [
-                  for (final d in RegionDetail.values) ButtonSegment(value: d, label: Text(d.label)),
-                ],
-                selected: {_detail},
-                onSelectionChanged: (s) => setState(() => _detail = s.first),
-              ),
-              const SizedBox(height: Space.sm + 2),
+              // How deep the base map goes: nothing to choose without one.
+              // (The design system has no segmented control; Material's is
+              // themed by the app theme.)
+              if (!noBase) ...[
+                SegmentedButton<RegionDetail>(
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final d in RegionDetail.values) ButtonSegment(value: d, label: Text(d.label)),
+                  ],
+                  selected: {_detail},
+                  onSelectionChanged: (s) => setState(() => _detail = s.first),
+                ),
+                const SizedBox(height: Space.sm + 2),
+              ],
               PrimaryButton(
                 label: 'Download',
                 icon: Icons.download,
@@ -371,8 +382,8 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
           ),
           const SizedBox(height: Space.xs),
           const Text(
-            'Two connections with a pause between requests. Stop any time: tiles already fetched are kept and '
-            'Resume carries on.',
+            'Two connections with a pause between requests, and at most two requests a second to the '
+            'OpenStreetMap servers. Stop any time: tiles already fetched are kept and Resume carries on.',
             style: AppType.caption,
           ),
           const SizedBox(height: Space.md),
@@ -421,7 +432,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
     final facts = [
       if (size != null) formatBytes(size),
       if (counts.pistes + counts.lifts > 0) '${counts.pistes} pistes · ${counts.lifts} lifts',
-      'zoom ≤${r.maxZoom}',
+      r.base ? 'zoom ≤${r.maxZoom}' : 'no base map',
       if (r.createdAt > 0) DateFormat('d MMM').format(DateTime.fromMillisecondsSinceEpoch(r.createdAt)),
     ];
     final canResume = !r.complete && !active && !_regions.isDownloading;

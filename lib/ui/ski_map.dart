@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +20,7 @@ import 'map/piste_layer.dart';
 import 'map/piste_scene.dart';
 import 'map/track_layer.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 export 'friend_markers.dart' show FriendMarkerData;
 
@@ -106,28 +109,137 @@ class SkiMap extends StatefulWidget {
   State<SkiMap> createState() => _SkiMapState();
 }
 
-class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
+/// What the map says about itself when parts of it cannot be fetched.
+enum _MapNotice { offline, savedOnly }
+
+class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final MapAnimator _animator = MapAnimator(widget.controller, this);
-  late final CachedTileProvider _baseTiles = CachedTileProvider(App.instance.tiles, baseLayerName);
-  late final CachedTileProvider _reliefTiles = CachedTileProvider(App.instance.tiles, terrainLayerName, hillshade: true);
-  late final CachedTileProvider _pisteTiles = CachedTileProvider(App.instance.tiles, pisteLayerName);
+  late final TileStore _store = App.instance.tiles;
+  late final CachedTileProvider _baseTiles = CachedTileProvider(_store, baseLayerName);
+  late final CachedTileProvider _reliefTiles = CachedTileProvider(_store, terrainLayerName, hillshade: true);
+  late final CachedTileProvider _pisteTiles = CachedTileProvider(_store, pisteLayerName);
   bool _ready = false;
   bool? _covered;
 
   /// A piste or lift of the map the user tapped.
   MapWay? _tapped;
 
+  // flutter_map asks for a tile once. When tiles were refused for want of a
+  // connection, the layers are told to load again once there is one: here,
+  // not straight from the store, so that a map nobody is looking at waits.
+  final StreamController<void> _reload = StreamController<void>.broadcast();
+  StreamSubscription<void>? _recovered;
+  bool _reloadDue = false;
+  Timer? _probeTimer;
+
+  /// False on a tab that is not showing, or with the app in the background.
+  bool _visible = true, _foreground = true;
+
+  /// The camera when tiles were last refused: the view has holes.
+  ({LatLng center, double zoom})? _holesAt;
+  int _refusalsSeen = 0;
+  final ValueNotifier<_MapNotice?> _notice = ValueNotifier(null);
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+    MapPrefs.instance.addListener(_applyPrefs);
     MapPrefs.instance.load();
+    // Before the first tile is asked for, but not in the middle of a build.
+    scheduleMicrotask(() {
+      if (mounted) _applyPrefs();
+    });
+    _refusalsSeen = _store.refusals;
+    _store.status.addListener(_onStore);
+    _recovered = _store.networkRecovered.listen((_) {
+      _reloadDue = true;
+      _sync();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = Visibility.of(context);
+    if (visible == _visible) return;
+    _visible = visible;
+    scheduleMicrotask(_sync);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+    if (foreground == _foreground) return;
+    _foreground = foreground;
+    if (!foreground && widget.rememberCamera) MapPrefs.instance.persist();
+    _sync();
+  }
+
+  /// "Use saved maps only" lives in the map's preferences; the tile store
+  /// enforces it.
+  void _applyPrefs() {
+    final prefs = MapPrefs.instance;
+    if (prefs.loaded) _store.allowNetwork = !prefs.savedMapsOnly;
+  }
+
+  void _onStore() {
+    if (_store.refusals != _refusalsSeen) {
+      _refusalsSeen = _store.refusals;
+      if (_ready) {
+        final camera = widget.controller.camera;
+        _holesAt = (center: camera.center, zoom: camera.zoom);
+      }
+    }
+    _sync();
+  }
+
+  /// Bring the notice, the reload and the retry timer in line with the tile
+  /// store and with whether anybody is looking.
+  void _sync() {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+      return;
+    }
+    _notice.value = !_store.allowNetwork
+        ? (_holesAt == null ? null : _MapNotice.savedOnly)
+        : (_store.offline ? _MapNotice.offline : null);
+    final shown = _visible && _foreground;
+    if (shown && _reloadDue) {
+      _reloadDue = false;
+      _reload.add(null);
+    }
+    // After a spell without signal one tile is asked for when the pause
+    // ends; if it comes, everything that was refused is loaded again.
+    _probeTimer?.cancel();
+    _probeTimer = null;
+    if (shown && _store.allowNetwork && _store.offline) {
+      final until = _store.pausedUntil;
+      final wait = until == null ? Duration.zero : until.difference(DateTime.now()) + const Duration(milliseconds: 200);
+      _probeTimer = Timer(wait, _store.probe);
+    }
+  }
+
+  /// The view has moved on from where tiles were refused.
+  void _forgetHoles(MapCamera camera) {
+    final h = _holesAt;
+    if (h == null) return;
+    final moved = (camera.projectAtZoom(h.center) - camera.projectAtZoom(camera.center)).distance;
+    if ((camera.zoom - h.zoom).abs() < 1 && moved < camera.size.longestSide) return;
+    _holesAt = null;
+    _sync();
   }
 
   @override
   void didUpdateWidget(SkiMap old) {
     super.didUpdateWidget(old);
     final h = widget.highlight;
-    if (h != null && !identical(old.highlight, h)) {
+    // The same run handed in again as a new object (every analysis while
+    // recording) is not a new highlight: the camera stays where it is.
+    if (h != null && (old.highlight == null || !sameSegment(old.highlight!, h))) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _fitSegment(h));
     }
   }
@@ -150,6 +262,13 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     if (widget.rememberCamera) MapPrefs.instance.persist();
+    WidgetsBinding.instance.removeObserver(this);
+    MapPrefs.instance.removeListener(_applyPrefs);
+    _store.status.removeListener(_onStore);
+    _recovered?.cancel();
+    _probeTimer?.cancel();
+    _reload.close();
+    _notice.dispose();
     _animator.dispose();
     super.dispose();
   }
@@ -171,8 +290,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
     if (index != null && App.instance.settings.showPisteOverlay && camera.zoom >= 12) {
       final metresPerPixel = 40075016.686 * math.cos(at.latitude * math.pi / 180) / (256 * math.pow(2, camera.zoom));
       final reach = (22 * metresPerPixel).clamp(12.0, 150.0);
-      way = index.nearest(at.latitude, at.longitude, MapWayKind.lift, maxDistanceM: reach * 0.8) ??
-          index.nearest(at.latitude, at.longitude, MapWayKind.piste, maxDistanceM: reach);
+      // Unnamed ways too: what is under the finger is what the card is about.
+      way = index.nearest(at.latitude, at.longitude, MapWayKind.lift, maxDistanceM: reach * 0.8, namedOnly: false) ??
+          index.nearest(at.latitude, at.longitude, MapWayKind.piste, maxDistanceM: reach, namedOnly: false);
     }
     if (!identical(way, _tapped)) setState(() => _tapped = way);
     widget.onMapTap?.call();
@@ -225,6 +345,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
           urlTemplate: baseUrl,
           userAgentPackageName: 'com.maxkendall.skitracker',
           tileProvider: _baseTiles,
+          reset: _reload.stream,
           maxNativeZoom: 16,
           // Sharper tiles only from servers that offer them ({r} in the URL):
           // faking it would quadruple the load on the free OSM servers.
@@ -240,6 +361,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
           urlTemplate: terrainTileUrl,
           userAgentPackageName: 'com.maxkendall.skitracker',
           tileProvider: _reliefTiles,
+          reset: _reload.stream,
           maxNativeZoom: terrainMaxZoom,
           tileDisplay: const TileDisplay.fadeIn(duration: Duration(milliseconds: 200), reloadStartOpacity: 1),
         );
@@ -275,6 +397,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
                 onPositionChanged: (camera, hasGesture) {
                   if (widget.rememberCamera) prefs.rememberCamera(camera.center, camera.zoom);
                   _reportCoverage(camera);
+                  _forgetHoles(camera);
                   if (hasGesture) {
                     _animator.stop();
                     widget.onUserGesture?.call();
@@ -291,7 +414,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
               children: [
                 base,
                 relief,
-                if (settings.showPisteOverlay) _RasterPisteFallback(provider: _pisteTiles),
+                if (settings.showPisteOverlay) _RasterPisteFallback(provider: _pisteTiles, reset: _reload.stream),
                 if (scene != null) PisteLayer(scene: scene, palette: palette, dim: widget.highlight == null ? 0 : 1),
                 TrackLayer(
                   analyses: widget.analyses,
@@ -342,16 +465,28 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
                 ),
               ],
             ),
+            // The notice sits on the legend, in the corner the map keeps for
+            // itself; a host without the legend has its own things there.
             if (widget.showLegend)
               Positioned(
                 left: Space.sm + pad.left,
                 bottom: MapAttribution.height + Space.xs + pad.bottom,
-                child: MapLegend(
-                  palette: palette,
-                  showSpeed: hasRuns,
-                  showPistes: scene != null,
-                  open: prefs.legendOpen,
-                  onToggle: () => prefs.setLegendOpen(!prefs.legendOpen),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ValueListenableBuilder<_MapNotice?>(
+                      valueListenable: _notice,
+                      builder: (context, notice, _) => notice == null ? const SizedBox.shrink() : _noticePill(notice),
+                    ),
+                    MapLegend(
+                      palette: palette,
+                      showSpeed: hasRuns,
+                      showPistes: scene != null,
+                      open: prefs.legendOpen,
+                      onToggle: () => prefs.setLegendOpen(!prefs.legendOpen),
+                    ),
+                  ],
                 ),
               ),
             if (_tapped != null)
@@ -367,18 +502,39 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
     );
   }
 
+  Widget _noticePill(_MapNotice notice) {
+    final offline = notice == _MapNotice.offline;
+    return MapPill(
+      icon: offline ? Icons.signal_wifi_off_outlined : Icons.cloud_off_outlined,
+      iconColor: AppColors.textDim,
+      label: offline ? 'Offline · saved maps' : 'Saved maps only',
+      maxLabelWidth: 150,
+      onTap: () => showSnack(
+        context,
+        offline
+            ? 'No connection to the map servers. You are seeing what is saved on this phone; the rest fills in '
+                'when the signal is back.'
+            : 'Parts of this view are not saved on this phone, and "Use saved maps only" is on. Switch it off '
+                'under Map style and layers to download them.',
+      ),
+    );
+  }
+
   Widget _wayCard(MapWay way, MapPalette palette) {
     final lift = way.kind == MapWayKind.lift;
     final colour = difficultyName(way.detail);
+    // "Red piste", "Chairlift": the title of a way without a name, the
+    // detail line of one with.
+    final kind = lift
+        ? liftTypeName(way.detail)
+        : way.detail == 'freeride'
+            ? 'Ski route (not groomed)'
+            : (colour.isEmpty ? 'Piste' : '$colour piste');
     return MapInfoCard(
       color: lift ? AppColors.lift : difficultyColor(way.detail),
       icon: lift ? Icons.cable : Icons.downhill_skiing,
-      title: way.name.isEmpty ? (lift ? liftTypeName(way.detail) : 'Piste') : way.name,
-      detail: lift
-          ? (way.name.isEmpty ? '' : liftTypeName(way.detail))
-          : way.detail == 'freeride'
-              ? 'Ski route (not groomed)'
-              : (colour.isEmpty ? 'Piste' : '$colour piste'),
+      title: way.name.isEmpty ? kind : way.name,
+      detail: way.name.isEmpty ? '' : kind,
       onClose: () => setState(() => _tapped = null),
     );
   }
@@ -388,7 +544,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
 /// data of its own to draw.
 class _RasterPisteFallback extends StatelessWidget {
   final CachedTileProvider provider;
-  const _RasterPisteFallback({required this.provider});
+  final Stream<void> reset;
+  const _RasterPisteFallback({required this.provider, required this.reset});
 
   @override
   Widget build(BuildContext context) {
@@ -400,6 +557,7 @@ class _RasterPisteFallback extends StatelessWidget {
       urlTemplate: pisteTileUrl,
       userAgentPackageName: 'com.maxkendall.skitracker',
       tileProvider: provider,
+      reset: reset,
       maxNativeZoom: 16,
       tileDisplay: const TileDisplay.fadeIn(duration: Duration(milliseconds: 120), reloadStartOpacity: 1),
     );
