@@ -177,7 +177,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   WidgetsBinding.instance.addPostFrameCallback((_) => _focusMember.value = MapScreen.meetupFocus);
                 },
               ),
-              const SettingsScreen(),
+              SettingsScreen(onOpenFriends: () => _select(_friendsTab)),
             ],
           ),
         ),
