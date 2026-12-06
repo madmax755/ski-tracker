@@ -19,6 +19,7 @@ import '../services/export.dart';
 import '../services/tracking_service.dart';
 import 'day/day_chart.dart';
 import 'day/day_hero.dart';
+import 'day/heart_card.dart';
 import 'day/day_map_screen.dart';
 import 'day/segment_cards.dart';
 import 'day/share_card.dart';
@@ -334,6 +335,7 @@ class _DayScreenState extends State<DayScreen> {
         children: [
           DayHero(date: _date, stats: a.stats, live: _live),
           const SizedBox(height: Space.md),
+          HeartRateCard(day: widget.day, fromMs: a.stats.firstTime, toMs: a.stats.lastTime),
           _mapPanel(a, mapHeight),
           const SizedBox(height: Space.xl),
           const SectionHeader('THE DAY'),

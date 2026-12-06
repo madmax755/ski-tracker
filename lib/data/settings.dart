@@ -31,6 +31,10 @@ class AppSettings extends ChangeNotifier {
   /// site; sends no position).
   bool slopeStatusEnabled = true;
 
+  /// Read heart rate from, and save ski days to, Health Connect or Apple
+  /// Health. Off until the skier switches it on and gives access.
+  bool healthEnabled = false;
+
   /// Speeds in mph and distances in miles, instead of km/h and km.
   bool useMiles = false;
   GroupCredentials? group;
@@ -84,6 +88,7 @@ class AppSettings extends ChangeNotifier {
     sharingEnabled = _prefs.getBool('sharingEnabled') ?? true;
     weatherEnabled = _prefs.getBool('weatherEnabled') ?? true;
     useMiles = _prefs.getBool('useMiles') ?? false;
+    healthEnabled = _prefs.getBool('healthEnabled') ?? false;
     slopeStatusEnabled = _prefs.getBool('slopeStatusEnabled') ?? true;
     final typedOffset = _prefs.getDouble('geoidOffsetM');
     geoidOffsetIsManual = typedOffset != null;
@@ -119,6 +124,12 @@ class AppSettings extends ChangeNotifier {
   Future<void> setSlopeStatusEnabled(bool v) async {
     slopeStatusEnabled = v;
     await _prefs.setBool('slopeStatusEnabled', v);
+    notifyListeners();
+  }
+
+  Future<void> setHealthEnabled(bool v) async {
+    healthEnabled = v;
+    await _prefs.setBool('healthEnabled', v);
     notifyListeners();
   }
 

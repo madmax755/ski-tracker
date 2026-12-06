@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
+import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'day_style.dart';
@@ -217,6 +218,8 @@ class RunDetail extends StatelessWidget {
       (label: 'Top speed at', value: '${formatDistance(p.topSpeedDistance)} $distanceUnit'),
       (label: 'Average slope', value: '${(p.gradient * 100).round()} %'),
       if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
+      if (App.instance.health.between(run.startTime, run.endTime) case final h?)
+        (label: 'Heart rate', value: 'avg ${h.avg} · max ${h.max} bpm'),
     ];
     return Padding(
       padding: padding,

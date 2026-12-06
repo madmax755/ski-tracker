@@ -281,6 +281,12 @@ class _Readout extends StatelessWidget {
           Text('${formatMetres(profile.altitude[i])} m', style: monoStyle(size: 14, color: AppColors.text)),
           const SizedBox(width: Space.md),
           Text('${formatSpeed(profile.speed[i])} $speedUnit', style: monoStyle(size: 14, color: AppColors.text)),
+          if (App.instance.health.at(profile.points[i].t) case final bpm?) ...[
+            const SizedBox(width: Space.md),
+            const Icon(Icons.favorite, size: 12, color: Color(0xFFFF5C7A)),
+            const SizedBox(width: 3),
+            Text('$bpm', style: monoStyle(size: 14, color: AppColors.text)),
+          ],
           const SizedBox(width: 10),
           Expanded(
             child: Text(what,

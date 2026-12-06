@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Ski Tracker shows your heart rate along each run, if you switch that on in Settings.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Ski Tracker saves your ski days to Health as workouts, if you switch that on in Settings.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ski Tracker uses your location to record your ski day: speed, runs, lifts and your track on the map.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

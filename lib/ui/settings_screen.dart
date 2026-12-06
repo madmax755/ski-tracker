@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -183,6 +185,25 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       }
 
                       WidgetsBinding.instance.rootElement?.visitChildren(rebuild);
+                    },
+                  ),
+                  SwitchRow(
+                    icon: Icons.favorite_border,
+                    title: Platform.isIOS ? 'Apple Health' : 'Health Connect',
+                    subtitle: 'Heart rate from your watch on each day and run, and ski days saved as workouts. '
+                        'The heart rate appears once the watch\'s own app has synced.',
+                    value: s.healthEnabled,
+                    onChanged: (v) async {
+                      if (!v) {
+                        await s.setHealthEnabled(false);
+                        return;
+                      }
+                      final ok = await App.instance.health.connect();
+                      if (ok) {
+                        await s.setHealthEnabled(true);
+                      } else if (context.mounted) {
+                        showSnack(context, App.instance.health.problem ?? 'Could not connect to the health data.');
+                      }
                     },
                   ),
                   SwitchRow(
