@@ -71,7 +71,17 @@ class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
   /// (it starts in the middle).
   Offset? _pinAt;
 
+  /// The card at the bottom, measured so the map keeps its attribution line
+  /// above it instead of under it.
+  final _cardKey = GlobalKey();
+  double _cardHeight = 0;
+
   bool get _picking => widget.confirmLabel != null;
+
+  void _measureCard() {
+    final h = _cardKey.currentContext?.size?.height;
+    if (h != null && (h - _cardHeight).abs() > 0.5) setState(() => _cardHeight = h);
+  }
 
   @override
   void initState() {
@@ -121,12 +131,16 @@ class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
         ? (where == null ? 'Move the map under the pin' : where.kind == WhereKind.piste ? 'On ${where.text}' : 'At ${where.text}')
         : (widget.caption ?? 'Meet-up point');
 
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _measureCard();
+    });
     return Scaffold(
       body: Stack(
         children: [
           SkiMap(
             controller: _controller,
             initialCenter: widget.initial,
+            overlayPadding: EdgeInsets.only(bottom: _cardHeight),
             myPosition: me == null ? null : LatLng(me.lat, me.lon),
             layers: friendMapLayers(
               members: engine.members,
@@ -147,10 +161,10 @@ class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
                 child: Stack(
                   children: [
                     Positioned(
-                      left: at.dx - 95,
-                      top: at.dy - 92,
-                      width: 190,
-                      height: 92,
+                      left: at.dx - MeetupPin.width / 2,
+                      top: at.dy - MeetupPin.height,
+                      width: MeetupPin.width,
+                      height: MeetupPin.height,
                       child: MeetupPin(
                         meetup: MeetPoint(
                           lat: widget.initial.latitude,
@@ -197,7 +211,8 @@ class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
           Align(
             alignment: Alignment.bottomCenter,
             child: SafeArea(
-              minimum: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.lg + 4),
+              key: _cardKey,
+              minimum: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.md),
               child: DecoratedBox(
                 // Rounded like the panel, or the shadow shows as a grey box.
                 decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.xl), boxShadow: Glow.overlay),

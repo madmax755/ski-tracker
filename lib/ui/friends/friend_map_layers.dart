@@ -24,7 +24,9 @@ import 'friend_view.dart';
 /// engine's `lastSeenAgeMs`). [myPosition] / [myAltitude] add "350 m
 /// north-east, 120 m above you" to the selected friend's label, [statusOf]
 /// (the engine's `statusOf`) their quick status. [nowMs] is the clock the
-/// trails fade against (default: the phone's).
+/// trails fade against (default: the phone's). [keepClear] is the room the
+/// host's own controls take at the map's edges (a bar at the top, buttons on
+/// the right): the selected friend's label stays out of it.
 ///
 /// The discs do not counter-rotate: meant for a north-up map.
 List<Widget> friendMapLayers({
@@ -42,6 +44,7 @@ List<Widget> friendMapLayers({
   void Function(GroupMember member)? onTap,
   void Function(List<GroupMember> members)? onGroupTap,
   VoidCallback? onMeetupTap,
+  EdgeInsets keepClear = EdgeInsets.zero,
 }) {
   final views = buildFriendViews(
     members: members,
@@ -58,7 +61,13 @@ List<Widget> friendMapLayers({
   return [
     if (showTrails) PolylineLayer(polylines: friendTrailPolylines(others, nowMs: nowMs)),
     if (meetup != null) meetupMarkerLayer(meetup, onTap: onMeetupTap),
-    FriendMarkersLayer(friends: others, selectedId: selectedId, onTap: onTap, onGroupTap: onGroupTap),
+    FriendMarkersLayer(
+      friends: others,
+      selectedId: selectedId,
+      onTap: onTap,
+      onGroupTap: onGroupTap,
+      keepClear: keepClear,
+    ),
   ];
 }
 
@@ -75,15 +84,11 @@ const int _trailWindowMs = 15 * 60 * 1000;
 const int _trailGapMs = 3 * 60 * 1000;
 const int _fadeSteps = 6;
 
-Color _stateColor(String state) => switch (state) {
-      'skiing' => AppColors.skiing,
-      'lift' => AppColors.lift,
-      _ => AppColors.idle,
-    };
-
-/// The friends' recent tracks: newest part opaque, oldest nearly gone,
-/// coloured by what they were doing. A friend who has gone quiet keeps a
-/// grey trail until it ages out.
+/// The friends' recent tracks as breadcrumbs: newest part opaque, oldest
+/// nearly gone. White dots with a dark rim, because every solid colour is
+/// taken on a piste map (piste grades, lifts, my own speed-coloured track)
+/// and a dotted line cannot be mistaken for any of them. A friend who has
+/// gone quiet keeps a grey trail until it ages out.
 List<Polyline> friendTrailPolylines(Iterable<FriendView> friends, {int? nowMs}) {
   final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
   final out = <Polyline>[];
@@ -97,20 +102,17 @@ List<Polyline> friendTrailPolylines(Iterable<FriendView> friends, {int? nowMs}) 
 
     var run = <LatLng>[LatLng(trail.first.lat, trail.first.lon)];
     var runStep = step(trail.first);
-    var runState = trail.first.state;
     void flush() {
       if (run.length >= 2) {
-        final alpha = 0.14 + 0.76 * runStep / (_fadeSteps - 1);
-        final color = f.isLive ? _stateColor(runState) : AppColors.idle;
+        final alpha = 0.22 + 0.73 * runStep / (_fadeSteps - 1);
+        final color = f.isLive ? Colors.white : AppColors.idle;
         out.add(Polyline(
           points: run,
-          strokeWidth: 4,
+          strokeWidth: 4.5,
           color: color.withValues(alpha: alpha),
-          borderStrokeWidth: 1,
-          borderColor: Colors.black.withValues(alpha: alpha * 0.6),
-          // Butt ends: translucent round caps would stack into dark beads
-          // where one piece meets the next.
-          strokeCap: StrokeCap.butt,
+          borderStrokeWidth: 1.4,
+          borderColor: Colors.black.withValues(alpha: alpha * 0.85),
+          pattern: const StrokePattern.dotted(spacingFactor: 2.1),
         ));
       }
     }
@@ -123,7 +125,7 @@ List<Polyline> friendTrailPolylines(Iterable<FriendView> friends, {int? nowMs}) 
       if (gap) {
         flush();
         run = [here];
-      } else if (s != runStep || p.state != runState) {
+      } else if (s != runStep) {
         run.add(here);
         flush();
         run = [here];
@@ -131,7 +133,6 @@ List<Polyline> friendTrailPolylines(Iterable<FriendView> friends, {int? nowMs}) 
         run.add(here);
       }
       runStep = s;
-      runState = p.state;
     }
     // Join the trail to the disc when the position is newer than its last point.
     final pos = f.member.position!;
@@ -150,8 +151,8 @@ MarkerLayer meetupMarkerLayer(MeetPoint meetup, {VoidCallback? onTap}) {
     markers: [
       Marker(
         point: LatLng(meetup.lat, meetup.lon),
-        width: 190,
-        height: 92,
+        width: MeetupPin.width,
+        height: MeetupPin.height,
         alignment: Alignment.topCenter,
         child: MeetupPin(meetup: meetup, onTap: onTap),
       ),
@@ -169,6 +170,10 @@ class MeetupPin extends StatelessWidget {
   final MeetPoint meetup;
   final VoidCallback? onTap;
   const MeetupPin({super.key, required this.meetup, this.onTap});
+
+  /// The box the pin is drawn in; the bottom middle is the spot itself.
+  static const double width = 190;
+  static const double height = 112;
 
   @override
   Widget build(BuildContext context) {
@@ -195,6 +200,15 @@ class MeetupPin extends StatelessWidget {
                   boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 5, offset: Offset(0, 1))],
                 ),
                 child: const Icon(Icons.flag_rounded, size: 22, color: Colors.black),
+              ),
+              // A stem, so the flag stands clear of a friend's disc on the spot.
+              Container(
+                width: 5,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: meetupColor,
+                  border: Border.symmetric(vertical: BorderSide(color: Colors.black, width: 1.4)),
+                ),
               ),
               CustomPaint(size: const Size(14, 10), painter: _PinTip(meetupColor)),
             ],
@@ -265,6 +279,10 @@ const double _disc = 38;
 const double _discSelected = 46;
 const double _calloutWidth = 250;
 
+/// About as tall as the selected friend's label gets (name, where, how far,
+/// status), for deciding whether it fits above the disc.
+const double _calloutHeight = 96;
+
 /// Friends closer together than this on screen are fanned out.
 const double _crowdPx = 42;
 
@@ -312,7 +330,18 @@ class FriendMarkersLayer extends StatelessWidget {
   /// Zooming in on them is the obvious answer.
   final void Function(List<GroupMember> members)? onGroupTap;
 
-  const FriendMarkersLayer({super.key, required this.friends, this.selectedId, this.onTap, this.onGroupTap});
+  /// Room taken by the host's controls at the edges of the map: the selected
+  /// friend's label keeps out of it.
+  final EdgeInsets keepClear;
+
+  const FriendMarkersLayer({
+    super.key,
+    required this.friends,
+    this.selectedId,
+    this.onTap,
+    this.onGroupTap,
+    this.keepClear = EdgeInsets.zero,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -343,13 +372,16 @@ class FriendMarkersLayer extends StatelessWidget {
           ),
         );
 
-    // The selected friend's label, kept inside the map's left and right edge.
+    // The selected friend's label, kept between the map's edges and clear of
+    // the host's controls there.
+    final left = keepClear.left + 6, right = size.width - keepClear.right - 6;
+    final calloutWidth = math.min(_calloutWidth, math.max(140.0, right - left));
     Widget callout(FriendView f, Offset tip, {required bool above}) {
-      const half = _calloutWidth / 2 + 6;
-      final x = size.width > 2 * half ? tip.dx.clamp(half, size.width - half) : tip.dx;
+      final half = calloutWidth / 2;
+      final x = right - left > calloutWidth ? tip.dx.clamp(left + half, right - half) : (left + right) / 2;
       return place(
         Offset(x, tip.dy),
-        IgnorePointer(child: _Callout(friend: f)),
+        IgnorePointer(child: _Callout(friend: f, maxWidth: calloutWidth)),
         anchor: above ? Alignment.bottomCenter : Alignment.topCenter,
       );
     }
@@ -361,7 +393,15 @@ class FriendMarkersLayer extends StatelessWidget {
         final w = place(at[group.first], _SoloMarker(friend: f, selected: selected, onTap: onTap));
         if (selected) {
           selectedOnTop.add(w);
-          selectedOnTop.add(callout(f, Offset(at[group.first].dx, at[group.first].dy - _discSelected / 2 - 6), above: true));
+          final p = at[group.first];
+          // Above the disc, unless that is under the host's top bar: then
+          // below the name tag.
+          final above = p.dy - _discSelected / 2 - 6 - _calloutHeight >= keepClear.top;
+          selectedOnTop.add(callout(
+            f,
+            Offset(p.dx, above ? p.dy - _discSelected / 2 - 6 : p.dy + _discSelected / 2 + 30),
+            above: above,
+          ));
         } else {
           children.add(w);
         }
@@ -621,7 +661,8 @@ String _shortAge(int? ageMs) {
 /// and how far from me.
 class _Callout extends StatelessWidget {
   final FriendView friend;
-  const _Callout({required this.friend});
+  final double maxWidth;
+  const _Callout({required this.friend, this.maxWidth = _calloutWidth});
 
   @override
   Widget build(BuildContext context) {
@@ -642,7 +683,7 @@ class _Callout extends StatelessWidget {
     ].where((s) => s.isNotEmpty).toList();
     return ExcludeSemantics(
       child: Container(
-        constraints: const BoxConstraints(maxWidth: _calloutWidth),
+        constraints: BoxConstraints(maxWidth: maxWidth),
         padding: const EdgeInsets.fromLTRB(10, 6, 10, 7),
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: 0.9),
