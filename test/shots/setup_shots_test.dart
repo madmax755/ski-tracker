@@ -1,9 +1,17 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:skitracker/data/database.dart';
+import 'package:skitracker/services/diagnostics.dart';
 import 'package:skitracker/services/permissions.dart';
 import 'package:skitracker/ui/setup_screen.dart';
 
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
 import '../support/fake_phone.dart';
+import '../support/settings_app.dart';
 import 'support.dart';
 
 /// The background checklist on different phones and in different states.
@@ -51,5 +59,43 @@ void main() {
           manufacturer: 'samsung', model: 'SM-S921B', os: 'Android 14', granted: false, battery: false, notifications: false),
       scrolls: [700],
     );
+  }, skip: skipShots != null);
+
+  testWidgets('checklist: all set, but yesterday was interrupted', (tester) async {
+    shotPhone(tester);
+    await tester.runAsync(loadShotFonts);
+    // A real database: the banner is read from the diagnostics log.
+    sqfliteFfiInit();
+    final dir = Directory.systemTemp.createTempSync('ski-setup-shot-');
+    final db = AppDatabase();
+    final now = DateTime.now();
+    final t = DateTime(now.year, now.month, now.day - 1, 10).millisecondsSinceEpoch;
+    await tester.runAsync(() async {
+      await db.open(factory: databaseFactoryFfi, path: p.join(dir.path, 'ski_tracker.db'));
+      await db.insertEvent(t, 'service', DiagKind.recStart, 'Recording #1 started by the app');
+      for (int i = 1; i <= 3; i++) {
+        await db.insertEvent(t + i * 3600000, 'service', DiagKind.recResume, 'Recording #1 continued by Android');
+      }
+    });
+    addTearDown(() async {
+      await tester.runAsync(db.close);
+      dir.deleteSync(recursive: true);
+    });
+    await makeTestApp(tester, db: db);
+    usePhone(fakePhone(manufacturer: 'OnePlus', model: 'CPH2581', os: 'Android 15'));
+    await pumpShot(tester, const SetupScreen());
+    await shot(tester, 'setup_interrupted');
+  }, skip: skipShots != null);
+
+  testWidgets('checklist: small phone, large text', (tester) async {
+    shotPhone(tester, size: const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await makeShotApp(tester);
+    usePhone(fakePhone(manufacturer: 'OnePlus', model: 'CPH2581', os: 'Android 15', battery: false));
+    await pumpShot(tester, const SetupScreen());
+    await shot(tester, 'setup_small');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await shot(tester, 'setup_small_2');
   }, skip: skipShots != null);
 }

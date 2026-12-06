@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skitracker/core/friends/models.dart';
-import 'package:skitracker/core/tile_math.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
 import 'package:skitracker/services/app.dart';
@@ -17,14 +16,6 @@ import 'package:skitracker/services/piste_service.dart';
 import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/theme.dart';
-
-/// Piste data that is never fetched: counts the requests.
-class SpyPistes extends PisteService {
-  SpyPistes(super.dir);
-  int downloads = 0;
-  @override
-  Future<void> download([GeoBounds bounds = threeValleysBounds]) async => downloads++;
-}
 
 /// Friends that record what Settings asked for, on top of the real thing.
 class SpyFriends extends FriendsService {
@@ -51,7 +42,6 @@ class TestApp {
 
   AppSettings get settings => app.settings;
   SpyFriends get friends => app.friends as SpyFriends;
-  SpyPistes get pistes => app.pistes as SpyPistes;
 }
 
 /// Build the services. [prefs] is what is already stored on the "phone";
@@ -73,7 +63,7 @@ Future<TestApp> makeTestApp(
     final tracking = TrackingService(database, settings);
     final friends = SpyFriends(settings, tracking);
     final tiles = TileStore(Directory('${dir.path}/tiles'));
-    app = App.forTesting(settings, database, tracking, friends, tiles, AreaDownloader(tiles), SpyPistes(dir));
+    app = App.forTesting(settings, database, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir));
     await friends.init(dir);
   });
   addTearDown(() {
@@ -107,18 +97,31 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 700));
 }
 
-/// Scroll the screen's list until [finder] has been built and is on screen
-/// ([up] to look above instead of below). Lists build lazily, so a row far
-/// down does not exist until it is scrolled to.
+/// Scroll the screen's list until [finder] has been built and is on screen.
+/// Lists build lazily, so a row far away does not exist until it is scrolled
+/// to. Looks further down first ([up]: further up first), then the other way.
 Future<void> reveal(WidgetTester tester, Finder finder, {bool up = false}) async {
   final list = find.byType(Scrollable).first;
-  for (int i = 0; i < 80 && finder.evaluate().isEmpty; i++) {
-    await tester.drag(list, Offset(0, up ? 200 : -200));
-    await tester.pump(const Duration(milliseconds: 50));
+  for (final step in up ? const [200.0, -200.0] : const [-200.0, 200.0]) {
+    for (int i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+      await tester.drag(list, Offset(0, step));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
   }
   expect(finder, findsWidgets);
   await tester.ensureVisible(finder.first);
   await tester.pump(const Duration(milliseconds: 400));
+}
+
+/// Like [settle], for work that reads or writes real files. Each file
+/// operation finishes in real time, off the test's fake clock, and the code
+/// waiting for it only carries on at the next pump: so many short rounds.
+Future<void> settleFiles(WidgetTester tester, {int rounds = 12}) async {
+  for (int i = 0; i < rounds; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+    await tester.pump();
+  }
+  await tester.pump(const Duration(milliseconds: 700));
 }
 
 /// Answer `getTemporaryDirectory` with [dir] and record what is handed to the

@@ -111,18 +111,44 @@ void main() {
     });
 
     testWidgets('settings and setup screens build ($label)', (tester) async {
+      // No plugin answers here: the screens have to cope with a phone that
+      // says nothing about its permissions, its make or the app's version.
       await makeApp(tester);
-      await pump(tester, const SettingsScreen(), size);
-      expect(tester.takeException(), isNull);
-      expect(find.text('https://ski-tracker.maxkendall.com', skipOffstage: false), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Download Three Valleys for offline'), 100);
-      expect(tester.takeException(), isNull);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final scale in [1.0, 1.3]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, const SettingsScreen(), size);
+        expect(tester.takeException(), isNull);
+        for (final row in [
+          'YOU', 'Name', 'RECORDING', 'Background recording', 'Altitude', 'FRIENDS', 'Share my position',
+          'MAP', 'Offline maps', 'DISPLAY AND FEEL', 'Mountain weather', 'Vibration',
+          'YOUR DATA', 'Export all days', 'Share diagnostics',
+          'ABOUT', 'What leaves this phone', 'Map and data credits', 'Open-source licences', 'Advanced',
+        ]) {
+          await tester.scrollUntilVisible(find.text(row), 100);
+          expect(tester.takeException(), isNull, reason: '$row, text scale $scale');
+        }
+        // The server address is one level down now, with the other knobs
+        // almost nobody needs.
+        expect(find.text('https://ski-tracker.maxkendall.com', skipOffstage: false), findsNothing);
+        await tester.tap(find.text('Advanced'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('https://ski-tracker.maxkendall.com'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('Altitude correction'), 100);
+        expect(tester.takeException(), isNull, reason: 'advanced, text scale $scale');
 
-      await pump(tester, const SetupScreen(), size);
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(find.text('Background recording'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, const SetupScreen(), size);
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Background recording'), findsOneWidget);
+        expect(find.text('CHECKED BY THE APP'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('GOOD TO KNOW'), 200);
+        expect(tester.takeException(), isNull, reason: 'checklist, text scale $scale');
+      }
     });
   }
 

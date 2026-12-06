@@ -30,6 +30,27 @@ void main() {
     await shot(tester, 'settings_scrolled_2');
     await tester.tap(find.text('Map and data credits'));
     await shot(tester, 'settings_credits');
+    await tester.tapAt(const Offset(200, 20));
+    await settleShot(tester);
+    await tester.tap(find.text('What leaves this phone'));
+    await shot(tester, 'settings_data_flows');
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -500));
+    await shot(tester, 'settings_data_flows_2');
+  }, skip: skipShots != null);
+
+  testWidgets('settings: small phone, large text', (tester) async {
+    shotPhone(tester, size: const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await makeShotApp(tester, group: shotCreds);
+    usePhone(fakePhone(manufacturer: 'OnePlus', battery: false, notifications: false));
+    await pumpShot(tester, const HomeShell());
+    await tester.tap(find.text('Settings'));
+    await shot(tester, 'settings_small');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -420));
+    await shot(tester, 'settings_small_2');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -420));
+    await shot(tester, 'settings_small_3');
   }, skip: skipShots != null);
 
   testWidgets('settings: all set, no group', (tester) async {

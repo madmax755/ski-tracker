@@ -73,4 +73,21 @@ void main() {
   testWidgets('onboarding on an iPhone', (tester) async {
     await walk(tester, 'onboarding_iphone', fakePhone(ios: true, granted: false));
   }, skip: skipShots != null);
+
+  testWidgets('onboarding on a small phone with large text', (tester) async {
+    shotPhone(tester, size: const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final app = await makeShotApp(tester);
+    await tester.runAsync(() => app.app.settings.setDisplayName(''));
+    usePhone(fakePhone(manufacturer: 'OnePlus', granted: false, notifications: false, battery: false));
+    await pumpShot(tester, OnboardingScreen(onDone: () {}));
+    await shot(tester, 'onboarding_small_1');
+    await tester.tap(next);
+    await settleShot(tester);
+    await tester.tap(next);
+    await shot(tester, 'onboarding_small_3');
+    await tester.tap(next);
+    await shot(tester, 'onboarding_small_4');
+  }, skip: skipShots != null);
 }
