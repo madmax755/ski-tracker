@@ -1,14 +1,18 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/motion_classifier.dart';
+import '../core/season.dart';
 import '../data/database.dart';
 import '../services/app.dart';
 import 'day_screen.dart';
+import 'history/history_widgets.dart';
+import 'history/season_header.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
-/// List of recorded days, newest first.
+/// The seasons so far: totals for the current one and how it compares,
+/// personal bests, then every recorded day grouped by month, newest first.
 class HistoryScreen extends StatefulWidget {
   /// Bumped by the shell whenever this tab is shown.
   final ValueNotifier<int> reload;
@@ -20,41 +24,122 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   List<DayRow>? _days;
-  final Map<int, DayStats> _computed = {};
+
+  /// Summaries worked out here for days that had none stored (or one from
+  /// an older analysis), with the point count they were worked out for.
+  final Map<int, ({int points, DayStats stats})> _computed = {};
   String? _error;
+
+  bool _loading = false;
+  bool _loadAgain = false;
+
+  /// How many days the running pass set out to recompute, for its progress.
+  int _updating = 0;
+
+  /// Today's numbers while a recording is running (the stored summary is
+  /// only written when it stops).
+  DayStats? _liveStats;
+  int _liveDay = 0;
 
   @override
   void initState() {
     super.initState();
     widget.reload.addListener(_load);
+    App.instance.tracking.addListener(_onTracking);
     _load();
   }
 
   @override
   void dispose() {
     widget.reload.removeListener(_load);
+    App.instance.tracking.removeListener(_onTracking);
     super.dispose();
   }
 
+  /// The service notifies on every fix and this tab stays alive behind the
+  /// others: rebuild only when today's card would actually read differently.
+  void _onTracking() {
+    if (!mounted) return;
+    final tracking = App.instance.tracking;
+    final stats = tracking.isRecording ? tracking.todayAnalysis.stats : null;
+    final old = _liveStats;
+    final same = (stats == null) == (old == null) &&
+        (stats == null ||
+            (stats.runCount == old!.runCount &&
+                stats.verticalDescentM.round() == old.verticalDescentM.round() &&
+                formatKm(stats.skiDistanceM) == formatKm(old.skiDistanceM) &&
+                formatKmh(stats.topSpeed) == formatKmh(old.topSpeed)));
+    if (same) return;
+    final stopped = stats == null;
+    setState(() {
+      _liveStats = stats;
+      _liveDay = tracking.today;
+    });
+    // The final numbers of the day are in the database once it stops.
+    if (stopped) _load();
+  }
+
+  /// Reads the days and fills in the summaries that are missing. One pass at
+  /// a time: recomputing a day is heavy, and after an update of the analysis
+  /// every stored day needs it. A request that arrives while a pass is
+  /// running (a tap on the tab, a pull to refresh) only makes that pass read
+  /// the list again.
   Future<void> _load() async {
+    if (_loading) {
+      _loadAgain = true;
+      return;
+    }
+    _loading = true;
+    try {
+      do {
+        _loadAgain = false;
+        await _loadOnce();
+      } while (_loadAgain && mounted);
+    } finally {
+      _loading = false;
+      if (mounted && _updating != 0) setState(() => _updating = 0);
+    }
+  }
+
+  bool _needsSummary(DayRow d) => d.stats == null && _computed[d.day]?.points != d.pointCount;
+
+  Future<void> _loadOnce() async {
     final app = App.instance;
     try {
       final days = await app.db.listDays();
       if (!mounted) return;
+      final listed = {for (final d in days) d.day};
+      final todo = days.where(_needsSummary).length;
       setState(() {
         _days = days;
         _error = null;
+        _computed.removeWhere((day, _) => !listed.contains(day));
+        if (todo > _updating) _updating = todo;
       });
-      // Fill in summaries that are missing or out of date, one day at a time.
+      // One day at a time, newest first; each card fills in as it finishes.
       for (final d in days) {
-        if (d.stats != null) continue;
+        if (!_needsSummary(d)) continue;
         final a = await app.tracking.analyseDay(d.day);
         if (!mounted) return;
-        setState(() => _computed[d.day] = a.stats);
+        setState(() => _computed[d.day] = (points: d.pointCount, stats: a.stats));
+        // Asked for the list again meanwhile: read it, then carry on.
+        if (_loadAgain) return;
       }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
+  }
+
+  Future<void> _open(int day) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DayScreen(day: day)));
+    _load();
+  }
+
+  DayStats? _statsOf(DayRow d) {
+    if (_liveStats != null && d.day == _liveDay) return _liveStats;
+    if (d.stats != null) return d.stats;
+    final c = _computed[d.day];
+    return c != null && c.points == d.pointCount ? c.stats : null;
   }
 
   @override
@@ -62,89 +147,104 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final days = _days;
     return SafeArea(
       child: days == null
-          ? Center(
-              child: _error == null
-                  ? const CircularProgressIndicator()
-                  : Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text('Could not read history:\n$_error',
-                          textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
-                    ),
-            )
+          ? (_error == null
+              ? const Center(child: CircularProgressIndicator())
+              : EmptyState(
+                  icon: Icons.error_outline,
+                  color: AppColors.stop,
+                  title: 'Could not read your history',
+                  message: _error,
+                  actionLabel: 'Try again',
+                  actionIcon: Icons.refresh,
+                  onAction: _load,
+                ))
           : days.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Text(
-                      'No days recorded yet.\nPress START on the Track tab when you head out.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 18, color: AppColors.textDim),
-                    ),
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
-                    itemCount: days.length,
-                    itemBuilder: (context, i) => _dayCard(days[i]),
-                  ),
-                ),
+              ? const EmptyHistory()
+              : RefreshIndicator(onRefresh: _load, child: _list(days)),
     );
   }
 
-  Widget _dayCard(DayRow d) {
-    final stats = d.stats ?? _computed[d.day];
-    final date = dayFromKey(d.day);
-    return GestureDetector(
-      onTap: () async {
-        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DayScreen(day: d.day)));
-        _load();
-      },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(16)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(DateFormat('EEEE d MMMM').format(date),
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                ),
-                const Icon(Icons.chevron_right, color: AppColors.textDim),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (stats == null)
-              const Text('Calculating…', style: TextStyle(fontSize: 15, color: AppColors.textDim))
-            else
-              Row(
-                children: [
-                  _mini('${stats.runCount}', 'runs'),
-                  _mini(formatMetres(stats.verticalDescentM), 'm vert'),
-                  _mini(formatKm(stats.skiDistanceM), 'km'),
-                  _mini(formatKmh(stats.topSpeed), 'km/h top'),
-                ],
-              ),
-          ],
-        ),
-      ),
+  Widget _list(List<DayRow> days) {
+    final entries = <DayEntry>[];
+    final pending = <int>{};
+    for (final d in days) {
+      final s = _statsOf(d);
+      if (s == null) {
+        pending.add(d.day);
+        // Listed (as "calculating") but not counted yet.
+        entries.add(DayEntry(d.day, DayStats.empty));
+      } else {
+        entries.add(DayEntry(d.day, s));
+      }
+    }
+    final seasons = groupSeasons(entries);
+    final records = personalRecords(entries);
+    final skiDays = entries.where((e) => e.isSkiDay).length;
+    final best = records.where((r) => r.kind == RecordKind.vertical).firstOrNull?.value ?? 0;
+    final recordsOf = <int, List<RecordKind>>{};
+    // With a single day every number is a "record": say nothing until there
+    // is something to beat.
+    if (skiDays >= 2) {
+      for (final r in records) {
+        (recordsOf[r.day] ??= []).add(r.kind);
+      }
+    }
+    final today = dayKey(DateTime.now());
+
+    // Built lazily: a few seasons are a few hundred cards.
+    final items = <Widget Function()>[];
+    if (pending.isNotEmpty) {
+      items.add(() => UpdatingDays(left: pending.length, total: _updating));
+    }
+    for (int i = 0; i < seasons.length; i++) {
+      final season = seasons[i];
+      final previous = i + 1 < seasons.length ? seasons[i + 1] : null;
+      if (i == 0) {
+        items.add(() => Padding(
+              padding: const EdgeInsets.only(bottom: Space.xl),
+              child: SeasonHeader(season: season, comparison: compareSeasons(season, previous, asOfDay: today)),
+            ));
+        if (skiDays >= 1) {
+          items.add(() => const SectionHeader('PERSONAL BESTS'));
+          items.add(() => Padding(
+                padding: const EdgeInsets.only(bottom: Space.lg),
+                child: skiDays >= 2
+                    ? RecordsGrid(records: records, onOpenDay: _open)
+                    : const SurfaceCard(
+                        child: EmptyState(
+                          compact: true,
+                          icon: Icons.emoji_events_outlined,
+                          title: 'Nothing to beat yet',
+                          message: 'Your best day, top speed and most runs show here from your second day on snow.',
+                        ),
+                      ),
+              ));
+        }
+      } else {
+        items.add(() => Padding(
+              padding: const EdgeInsets.only(top: Space.lg, bottom: Space.md),
+              child: SeasonHeader(season: season, compact: true),
+            ));
+      }
+      for (final month in groupMonths(season.days)) {
+        items.add(() => MonthHeader(month: month, bestVerticalM: best));
+        for (final e in month.days) {
+          items.add(() => DayCard(
+                day: e.day,
+                stats: pending.contains(e.day) ? null : e.stats,
+                bestVerticalM: best,
+                records: recordsOf[e.day] ?? const [],
+                live: _liveStats != null && e.day == _liveDay,
+                onTap: () => _open(e.day),
+              ));
+        }
+      }
+    }
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(Space.gutter, Space.md, Space.gutter, Space.xl),
+      itemCount: items.length,
+      itemBuilder: (context, i) => items[i](),
     );
   }
-
-  Widget _mini(String value, String label) => Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(value, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-            ),
-            Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textDim)),
-          ],
-        ),
-      );
 }

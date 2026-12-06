@@ -48,6 +48,14 @@ class RecorderTaskHandler extends TaskHandler {
       _diagnostics?.log(DiagKind.error, 'The recording service failed to start: $e');
       FlutterForegroundTask.sendDataToMain(
           <String, Object?>{RecorderEvents.type: RecorderEvents.problem, 'msg': 'The recorder could not start: $e'});
+      if (_recorder?.isRunning != true) {
+        // A service that stays up without a recorder would keep showing
+        // "Recording" and stop the app from starting a working one. Stopped,
+        // the recording stays open and the app restarts it when next opened.
+        try {
+          await FlutterForegroundTask.stopService();
+        } catch (_) {}
+      }
       rethrow;
     }
   }

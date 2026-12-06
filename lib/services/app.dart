@@ -13,6 +13,7 @@ import 'piste_service.dart';
 import 'recorder_link.dart';
 import 'tile_cache.dart';
 import 'tracking_service.dart';
+import 'weather_service.dart';
 
 /// The app's long-lived objects, created once in main().
 class App {
@@ -24,13 +25,17 @@ class App {
   final AreaDownloader downloader;
   final PisteService pistes;
   final Diagnostics diagnostics;
+  final WeatherService weather;
 
-  App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics);
+  App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics,
+      this.weather);
 
   /// Assemble an app from parts without touching any plugin (widget tests).
   @visibleForTesting
-  App.forTesting(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes)
-      : diagnostics = Diagnostics(db, source: 'app') {
+  App.forTesting(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes,
+      {WeatherService? weather})
+      : diagnostics = Diagnostics(db, source: 'app'),
+        weather = weather ?? WeatherService(Directory.systemTemp, enabled: false) {
     instance = this;
   }
 
@@ -54,8 +59,12 @@ class App {
         : LocalRecorderLink(db: db, settings: settings, supportDir: support, diagnostics: diagnostics);
     final tracking = TrackingService(db, settings, link: link, diagnostics: diagnostics);
     final friends = FriendsService(settings, tracking);
-    final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics);
+    final weather = WeatherService(support, enabled: settings.weatherEnabled);
+    settings.addListener(() => weather.enabled = settings.weatherEnabled);
+    final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather);
     instance = app;
+    // The forecast kept from last time, if any: no network here.
+    unawaited(weather.load());
     // Piste names are a nicety: load them without holding up startup.
     pistes.addListener(() => tracking.pisteIndex = pistes.index);
     pistes.load();

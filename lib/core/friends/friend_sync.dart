@@ -417,6 +417,10 @@ class FriendSyncEngine {
           await queue.removeUpTo(batch.last.t);
         }
         await _onFailure(e);
+      } catch (e) {
+        // An answer we cannot read (not ours to fix): back off like any other
+        // failure instead of asking again at once.
+        if (_stillIn(c)) await _onFailure(ApiException(null, 'bad_answer', '$e'));
       }
     } finally {
       _busy = false;
@@ -441,6 +445,8 @@ class FriendSyncEngine {
       _onSuccess(snap, overtaken: epoch != _actionEpoch, withTrails: withTrails);
     } on ApiException catch (e) {
       if (_stillIn(c)) await _onFailure(e);
+    } catch (e) {
+      if (_stillIn(c)) await _onFailure(ApiException(null, 'bad_answer', '$e'));
     } finally {
       _busy = false;
     }

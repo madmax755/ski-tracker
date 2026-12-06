@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
+import 'package:skitracker/ui/map/track_layer.dart';
 import 'package:skitracker/ui/ski_map.dart';
 import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/widgets.dart';
@@ -35,22 +36,35 @@ void main() {
     expect(speedColor(-5), speedGradientColors.first);
   });
 
-  test('track polylines: lifts dashed grey, runs split into speed-coloured pieces', () {
+  test('track geometry: one cached shape per run and lift, speed levels, simplification, bounds', () {
     final a = const MotionClassifier().analyze(SyntheticDayGenerator.fullDay(seed: 1).points);
-    final lines = trackPolylines([a]);
-    final lifts = lines.where((l) => l.color == AppColors.liftLine).toList();
-    final runs = lines.where((l) => l.color != AppColors.liftLine).toList();
-    expect(lifts.length, 4);
-    expect(lifts.every((l) => l.pattern.segments != null), isTrue);
-    expect(runs.length, greaterThan(20));
-    expect(runs.every((l) => l.pattern.segments == null && l.points.length >= 2), isTrue);
-    // More than one colour is used across a day with slow and fast runs.
-    expect(runs.map((l) => l.color).toSet().length, greaterThan(4));
-    // Pieces of a run join up: each piece starts where the previous one ended.
-    final firstRun = a.runs.first;
-    final pieces = runs.take(3).toList();
-    expect(pieces[0].points.first.latitude, a.points[firstRun.startIndex].lat);
-    expect(pieces[1].points.first, pieces[0].points.last);
+    expect(a.lifts.length, 4);
+    final run = a.runs.first;
+    final g = SegmentGeometry.of(a, run);
+    // Built once and kept with the segment.
+    expect(identical(SegmentGeometry.of(a, run), g), isTrue);
+    expect(g.pointCount, run.endIndex - run.startIndex + 1);
+    expect(g.latLng(0).latitude, closeTo(a.points[run.startIndex].lat, 1e-9));
+    expect(g.latLng(0).longitude, closeTo(a.points[run.startIndex].lon, 1e-9));
+    // Zoomed out, far fewer points are drawn than were recorded; both ends stay.
+    final coarse = g.lod(12), fine = g.lod(18);
+    expect(coarse.length, lessThan(fine.length ~/ 3));
+    expect(coarse.first, 0);
+    expect(coarse.last, g.pointCount - 1);
+    // More than a handful of speed colours are used across a day with slow and fast runs.
+    final levels = <int>{};
+    for (final r in a.runs) {
+      final rg = SegmentGeometry.of(a, r);
+      final idx = rg.lod(15);
+      for (int k = 1; k < idx.length; k++) {
+        final level = rg.level(idx[k - 1], idx[k]);
+        expect(level, inInclusiveRange(0, speedLevels - 1));
+        levels.add(level);
+      }
+    }
+    expect(levels.length, greaterThan(6));
+    expect(speedLevelColors.first, speedGradientColors.first);
+    expect(speedLevelColors.last, speedGradientColors.last);
 
     final b = boundsOf([a])!;
     expect(b.south, lessThan(b.north));
