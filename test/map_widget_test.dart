@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/main.dart';
-import 'package:skitracker/ui/friend_markers.dart';
+import 'package:skitracker/ui/friends/friend_map_layers.dart';
 import 'package:skitracker/ui/map/chrome.dart';
 import 'package:skitracker/ui/map/geometry.dart';
 import 'package:skitracker/ui/map/map_style.dart';
@@ -346,7 +346,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.byTooltip('Centre on me'), findsOneWidget);
-      expect(find.byType(FriendMarker), findsNWidgets(2)); // Samantha and Jo; Alex never shared a position
+      expect(find.byType(FriendDisc), findsNWidgets(2)); // Samantha and Jo; Alex never shared a position
       expect(tester.takeException(), isNull);
     });
 

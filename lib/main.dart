@@ -163,11 +163,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               const TrackScreen(),
               MapScreen(focusMember: _focusMember),
               HistoryScreen(reload: _historyReload),
-              FriendsScreen(onShowOnMap: (id) {
-                _select(_mapTab);
-                // Let the map tab become visible before moving its camera.
-                WidgetsBinding.instance.addPostFrameCallback((_) => _focusMember.value = id);
-              }),
+              FriendsScreen(
+                onShowOnMap: (id) {
+                  _select(_mapTab);
+                  // Let the map tab become visible before moving its camera.
+                  WidgetsBinding.instance.addPostFrameCallback((_) => _focusMember.value = id);
+                },
+                onShowMeetupOnMap: () {
+                  _select(_mapTab);
+                  WidgetsBinding.instance.addPostFrameCallback((_) => _focusMember.value = MapScreen.meetupFocus);
+                },
+              ),
               const SettingsScreen(),
             ],
           ),

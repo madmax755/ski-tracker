@@ -7,6 +7,7 @@ import '../core/friends/models.dart';
 import '../core/motion_classifier.dart';
 import '../services/app.dart';
 import '../services/offline_regions.dart';
+import 'friends/friend_map_layers.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
 import 'map/map_style.dart';
@@ -17,8 +18,12 @@ import 'widgets.dart';
 
 /// Live piste map: today's track, my position and friends.
 class MapScreen extends StatefulWidget {
-  /// Set to a member id to centre on that friend (from the friends list).
+  /// Set to a member id to centre on that friend (from the friends list), or
+  /// to [meetupFocus] to centre on the group's meet-up point.
   final ValueNotifier<String?> focusMember;
+
+  /// The value of [focusMember] that asks for the meet-up point.
+  static const meetupFocus = '\u0000meetup';
   const MapScreen({super.key, required this.focusMember});
 
   @override
@@ -36,6 +41,10 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
 
   /// A run or lift of today the user tapped.
   Segment? _selected;
+
+  /// The friend last picked (from the list, a pill or the map): drawn on top
+  /// with a full label.
+  String? _selectedFriend;
 
   /// Piste data covers the middle of the view (true until told otherwise).
   final ValueNotifier<bool> _covered = ValueNotifier(true);
@@ -103,6 +112,10 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final id = widget.focusMember.value;
     if (id == null) return;
     widget.focusMember.value = null;
+    if (id == MapScreen.meetupFocus) {
+      _centreOnMeetup();
+      return;
+    }
     for (final m in App.instance.friends.engine.members) {
       if (m.id == id) {
         _centreOn(m);
@@ -118,9 +131,42 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       return;
     }
     if (!_ready) return;
-    setState(() => _followMe = false);
+    setState(() {
+      _followMe = false;
+      _selectedFriend = m.id;
+    });
     final zoom = _controller.camera.zoom;
     _animator.moveTo(LatLng(p.lat, p.lon), zoom: zoom < 15 ? 15 : zoom);
+  }
+
+  void _centreOnMeetup() {
+    final m = App.instance.friends.engine.meetup;
+    if (m == null || !_ready) return;
+    setState(() {
+      _followMe = false;
+      _selectedFriend = null;
+    });
+    final zoom = _controller.camera.zoom;
+    _animator.moveTo(LatLng(m.lat, m.lon), zoom: zoom < 15 ? 15 : zoom);
+  }
+
+  /// Markers too close together to tell apart were tapped: spread them out.
+  void _fitMembers(List<GroupMember> members) {
+    final points = [
+      for (final m in members)
+        if (m.position != null) LatLng(m.position!.lat, m.position!.lon),
+    ];
+    if (points.isEmpty || !_ready) return;
+    setState(() => _followMe = false);
+    if (points.length == 1) {
+      _animator.moveTo(points.single, zoom: 16);
+      return;
+    }
+    _animator.fit(CameraFit.coordinates(
+      coordinates: points,
+      padding: EdgeInsets.fromLTRB(90, MediaQuery.paddingOf(context).top + 150, 90, 180),
+      maxZoom: 17,
+    ));
   }
 
   void _centreOnMe() {
@@ -196,7 +242,20 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
             SkiMap(
               controller: _controller,
               analyses: sessions,
-              friends: others,
+              layers: friendMapLayers(
+                members: engine.members,
+                ages: friendAges(engine.members, engine.lastSeenAgeMs),
+                myId: myId,
+                pistes: app.pistes.index,
+                selectedId: _selectedFriend,
+                meetup: engine.meetup,
+                myPosition: _me,
+                myAltitude: fix?.alt,
+                statusOf: engine.statusOf,
+                onTap: _centreOn,
+                onGroupTap: _fitMembers,
+                onMeetupTap: _centreOnMeetup,
+              ),
               myPosition: recording ? _me : null,
               // A course is only meaningful while actually moving.
               myHeading: fix != null && fix.heading >= 0 && app.tracking.currentSpeed > 1.0 ? fix.heading : null,
@@ -207,13 +266,17 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               rememberCamera: true,
               highlight: selected,
               overlayPadding: EdgeInsets.only(top: safe.top + topBarHeight),
-              onFriendTap: _centreOn,
               onSegmentTap: (seg) => setState(() {
                 _selected = identical(seg, _selected) ? null : seg;
                 if (_selected != null) _followMe = false;
               }),
               onMapTap: () {
-                if (_selected != null) setState(() => _selected = null);
+                if (_selected != null || _selectedFriend != null) {
+                  setState(() {
+                    _selected = null;
+                    _selectedFriend = null;
+                  });
+                }
               },
               onUserGesture: () {
                 _animator.stop();

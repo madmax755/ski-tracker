@@ -5,13 +5,11 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
-import '../core/friends/models.dart';
 import '../core/motion_classifier.dart';
 import '../core/pistes.dart';
 import '../data/settings.dart';
 import '../services/app.dart';
 import '../services/tile_cache.dart';
-import 'friend_markers.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
 import 'map/map_style.dart';
@@ -36,7 +34,6 @@ LatLngBounds? boundsOf(List<TrackAnalysis> analyses) => boundsOfAnalyses(analyse
 class SkiMap extends StatefulWidget {
   final MapController controller;
   final List<TrackAnalysis> analyses;
-  final List<FriendMarkerData> friends;
   final LatLng? myPosition;
 
   /// Course over ground in degrees (null: no direction shown) and accuracy in
@@ -47,7 +44,9 @@ class SkiMap extends StatefulWidget {
   final LatLng? initialCenter;
   final double? initialZoom;
   final bool showLegend;
-  final void Function(GroupMember member)? onFriendTap;
+  /// Map layers of the host screen (friends, a meet-up pin), drawn above the
+  /// track and under my own position.
+  final List<Widget> layers;
   final VoidCallback? onUserGesture;
 
   /// A run or lift (one of the [analyses]' segments) to emphasise: it is drawn
@@ -84,7 +83,6 @@ class SkiMap extends StatefulWidget {
     super.key,
     required this.controller,
     this.analyses = const [],
-    this.friends = const [],
     this.myPosition,
     this.myHeading,
     this.myAccuracyM,
@@ -92,7 +90,7 @@ class SkiMap extends StatefulWidget {
     this.initialCenter,
     this.initialZoom,
     this.showLegend = false,
-    this.onFriendTap,
+    this.layers = const [],
     this.onUserGesture,
     this.highlight,
     this.onSegmentTap,
@@ -328,7 +326,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
                       ),
                   ],
                 ),
-                MarkerLayer(markers: friendMarkers(widget.friends, onTap: widget.onFriendTap)),
+                ...widget.layers,
                 if (widget.myPosition != null)
                   MeLayer(
                     position: widget.myPosition!,

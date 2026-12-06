@@ -128,10 +128,15 @@ class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
             controller: _controller,
             initialCenter: widget.initial,
             myPosition: me == null ? null : LatLng(me.lat, me.lon),
-            friends: [
-              for (final m in engine.members)
-                if (m.id != myId) FriendMarkerData(m, engine.lastSeenAgeMs(m)),
-            ],
+            layers: friendMapLayers(
+              members: engine.members,
+              ages: friendAges(engine.members, engine.lastSeenAgeMs),
+              myId: myId,
+              pistes: App.instance.pistes.index,
+              myPosition: me == null ? null : LatLng(me.lat, me.lon),
+              showTrails: false,
+              statusOf: engine.statusOf,
+            ),
           ),
           if (_picking)
             const IgnorePointer(child: Center(child: _CentrePin()))
