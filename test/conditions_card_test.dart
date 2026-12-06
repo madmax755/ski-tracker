@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/weather.dart';
 import 'package:skitracker/services/weather_service.dart';
 import 'package:skitracker/ui/conditions_card.dart';
+import 'package:skitracker/ui/conditions_outlook.dart';
 import 'package:skitracker/ui/theme.dart';
 
 import 'support/weather_answers.dart';
@@ -121,6 +122,7 @@ void main() {
           'Wind at the top 28 kilometres per hour from the north-west, gusts 33. '
           'Fresh snow in the last 24 hours: 30 centimetres. '
           'Expected in the next 24 hours: under 1 centimetre. '
+          'Later: Snow easing by 10:00, sun from 13:00. '
           'Sunset at 16:52.'),
       findsOneWidget,
     );
@@ -150,6 +152,49 @@ void main() {
     expect(summary, isNot(contains('°')));
     expect(summary, isNot(contains('km/h')));
     handle.dispose();
+  });
+
+  group('what changes later in the day', () {
+    const u = WeatherUnits.metric();
+    Future<List<String>> outlook(WidgetTester tester, Object answer, DateTime at) async {
+      final s = await loaded(tester, answer, at: at, age: Duration.zero);
+      return weatherOutlook(s.conditions!, s.forecast!, u).map((p) => p.text).toList();
+    }
+
+    testWidgets('snow stopping and sun coming out, from the current hour on', (tester) async {
+      expect(await outlook(tester, powderMorningAnswer(), morning), ['Snow easing by 10:00', 'sun from 13:00']);
+      // 11:40: the snow is over, the sun still to come.
+      expect(await outlook(tester, powderMorningAnswer(), DateTime.utc(2026, 12, 5, 10, 40)), ['Sun from 13:00']);
+    });
+
+    testWidgets('a settled day says so', (tester) async {
+      // The third day of the powder answer is blue from end to end.
+      expect(await outlook(tester, powderMorningAnswer(), DateTime.utc(2026, 12, 6, 7, 10)), ['Little change until 17:00']);
+    });
+
+    testWidgets('a warm front: snow at the top all day, said plainly', (tester) async {
+      expect(await outlook(tester, warmFrontAnswer(), DateTime.utc(2026, 12, 5, 6, 40)), ['Snow until after 17:00']);
+    });
+
+    testWidgets('wind that will close lifts comes first, in red, and is spelled out for a reader', (tester) async {
+      // A blue morning; from 14:00 a storm wind, then snow at 16:00.
+      final answer = openMeteoAnswer(both: {
+        'wind_gusts_10m': (h) => h >= 38 ? 115.0 : 20.0,
+        'wind_speed_700hPa': (h) => h >= 38 ? 80.0 : 20.0,
+        'wind_speed_600hPa': (h) => h >= 38 ? 95.0 : 25.0,
+        'weather_code': (h) => h >= 40 ? 73 : 0,
+      });
+      final s = await loaded(tester, answer, at: DateTime.utc(2026, 12, 5, 6, 40), age: Duration.zero);
+      final o = weatherOutlook(s.conditions!, s.forecast!, u);
+      expect(o.map((p) => p.text), ['Gusts to 115 km/h from 14:00', 'snow from 16:00']);
+      expect(o.first.tone, OutlookTone.alert);
+      expect(o.first.spoken, 'Gusts to 115 kilometres per hour from 14:00');
+    });
+
+    testWidgets('after the lifts close it is about tomorrow', (tester) async {
+      final o = await outlook(tester, warmFrontAnswer(), DateTime.utc(2026, 12, 5, 16, 40));
+      expect(o.first, startsWith('Tomorrow: '));
+    });
   });
 
   testWidgets('a stale forecast says how old it is and that there is no connection', (tester) async {

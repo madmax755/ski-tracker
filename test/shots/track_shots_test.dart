@@ -137,6 +137,19 @@ void main() {
     await shot(tester, 'track_lift');
   }, skip: skip);
 
+  testWidgets('recording: on the last lift, four runs in', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    final s = await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    setRecording(s, dayUntil(SegmentType.lift, 3, fraction: 0.5), activity: Activity.lift, speed: 5.8);
+    await shot(tester, 'track_lift_afternoon');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+    await shot(tester, 'track_lift_afternoon_last_run');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await shot(tester, 'track_lift_afternoon_today');
+  }, skip: skip);
+
   testWidgets('recording: lift not yet confirmed', (tester) async {
     shotPhone(tester);
     mockLocationReady(tester);

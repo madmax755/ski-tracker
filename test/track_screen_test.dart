@@ -12,6 +12,8 @@ import 'package:skitracker/ui/setup_screen.dart';
 import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
 import 'package:skitracker/ui/day/segment_cards.dart';
+import 'package:skitracker/ui/track/run_vs_today.dart';
+import 'package:skitracker/ui/track/today_chart.dart';
 import 'package:skitracker/ui/track_screen.dart';
 import 'package:skitracker/ui/widgets.dart';
 
@@ -269,6 +271,57 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
   });
 
+  testWidgets('on a lift, the run just skied is set against today\'s; today is drawn run by run', (tester) async {
+    final app = await pumpShell(tester);
+    final lift = dayUntil(SegmentType.lift, 3, fraction: 0.5);
+    setRecording(app, lift, activity: Activity.lift, speed: 5);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    final runs = lift.runs.toList();
+    expect(runs.length, 3);
+    expect(find.text('AGAINST TODAY\'S 3 RUNS'), findsOneWidget);
+    await tester.ensureVisible(find.text('AGAINST TODAY\'S 3 RUNS'));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -120));
+    await tester.pump();
+    // The last run's place among the three, for each measure.
+    final last = runs.last;
+    int place(double Function(Segment) of) => 1 + runs.where((r) => of(r) > of(last)).length;
+    for (final (label, of) in [
+      ('Vertical', (Segment s) => s.verticalDropM),
+      ('Top speed', (Segment s) => s.maxSpeed),
+      ('Avg speed', (Segment s) => s.avgSpeed),
+    ]) {
+      final p = place(of);
+      expect(find.bySemanticsLabel(RegExp('^$label .*, ${p == 1 ? 'best' : '${ordinal(p)} of 3'} today')), findsOneWidget,
+          reason: label);
+    }
+    await tester.scrollUntilVisible(find.byType(TodayChart), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.bySemanticsLabel(RegExp('^Vertical per run: run 1 .*, run 3 .*Average')), findsOneWidget);
+    expect(find.text('STANDING'), findsOneWidget);
+    expect(find.text('HIGHEST'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('ordinals', () {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 101].map(ordinal), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '101st']);
+  });
+
+  test('the ribbon: lifts whole, runs only where moving', () {
+    final a = dayUntil(SegmentType.lift, 3, fraction: 0.5);
+    final spans = movingSpans(a);
+    final lifts = spans.where((s) => s.lift).toList();
+    expect(lifts.length, a.lifts.length);
+    final skiing = spans.where((s) => !s.lift).fold<int>(0, (n, s) => n + s.end - s.start);
+    final runTime = a.runs.fold<int>(0, (n, r) => n + r.durationMs);
+    // The lunch inside a run is not skiing.
+    expect(skiing, lessThan(runTime));
+    // Run 2 holds a 45-minute lunch; most of the rest is moving.
+    expect(skiing, greaterThan((runTime - 45 * 60000) ~/ 2));
+    for (final s in spans) {
+      expect(s.end, greaterThanOrEqualTo(s.start));
+    }
+  });
+
   testWidgets('recording before the first fix does not claim a speed', (tester) async {
     final app = await pumpShell(tester);
     setRecording(app, TrackAnalysis.empty, activity: Activity.idle, speed: 0, hasFix: false);
@@ -383,6 +436,15 @@ void main() {
       setRecording(app, dayUntil(SegmentType.lift, 1, fraction: 0.66), activity: Activity.lift, speed: 6, accuracy: 85);
       await settle(tester);
       expect(tester.takeException(), isNull, reason: 'lift, weak GPS');
+
+      // The last run against the day's, and the day's chart, in full.
+      setRecording(app, dayUntil(SegmentType.lift, 3, fraction: 0.5), activity: Activity.lift, speed: 6);
+      await settle(tester);
+      for (int i = 0; i < 4; i++) {
+        await tester.drag(find.byType(ListView), const Offset(0, -400));
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: 'last lift, scrolled ${i + 1}');
+      }
 
       setRecording(app, TrackAnalysis.empty, activity: Activity.idle, speed: 0, hasFix: false);
       await settle(tester);

@@ -20,6 +20,8 @@ import 'day_screen.dart';
 import 'setup/checklist.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
+import 'track/run_vs_today.dart';
+import 'track/today_chart.dart';
 import 'widgets.dart';
 
 /// Main screen. Before recording: a calm "ready" panel that says whether
@@ -319,7 +321,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   // full, while it is still fresh.
                   if ((recording ? _lastRunOf(tracking.live, now) : null) case final run?) ...[
                     const SizedBox(height: Space.sm + 2),
-                    _LastRunCard(analysis: tracking.live, run: run, number: day.stats.runCount),
+                    _LastRunCard(analysis: tracking.live, run: run, number: day.stats.runCount, today: day.runs),
                   ],
                   // Before the first lift the forecast is what you want to
                   // know; once skiing it gives way to the day's numbers.
@@ -331,7 +333,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   if (!recording && day.stats.isEmpty && _lastDay != null)
                     _LastDay(day: _lastDay!, onOpen: () => _openDay(_lastDay!.day))
                   else
-                    _Today(stats: day.stats, recording: recording),
+                    _Today(day: day, recording: recording, onOpen: () => _openDay(tracking.today)),
                   if (recording && showConditions) ...[
                     const SizedBox(height: Space.sm),
                     _conditions(app, brief: short),
@@ -789,7 +791,10 @@ class _LastRunCard extends StatefulWidget {
   final TrackAnalysis analysis;
   final Segment run;
   final int number;
-  const _LastRunCard({required this.analysis, required this.run, required this.number});
+
+  /// Today's runs, to say where this one stands.
+  final List<Segment> today;
+  const _LastRunCard({required this.analysis, required this.run, required this.number, required this.today});
 
   @override
   State<_LastRunCard> createState() => _LastRunCardState();
@@ -860,6 +865,12 @@ class _LastRunCardState extends State<_LastRunCard> {
           ],
           const SizedBox(height: Space.md),
           RunStats(run),
+          if (widget.today.length > 1) ...[
+            const SizedBox(height: Space.md),
+            const Hairline(),
+            const SizedBox(height: Space.md),
+            RunVsToday(run: run, runs: widget.today),
+          ],
           const SizedBox(height: Space.md),
           RunDetail(
             run: run,
@@ -1015,15 +1026,16 @@ class _NowCard extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 /// Today's totals: the three numbers people ask each other about first, then
-/// where the time went, then the rest.
+/// the day on a clock (every run, where the time went), then the rest.
 class _Today extends StatelessWidget {
-  final DayStats stats;
+  final DayAnalysis day;
   final bool recording;
-  const _Today({required this.stats, required this.recording});
+  final VoidCallback onOpen;
+  const _Today({required this.day, required this.recording, required this.onOpen});
 
   @override
   Widget build(BuildContext context) {
-    final s = stats;
+    final s = day.stats;
     final hm = DateFormat('HH:mm');
     String at(int ms) => hm.format(DateTime.fromMillisecondsSinceEpoch(ms));
     return Column(
@@ -1059,46 +1071,38 @@ class _Today extends StatelessWidget {
             ],
           ),
           const SizedBox(height: Space.sm),
+          // The day on a clock and where the time went; opens the day in full.
           SurfaceCard(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-            child: SplitBar(parts: [
-              SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
-              SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
-              SplitPart(label: 'Idle', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
-            ]),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            onTap: onOpen,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (s.runCount > 0) ...[
+                  TodayChart(sessions: day.sessions, opens: true),
+                  const SizedBox(height: Space.md),
+                ],
+                SplitBar(parts: [
+                  SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
+                  SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
+                  SplitPart(label: 'Standing', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
+                ]),
+              ],
+            ),
           ),
           const SizedBox(height: Space.sm),
-          StatGrid(
-            size: StatSize.compact,
-            tiles: [
-              StatTile.number(
-                  label: 'Ski distance',
-                  number: s.skiDistanceM,
-                  format: formatDistance,
-                  unit: distanceUnit,
-                  icon: Icons.straighten,
-                  size: StatSize.compact),
-              StatTile.number(
+          StatStrip(
+            stats: [
+              InlineStat.number(
+                  label: 'Distance', number: s.skiDistanceM, format: formatDistance, unit: distanceUnit, size: StatSize.compact),
+              InlineStat.number(
                   label: 'Lifts',
                   number: s.liftCount.toDouble(),
                   format: (v) => v.round().toString(),
-                  icon: Icons.cable,
                   color: AppColors.lift,
                   size: StatSize.compact),
-              StatTile.number(
-                  label: 'Max altitude',
-                  number: s.maxAltitudeM,
-                  format: formatMetres,
-                  unit: 'm',
-                  icon: Icons.terrain,
-                  size: StatSize.compact),
-              StatTile.number(
-                  label: 'Lift vertical',
-                  number: s.liftVerticalM,
-                  format: formatMetres,
-                  unit: 'm',
-                  icon: Icons.north_east,
-                  size: StatSize.compact),
+              InlineStat.number(label: 'Highest', number: s.maxAltitudeM, format: formatMetres, unit: 'm', size: StatSize.compact),
             ],
           ),
         ],
