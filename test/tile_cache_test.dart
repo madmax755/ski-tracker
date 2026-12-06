@@ -55,6 +55,31 @@ class ScriptedTiles extends TileStore {
   }
 }
 
+/// A store in which a temporary file disappears between being listed and
+/// being measured, as happens when a download renames it.
+class _VanishingTiles extends TileStore {
+  _VanishingTiles(super.root);
+
+  @override
+  Future<int> lengthOf(File file) {
+    if (file.path.endsWith('.part')) file.deleteSync();
+    return super.lengthOf(file);
+  }
+}
+
+/// Notes when each tile was asked for (milliseconds).
+class _TimedTiles extends TileStore {
+  _TimedTiles(super.root);
+  final times = <String, int>{};
+  final Stopwatch _clock = Stopwatch()..start();
+
+  @override
+  Future<Uint8List> fetch(String url, File file, {Duration timeout = const Duration(seconds: 15)}) async {
+    times[url] = _clock.elapsedMilliseconds;
+    return Uint8List(16);
+  }
+}
+
 /// A 64 px PNG with four plain quadrants: red, green / blue, white.
 Future<Uint8List> quadrantPng() async {
   final recorder = ui.PictureRecorder();
@@ -201,6 +226,160 @@ void main() {
         await expectLater(store.fetchForView('v$i', File('${dir.path}/v$i')), throwsA(isA<SocketException>()));
       }
       expect(store.calls.length, 4);
+    });
+
+    test('tiles refused without signal come back: one probe when the pause ends, then one reload', () async {
+      final store = ScriptedTiles(dir)
+        ..fail = true
+        ..pauseUnit = const Duration(milliseconds: 60);
+      int recovered = 0, statusChanges = 0;
+      final sub = store.networkRecovered.listen((_) => recovered++);
+      store.status.addListener(() => statusChanges++);
+      for (int i = 0; i < 4; i++) {
+        await expectLater(store.fetchForView('u$i', File('${dir.path}/t$i')), throwsA(isA<SocketException>()));
+      }
+      expect(store.offline, isTrue);
+      expect(store.pausedUntil, isNotNull);
+      expect(statusChanges, 1);
+      // What the map asks for meanwhile is refused and counted, not requested.
+      await expectLater(store.fetchForView('hole', File('${dir.path}/hole')), throwsA(isA<SocketException>()));
+      expect(store.refusals, 1);
+      expect(store.calls.length, 4);
+      expect(await store.probe(), isFalse); // still paused: nothing is sent
+      expect(store.calls.length, 4);
+
+      // The pause ends and there is still no signal: one request, a longer pause.
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(store.pausedUntil, isNull);
+      expect(await store.probe(), isFalse);
+      expect(store.calls.last, 'hole');
+      expect(store.calls.length, 5);
+      expect(store.offline, isTrue);
+      expect(store.pausedUntil, isNotNull);
+      expect(recovered, 0);
+
+      // The signal is back: the probe gets through, the map is told once.
+      store
+        ..fail = false
+        ..answer = Uint8List(64);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(await store.probe(), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(recovered, 1);
+      expect(store.offline, isFalse);
+      expect(store.calls.length, 6);
+      expect(await store.probe(), isFalse); // nothing to probe for when online
+      await store.fetchForView('u9', File('${dir.path}/t9'));
+      await Future<void>.delayed(Duration.zero);
+      expect(recovered, 1); // not a reload per tile
+
+      // Without a probe (the map was hidden): the first tile that gets
+      // through after the pause announces it.
+      final other = ScriptedTiles(Directory('${dir.path}/other'))
+        ..fail = true
+        ..pauseUnit = const Duration(milliseconds: 40);
+      int again = 0;
+      final sub2 = other.networkRecovered.listen((_) => again++);
+      for (int i = 0; i < 5; i++) {
+        await expectLater(other.fetchForView('u$i', File('${dir.path}/o$i')), throwsA(isA<SocketException>()));
+      }
+      other
+        ..fail = false
+        ..answer = Uint8List(64);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await other.fetchForView('v', File('${dir.path}/ov'));
+      await Future<void>.delayed(Duration.zero);
+      expect(again, 1);
+      await sub.cancel();
+      await sub2.cancel();
+    });
+
+    test('saved maps only: nothing is fetched for the view, and stored tiles are not renewed', () async {
+      final store = ScriptedTiles(dir)..answer = Uint8List(64);
+      int recovered = 0;
+      final sub = store.networkRecovered.listen((_) => recovered++);
+      expect(store.allowNetwork, isTrue); // the default
+      store.allowNetwork = false;
+      for (int i = 0; i < 6; i++) {
+        await expectLater(store.fetchForView('u$i', File('${dir.path}/t$i')), throwsA(isA<SocketException>()));
+      }
+      expect(store.calls, isEmpty);
+      expect(store.refusals, 6);
+      expect(store.offline, isFalse); // refused is not the same as failing
+      expect(await store.refreshForView('old', File('${dir.path}/old')), isFalse);
+      expect(store.calls, isEmpty);
+      // A download the user starts is a different matter.
+      await store.fetch('explicit', File('${dir.path}/explicit'));
+      expect(store.calls, ['explicit']);
+
+      // Allowed again: the map is told to load what it was refused.
+      store.allowNetwork = true;
+      await Future<void>.delayed(Duration.zero);
+      expect(recovered, 1);
+      await store.fetchForView('u0', File('${dir.path}/t0'));
+      expect(store.calls.last, 'u0');
+      await sub.cancel();
+    });
+
+    test('old tiles are renewed one at a time, never a screenful at once', () async {
+      final store = ScriptedTiles(dir)..hold = true;
+      final asked = [for (int i = 0; i < 12; i++) store.refreshForView('old$i', File('${dir.path}/old$i'))];
+      await Future<void>.delayed(Duration.zero);
+      expect(store.calls, ['old0']);
+      store.pending.single.complete(Uint8List(8));
+      expect((await Future.wait(asked)).where((sent) => sent).length, 1);
+      // Straight after one, the next has to wait its turn.
+      expect(await store.refreshForView('old1', File('${dir.path}/old1')), isFalse);
+      expect(store.calls, ['old0']);
+
+      // Not while tiles that are missing are being fetched.
+      final busy = ScriptedTiles(Directory('${dir.path}/busy'))..hold = true;
+      final missing = busy.fetchForView('missing', File('${dir.path}/m'));
+      await Future<void>.delayed(Duration.zero);
+      expect(await busy.refreshForView('old', File('${dir.path}/o')), isFalse);
+      expect(busy.calls, ['missing']);
+      busy.pending.single.complete(Uint8List(8));
+      await missing;
+    });
+
+    test('counting the store survives a file that goes away while it is listed', () async {
+      final store = _VanishingTiles(Directory('${dir.path}/tiles'));
+      for (int i = 0; i < 4; i++) {
+        store.fileFor(baseLayerName, 13, 4244, 2936 + i)
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(Uint8List(300));
+      }
+      // A download in progress: its temporary file is renamed under our feet.
+      File('${store.fileFor(baseLayerName, 13, 4244, 2940).path}.part').writeAsBytesSync(Uint8List(50));
+      expect(await store.usage(), (files: 4, bytes: 1200));
+    });
+
+    test('requests to the OpenStreetMap tile servers are spaced out; other servers are not held back', () async {
+      expect(isOsmTileHost('https://tile.openstreetmap.org/{z}/{x}/{y}.png'), isTrue);
+      expect(isOsmTileHost('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'), isTrue);
+      expect(isOsmTileHost('https://b.tile.osm.org/{z}/{x}/{y}.png'), isTrue);
+      expect(isOsmTileHost('https://tiles.example.org/osm/{z}/{x}/{y}{r}.png'), isFalse);
+      expect(isOsmTileHost('https://tile.openstreetmap.org.example.com/{z}/{x}/{y}.png'), isFalse);
+      expect(isOsmTileHost(terrainTileUrl), isFalse);
+
+      final store = _TimedTiles(dir);
+      final downloader = AreaDownloader(store)..osmSpacing = const Duration(milliseconds: 120);
+      expect(AreaDownloader(store).osmSpacing, const Duration(milliseconds: 500)); // two a second
+      const osm = DownloadLayer(baseLayerName, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+      const relief = DownloadLayer(terrainLayerName, terrainTileUrl);
+      final jobs = <TileJob>[
+        for (int i = 0; i < 6; i++) (layer: osm, tile: TileId(14, 8500 + i, 5870)),
+        for (int i = 0; i < 6; i++) (layer: relief, tile: TileId(12, 2120 + i, 1467)),
+      ];
+      await downloader.downloadJobs(jobs);
+      expect(downloader.progress.downloaded, 12);
+      final osmTimes = [for (final c in store.times.entries) if (c.key.contains('openstreetmap')) c.value]..sort();
+      expect(osmTimes, hasLength(6));
+      for (int i = 1; i < osmTimes.length; i++) {
+        // (Timers may fire a few milliseconds early.)
+        expect(osmTimes[i] - osmTimes[i - 1], greaterThanOrEqualTo(100));
+      }
+      expect(osmTimes.last - osmTimes.first, greaterThanOrEqualTo(5 * 110));
     });
 
     test('the area downloader skips what is stored, counts bytes and can be stopped', () async {
