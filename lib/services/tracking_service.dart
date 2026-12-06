@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../core/format.dart';
 import '../core/incremental_analyzer.dart';
+import '../core/lift_lines.dart';
 import '../core/motion_classifier.dart';
 import '../core/pistes.dart';
 import '../core/track_point.dart';
@@ -89,6 +90,10 @@ class TrackingService extends ChangeNotifier {
   TrackAnalysis _live = TrackAnalysis.empty;
   PisteIndex? _pisteIndex;
 
+  /// The lift lines of [_pisteIndex]: with them the classifier finds lifts by
+  /// the map, without them by the climb alone.
+  LiftLines? _liftLines;
+
   /// Most recent fix (even if too inaccurate to store).
   TrackPoint? lastFix;
   double? lastFixAccuracy;
@@ -125,15 +130,34 @@ class TrackingService extends ChangeNotifier {
     return v >= 0 ? v : _live.tailSpeed;
   }
 
+  /// The piste data was loaded, downloaded or removed. Lifts are found by its
+  /// lift lines, so what is on screen is classified again, not just renamed.
   set pisteIndex(PisteIndex? index) {
+    if (identical(index, _pisteIndex)) return;
     _pisteIndex = index;
-    if (index != null) {
-      for (final a in _earlierToday) {
-        index.label(a);
-      }
-      index.label(_live);
-      notifyListeners();
+    LiftLines? lines;
+    try {
+      if (index != null) lines = LiftLines(index.ways);
+    } catch (_) {
+      // Without the lines the day is classified as it is without a map.
     }
+    _liftLines = lines == null || lines.isEmpty ? null : lines;
+    _earlierToday = [
+      for (final a in _earlierToday) _named(classifier.analyzeClean(a.points, lines: _liftLines)),
+    ];
+    _analyzer.lines = _liftLines;
+    if (_analyzer.isDirty) {
+      _refreshLive();
+    } else {
+      index?.label(_live);
+    }
+    notifyListeners();
+  }
+
+  /// Runs, and the lifts no lift line named, get their names from the map.
+  TrackAnalysis _named(TrackAnalysis a) {
+    _pisteIndex?.label(a);
+    return a;
   }
 
   /// Load today's data and attach to (or resume) a recording in progress.
@@ -196,9 +220,7 @@ class TrackingService extends ChangeNotifier {
     int raw = 0;
     for (final t in tracks) {
       if (t.sessionId == excludeSession) continue;
-      final a = classifier.analyze(t.points);
-      _pisteIndex?.label(a);
-      earlier.add(a);
+      earlier.add(_named(classifier.analyze(t.points, lines: _liftLines)));
       raw += t.points.length;
     }
     _earlierToday = earlier;
@@ -208,7 +230,7 @@ class TrackingService extends ChangeNotifier {
   /// Follow the recording [sessionId], which the recorder is writing.
   Future<void> _attach(int sessionId) async {
     _sessionId = sessionId;
-    _analyzer = IncrementalAnalyzer(classifier: classifier);
+    _analyzer = IncrementalAnalyzer(classifier: classifier, lines: _liftLines);
     _live = TrackAnalysis.empty;
     _liveRaw = 0;
     _lastRawT = -1;
@@ -434,7 +456,7 @@ class TrackingService extends ChangeNotifier {
           _log(DiagKind.request, 'Recording #$sid was still open after the recorder stopped: closed by the app');
           await db.endSession(active.id, DateTime.now().millisecondsSinceEpoch);
         }
-        _analyzer = IncrementalAnalyzer(classifier: classifier);
+        _analyzer = IncrementalAnalyzer(classifier: classifier, lines: _liftLines);
         _live = TrackAnalysis.empty;
         _liveRaw = 0;
         _lastRawT = -1;
@@ -464,9 +486,7 @@ class TrackingService extends ChangeNotifier {
     final sessions = <TrackAnalysis>[];
     int raw = 0;
     for (final t in tracks) {
-      final a = classifier.analyze(t.points);
-      _pisteIndex?.label(a);
-      sessions.add(a);
+      sessions.add(_named(classifier.analyze(t.points, lines: _liftLines)));
       raw += t.points.length;
     }
     final stats = DayStats.combine(sessions.map((s) => s.stats));
