@@ -22,6 +22,10 @@ class AppSettings extends ChangeNotifier {
   String displayName = '';
   String serverUrl = defaultServerUrl;
   bool sharingEnabled = true;
+
+  /// Show the mountain forecast. It sends the ski area's position, rounded to
+  /// about 1 km, to the weather provider.
+  bool weatherEnabled = true;
   GroupCredentials? group;
 
   /// Metres subtracted from the platform's altitude when [geoidOffsetIsManual],
@@ -53,6 +57,7 @@ class AppSettings extends ChangeNotifier {
     displayName = _prefs.getString('displayName') ?? '';
     serverUrl = _prefs.getString('serverUrl') ?? defaultServerUrl;
     sharingEnabled = _prefs.getBool('sharingEnabled') ?? true;
+    weatherEnabled = _prefs.getBool('weatherEnabled') ?? true;
     final typedOffset = _prefs.getDouble('geoidOffsetM');
     geoidOffsetIsManual = typedOffset != null;
     geoidOffsetM = typedOffset ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
@@ -78,6 +83,12 @@ class AppSettings extends ChangeNotifier {
   Future<void> setServerUrl(String v) async {
     serverUrl = v.trim().isEmpty ? defaultServerUrl : v.trim();
     await _prefs.setString('serverUrl', serverUrl);
+    notifyListeners();
+  }
+
+  Future<void> setWeatherEnabled(bool v) async {
+    weatherEnabled = v;
+    await _prefs.setBool('weatherEnabled', v);
     notifyListeners();
   }
 

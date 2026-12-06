@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/motion_classifier.dart';
+import '../core/weather.dart';
 import '../data/database.dart';
 import '../services/app.dart';
 import '../services/permissions.dart';
 import '../services/recorder.dart';
 import '../services/tracking_service.dart';
+import 'conditions_card.dart';
 import 'day_screen.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
@@ -192,6 +194,12 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     if (ok && mounted) await _stop();
   }
 
+  // One key, so the card keeps its state as it moves when recording starts.
+  final _conditionsKey = GlobalKey();
+
+  Widget _conditions(App app) =>
+      ConditionsCard(key: _conditionsKey, service: app.weather, place: WeatherPlace.threeValleys);
+
   @override
   Widget build(BuildContext context) {
     final app = App.instance;
@@ -245,11 +253,21 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                     const SizedBox(height: Space.sm + 2),
                     _NowCard(now: now, today: day.stats),
                   ],
+                  // Before the first lift the forecast is what you want to
+                  // know; once skiing it gives way to the day's numbers.
+                  if (!recording && app.weather.enabled) ...[
+                    const SizedBox(height: Space.sm + 2),
+                    _conditions(app),
+                  ],
                   const SizedBox(height: Space.lg + 2),
                   if (!recording && day.stats.isEmpty && _lastDay != null)
                     _LastDay(day: _lastDay!, onOpen: () => _openDay(_lastDay!.day))
                   else
                     _Today(stats: day.stats, recording: recording),
+                  if (recording && app.weather.enabled) ...[
+                    const SizedBox(height: Space.sm),
+                    _conditions(app),
+                  ],
                 ],
               ),
               Positioned(

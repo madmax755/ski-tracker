@@ -10,6 +10,7 @@ import 'package:skitracker/main.dart';
 import 'package:skitracker/ui/widgets.dart';
 
 import '../support/track_scenarios.dart';
+import '../support/weather_answers.dart';
 import 'support.dart';
 
 const _small = Size(320, 568);
@@ -98,6 +99,21 @@ void main() {
     await pumpShot(tester, const HomeShell());
     setRecording(s, TrackAnalysis.empty, activity: Activity.idle, speed: 0, hasFix: false);
     await shot(tester, 'track_recording_waiting_gps');
+  }, skip: skip);
+
+  testWidgets('with the mountain forecast: before the first lift, and under the day while recording', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester);
+    // 07:40 in the resort on 5 December 2026.
+    final s = await makeTrackApp(tester,
+        forecast: powderMorningAnswer(), forecastNow: DateTime.utc(2026, 12, 5, 6, 40));
+    s.db.days = [DayRow(20261204, 1000, 0, 0, syntheticDayAnalysis().stats)];
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_idle_forecast');
+    setRecording(s, _midRun(), activity: Activity.skiing, speed: 14.3);
+    await settleShot(tester);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await shot(tester, 'track_skiing_forecast_scrolled');
   }, skip: skip);
 
   testWidgets('recording: skiing', (tester) async {

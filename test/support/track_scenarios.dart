@@ -19,6 +19,7 @@ import 'package:skitracker/services/tracking_service.dart';
 
 import '../shots/support.dart';
 import 'synthetic_day.dart';
+import 'weather_fakes.dart';
 
 /// [FakeTracking] with a settable live recording.
 class LiveTracking extends FakeTracking {
@@ -38,7 +39,8 @@ class LiveTracking extends FakeTracking {
 
 /// Like `makeShotApp`, with a [LiveTracking]. [fonts] false skips loading real
 /// fonts (plain widget tests).
-Future<ShotApp> makeTrackApp(WidgetTester tester, {GroupCredentials? group, bool fonts = true}) async {
+Future<ShotApp> makeTrackApp(WidgetTester tester,
+    {GroupCredentials? group, bool fonts = true, Object? forecast, DateTime? forecastNow}) async {
   SharedPreferences.setMockInitialValues({});
   final dir = Directory.systemTemp.createTempSync('ski-track-');
   late ShotApp out;
@@ -52,12 +54,19 @@ Future<ShotApp> makeTrackApp(WidgetTester tester, {GroupCredentials? group, bool
     final tracking = LiveTracking(db, settings);
     final friends = FriendsService(settings, tracking);
     final tiles = OfflineTiles(Directory(tileDir ?? '${dir.path}/tiles'));
-    final app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir));
+    // With a [forecast] the Track screen shows the conditions card; without
+    // one mountain weather is off, as for a user who switched it off.
+    final weather = forecast == null
+        ? null
+        : await weatherServiceWith(forecast, dir: dir, now: forecastNow ?? DateTime.now());
+    final app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
+        weather: weather);
     await friends.init(dir);
     out = ShotApp(app, tracking, db, tiles);
   });
   addTearDown(() {
     out.app.friends.dispose();
+    out.app.weather.dispose();
     dir.deleteSync(recursive: true);
   });
   return out;
