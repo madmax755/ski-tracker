@@ -131,9 +131,7 @@ class MapLegend extends StatelessWidget {
         semanticLabel: showPistes ? (expanded ? 'Map legend, shown' : 'Map legend') : null,
         child: SizedBox(
           width: _width,
-          child: AnimatedSize(
-            duration: Motion.of(context),
-            curve: Motion.standard,
+          child: EaseSize(
             alignment: Alignment.bottomLeft,
             child: Column(
               mainAxisSize: MainAxisSize.min,

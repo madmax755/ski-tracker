@@ -186,9 +186,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 // Away from Track the recording stays in sight, one tap away.
-                AnimatedSize(
-                  duration: Motion.of(context),
-                  curve: Motion.standard,
+                EaseSize(
                   alignment: Alignment.topCenter,
                   child: recording && _index != _trackTab
                       ? LiveStrip(onTap: () => _select(_trackTab))

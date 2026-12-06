@@ -2,6 +2,30 @@ import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
 
+/// Eases its size to the child's, as [AnimatedSize] does, and steps aside when
+/// animations are off: with a zero duration the animation would finish inside
+/// its own layout, which asserts in debug builds. [onEnd] is only called when
+/// there was an animation.
+class EaseSize extends StatelessWidget {
+  final Widget child;
+  final AlignmentGeometry alignment;
+  final Duration duration;
+  final VoidCallback? onEnd;
+  const EaseSize({
+    super.key,
+    required this.child,
+    this.alignment = Alignment.topCenter,
+    this.duration = Motion.base,
+    this.onEnd,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (Motion.reduced(context)) return child;
+    return AnimatedSize(duration: duration, curve: Motion.standard, alignment: alignment, onEnd: onEnd, child: child);
+  }
+}
+
 /// Cross-fades (with a small rise) from the previous [child] to the new one
 /// whenever the child's key changes, and eases the size change. The standard
 /// way to swap one piece of content for another in place: give each variant a
@@ -15,9 +39,8 @@ class SwapFade extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = Motion.of(context, duration);
-    return AnimatedSize(
-      duration: d,
-      curve: Motion.standard,
+    return EaseSize(
+      duration: duration,
       alignment: alignment,
       child: AnimatedSwitcher(
         duration: d,

@@ -149,9 +149,7 @@ class _ConditionsCardState extends State<ConditionsCard> with WidgetsBindingObse
                   expanded: _expanded,
                   onToggle: () => setState(() => _expanded = !_expanded),
                 ),
-                AnimatedSize(
-                  duration: Motion.of(context),
-                  curve: Motion.standard,
+                EaseSize(
                   alignment: Alignment.topCenter,
                   child: !_expanded
                       ? const SizedBox(width: double.infinity)

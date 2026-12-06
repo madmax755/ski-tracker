@@ -146,6 +146,31 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
+  testWidgets('with animations off, content that changes size swaps at once and without error', (tester) async {
+    Widget host(bool big) => MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: MaterialApp(
+            theme: buildTheme(),
+            home: Scaffold(
+              body: Column(
+                children: [
+                  SwapFade(child: SizedBox(key: ValueKey(big), height: big ? 200 : 40, child: Text(big ? 'big' : 'small'))),
+                  EaseSize(child: SizedBox(height: big ? 120 : 0, width: double.infinity)),
+                ],
+              ),
+            ),
+          ),
+        );
+    await tester.pumpWidget(host(false));
+    await tester.pumpWidget(host(true));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('big'), findsOneWidget);
+    await tester.pumpWidget(host(false));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   for (final (size, scale) in const [(Size(320, 568), 1.0), (Size(320, 568), 1.3), (Size(412, 892), 1.0), (Size(412, 892), 1.3)]) {
     testWidgets('every component lays out at ${size.width.toInt()} dp, text scale $scale', (tester) async {
       await pump(tester, gallery(onTap: () {}), size: size, textScale: scale);

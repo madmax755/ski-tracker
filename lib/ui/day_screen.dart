@@ -20,7 +20,6 @@ import '../services/tracking_service.dart';
 import 'day/day_chart.dart';
 import 'day/day_hero.dart';
 import 'day/day_map_screen.dart';
-import 'day/day_style.dart';
 import 'day/segment_cards.dart';
 import 'day/share_card.dart';
 import 'ski_map.dart';

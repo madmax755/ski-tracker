@@ -45,22 +45,6 @@ class DifficultyDot extends StatelessWidget {
   }
 }
 
-/// Eases its height to the child's, as [AnimatedSize] does, and steps aside
-/// when animations are off: with a zero duration the animation would finish
-/// inside its own layout, which asserts in debug builds. [onEnd] is only
-/// called when there was an animation.
-class EaseSize extends StatelessWidget {
-  final Widget child;
-  final VoidCallback? onEnd;
-  const EaseSize({super.key, required this.child, this.onEnd});
-
-  @override
-  Widget build(BuildContext context) {
-    if (Motion.reduced(context)) return child;
-    return AnimatedSize(duration: Motion.base, curve: Motion.standard, alignment: Alignment.topCenter, onEnd: onEnd, child: child);
-  }
-}
-
 /// A single line that is as wide as the space it is given and shrinks as a
 /// whole when its content needs more: a read-out that never wraps or clips,
 /// whatever the font and text size. [child] is a [Row]; it may hold a Spacer.
