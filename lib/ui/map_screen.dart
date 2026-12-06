@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/format.dart';
 import '../core/friends/models.dart';
 import '../core/motion_classifier.dart';
+import '../core/pistes.dart';
 import '../core/slope_status.dart';
 import '../services/app.dart';
 import '../services/auto_region.dart';
@@ -21,6 +22,10 @@ import 'friends/map_bar.dart';
 import 'friends/meetup_sheet.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
+import 'map/directions.dart';
+import 'map/route_layer.dart';
+import 'map/route_panel.dart';
+import 'map/where_to.dart';
 import 'map/map_style.dart';
 import 'map/slope_view.dart';
 import 'map/track_layer.dart';
@@ -38,7 +43,11 @@ class MapScreen extends StatefulWidget {
 
   /// The value of [focusMember] that asks for the meet-up point.
   static const meetupFocus = '\u0000meetup';
-  const MapScreen({super.key, required this.focusMember});
+
+  /// Directions on this map; one of its own when not given. Other screens
+  /// ask for a way somewhere with [DirectionsController.directionsTo].
+  final DirectionsController? directions;
+  const MapScreen({super.key, required this.focusMember, this.directions});
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -75,10 +84,21 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   String? _valley;
   StreamSubscription<MapEvent>? _cameraMoves;
 
+  late final DirectionsController _directions = widget.directions ?? DirectionsController();
+
+  /// A lift or piste whose card the map is to open.
+  final ValueNotifier<MapWay?> _showWay = ValueNotifier(null);
+
+  /// Heights of the directions banner (top) and panel (bottom), as laid out.
+  double _bannerH = 0, _panelH = 0;
+  int _fittedRevision = -1;
+  int? _fittedStep;
+  DirectionsPhase _lastPhase = DirectionsPhase.none;
+
   /// What the screen is rebuilt on, passed on only while it is showing.
   late final _WhileShown _changes =
       _WhileShown(Listenable.merge(
-          [App.instance.tracking, App.instance.friends, App.instance.settings, App.instance.pistes, App.instance.slopeStatus]));
+          [App.instance.tracking, App.instance.friends, App.instance.settings, App.instance.pistes, App.instance.slopeStatus, _directions]));
 
   /// The opening view has been settled (see [_openOnRegion]).
   bool _opened = false;
@@ -95,6 +115,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     WidgetsBinding.instance.addObserver(this);
     widget.focusMember.addListener(_onFocus);
     App.instance.tracking.addListener(_onTracking);
+    _directions.addListener(_onDirections);
     final prefs = MapPrefs.instance;
     void noteMemory() => _hadMemory = prefs.lastFix != null || prefs.lastCenter != null;
     prefs.loaded ? noteMemory() : prefs.load().then((_) => noteMemory());
@@ -122,6 +143,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     WidgetsBinding.instance.removeObserver(this);
     widget.focusMember.removeListener(_onFocus);
     App.instance.tracking.removeListener(_onTracking);
+    _directions.removeListener(_onDirections);
+    if (widget.directions == null) _directions.dispose();
+    _showWay.dispose();
     _changes.dispose();
     _cameraMoves?.cancel();
     _auto.removeListener(_onAuto);
@@ -136,6 +160,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   }
 
   void _onTracking() {
+    _directions.refreshOverview();
     final me = _me;
     if (me == null || !App.instance.tracking.isRecording) return;
     MapPrefs.instance.rememberFix(me, background: !_shown);
@@ -284,11 +309,102 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       _followMe = false;
       _selectedKey = null;
     });
+    _showWay.value = way;
     _animator.fit(CameraFit.coordinates(
       coordinates: points,
       padding: EdgeInsets.fromLTRB(60, MediaQuery.paddingOf(context).top + 140, 80, 160),
       maxZoom: 16,
     ));
+  }
+
+  /// The route, a step of it or my position brought into view as directions
+  /// change: once per new route, step or start of guidance.
+  void _onDirections() {
+    final d = _directions;
+    final phase = d.phase;
+    final started = phase == DirectionsPhase.guiding && _lastPhase != DirectionsPhase.guiding;
+    _lastPhase = phase;
+    if (!_ready || !mounted) return;
+    if (started) {
+      final f = d.myFix();
+      setState(() => _followMe = true);
+      if (f != null) {
+        final zoom = _controller.camera.zoom;
+        _animator.moveTo(LatLng(f.lat, f.lon), zoom: zoom < 15 ? 15.5 : zoom);
+      }
+      _fittedRevision = d.revision;
+      return;
+    }
+    if (phase != DirectionsPhase.overview || d.route == null) return;
+    if (d.revision == _fittedRevision && d.focusStep == _fittedStep) return;
+    _fittedRevision = d.revision;
+    _fittedStep = d.focusStep;
+    // After the panel has been laid out, so the route clears it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fitRoute());
+      WidgetsBinding.instance.scheduleFrame();
+    });
+  }
+
+  void _fitRoute() {
+    final d = _directions;
+    final r = d.route;
+    if (!mounted || r == null || r.pointCount == 0) return;
+    final step = d.focusStep;
+    final points = <LatLng>[];
+    if (step != null && step < r.steps.length) {
+      final p = r.steps[step].path;
+      for (var i = 0; i + 1 < p.length; i += 2) {
+        points.add(LatLng(p[i], p[i + 1]));
+      }
+    } else {
+      for (var i = 0; i < r.pointCount; i++) {
+        final p = r.pointAt(i);
+        points.add(LatLng(p.lat, p.lon));
+      }
+      points.add(LatLng(r.toLat, r.toLon));
+    }
+    if (points.isEmpty) return;
+    setState(() => _followMe = false);
+    final safe = MediaQuery.paddingOf(context);
+    _animator.fit(CameraFit.coordinates(
+      coordinates: points,
+      padding: EdgeInsets.fromLTRB(
+          44, safe.top + 96, MapButton.size + 2 * Space.sm + 8, _panelH + MapAttribution.height + 6 + Space.xl),
+      maxZoom: step == null ? 16 : 16.5,
+    ));
+  }
+
+  /// Press and hold: a pin there, named after what it is on if anything.
+  void _dropPin(LatLng at) {
+    final index = App.instance.pistes.index;
+    final near = index == null
+        ? null
+        : index.nearest(at.latitude, at.longitude, MapWayKind.lift, maxDistanceM: 40) ??
+            index.nearest(at.latitude, at.longitude, MapWayKind.piste, maxDistanceM: 50);
+    setState(() {
+      _selectedKey = null;
+      _selectedFriend = null;
+      _meetupSelected = false;
+    });
+    Haptics.press();
+    _directions.pin(at, name: near == null ? 'Dropped pin' : 'Pin on ${near.name}');
+  }
+
+  /// "Where to?": a place by name, then the ways there.
+  Future<void> _whereTo() async {
+    final app = App.instance;
+    final index = app.pistes.index;
+    if (index == null || index.isEmpty) {
+      showSnack(context, 'Directions need a piste map saved for this area. Get one under Map style and layers.');
+      return;
+    }
+    final f = _directions.myFix();
+    final dest = await Navigator.of(context).push<Destination>(MaterialPageRoute(
+      builder: (_) => WhereToScreen(index: index, me: f == null ? null : MyPosition(f.lat, f.lon), covers: app.pistes.covers),
+    ));
+    if (dest == null || !mounted) return;
+    _directions.directionsTo(dest.point, name: dest.name);
   }
 
   void _showRated(PisteRating r) {
@@ -484,12 +600,20 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         if (selected != null) _selectedKey = segmentKey(selected);
         // Outside the piste data: offer to fetch it, where the card of a
         // selected run would otherwise be.
-        final offerPistes = !_covered && app.settings.showPisteOverlay && selected == null;
+        final dir = _directions;
+        final guiding = dir.phase == DirectionsPhase.guiding;
+        final panel = dir.active && !guiding;
+        final banner = guiding ? _bannerH : 0.0;
+        final palette = MapPrefs.instance.style.palette;
+        final route = dir.showsRoute ? dir.route : null;
+        final pin = route == null && dir.phase != DirectionsPhase.none ? dir.destination?.point : null;
+        final offerPistes = !_covered && app.settings.showPisteOverlay && selected == null && !guiding;
         // How much of the valley in view is open, where the card of a
         // selected run is not.
         final valley = _valley;
         final showValley = valley != null &&
             selected == null &&
+            !guiding &&
             !ValleyBoard.of(app.slopeStatus.board, valley, SlopeClock.minutes()).isEmpty;
         final topChrome = (offerPistes ? MapPill.height : 0) + (showValley ? ValleyStatusChip.height : 0);
         final safe = MediaQuery.paddingOf(context);
@@ -508,13 +632,20 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         final topBarHeight = hasTopBar ? MapFriendsBar.height : 0.0;
         final anyoneToFit = others.any((f) => f.member.position != null);
         final lastSync = engine.lastSyncAt;
-        return Stack(
+        return DirectionsScope(controller: dir, child: Stack(
           children: [
             SkiMap(
               controller: _controller,
               rotatable: true,
               analyses: sessions,
-              layers: friendMapLayers(
+              showWay: _showWay,
+              onLongPress: _dropPin,
+              layers: [
+                if (route != null)
+                  RouteLayer(route: route, palette: palette, focusStep: dir.focusStep, doneM: guiding ? dir.progress?.alongM : null),
+                if (route != null || pin != null)
+                  MarkerLayer(markers: routeMarkers(route: route, pin: pin, color: routeColor(palette))),
+                ...friendMapLayers(
                 members: engine.members,
                 ages: friendAges(engine.members, engine.lastSeenAgeMs),
                 myId: myId,
@@ -528,20 +659,21 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 onGroupTap: _fitMembers,
                 onMeetupTap: _openMeetup,
                 keepClear: EdgeInsets.only(
-                  top: safe.top + topBarHeight + Space.xs,
+                  top: safe.top + topBarHeight + banner + Space.xs,
                   right: MapButton.size + 2 * Space.sm,
                 ),
-              ),
+              )],
               myPosition: recording ? _me : null,
               // A course is only meaningful while actually moving.
               myHeading: fix != null && fix.heading >= 0 && app.tracking.currentSpeed > 1.0 ? fix.heading : null,
               myAccuracyM: app.tracking.lastFixAccuracy,
               initialCenter: _me,
-              showLegend: true,
+              // The directions panel takes the legend's corner.
+              showLegend: !panel,
               live: recording,
               rememberCamera: true,
               highlight: selected,
-              overlayPadding: EdgeInsets.only(top: safe.top + topBarHeight + topChrome),
+              overlayPadding: EdgeInsets.only(top: safe.top + topBarHeight + topChrome + banner),
               onSegmentTap: (seg) => setState(() {
                 _selectedKey = selected != null && sameSegment(seg, selected) ? null : segmentKey(seg);
                 if (_selectedKey != null) {
@@ -554,6 +686,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 }
               }),
               onMapTap: () {
+                if (dir.phase == DirectionsPhase.pinned) dir.clear();
                 if (_selectedKey != null || _selectedFriend != null || _meetupSelected) {
                   setState(() {
                     _selectedKey = null;
@@ -599,9 +732,21 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                   onMeetup: _centreOnMeetup,
                 ),
               ),
-            if (selected != null)
+            if (guiding)
               Positioned(
                 top: safe.top + topBarHeight + Space.xs,
+                left: Space.sm,
+                right: Space.sm,
+                child: MeasureSize(
+                  onSize: (s) {
+                    if (mounted && (s.height + Space.xs - _bannerH).abs() > 0.5) setState(() => _bannerH = s.height + Space.xs);
+                  },
+                  child: GuidanceBanner(controller: dir, onTap: _followAgain),
+                ),
+              ),
+            if (selected != null)
+              Positioned(
+                top: safe.top + topBarHeight + banner + Space.xs,
                 left: Space.sm,
                 right: Space.sm,
                 child: _segmentCard(selected, sessions),
@@ -625,9 +770,24 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                   ],
                 ),
               ),
+            if (panel)
+              Positioned(
+                left: Space.sm,
+                right: Space.sm,
+                bottom: MapAttribution.height + 6,
+                child: MeasureSize(
+                  onSize: (s) {
+                    if (!mounted || (s.height - _panelH).abs() <= 0.5) return;
+                    setState(() => _panelH = s.height);
+                    // The route kept clear of the panel as it grows or shrinks.
+                    if (dir.phase == DirectionsPhase.overview) WidgetsBinding.instance.addPostFrameCallback((_) => _fitRoute());
+                  },
+                  child: DirectionsPanel(controller: dir, onStep: (i) => dir.focus(dir.focusStep == i ? null : i)),
+                ),
+              ),
             Positioned(
               right: Space.sm,
-              bottom: MapAttribution.height + 6,
+              bottom: MapAttribution.height + 6 + (panel ? _panelH + Space.sm : 0),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -635,6 +795,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                   MapCompass(controller: _controller),
                   MapButtonColumn(
                     children: [
+                      // Under a directions panel only "me" stays: room for the map.
+                      if (!panel) MapButton(icon: Icons.directions_rounded, tooltip: 'Where to?', onPressed: _whereTo),
+                      if (!panel)
                       MapButton(
                         icon: Icons.layers_outlined,
                         tooltip: 'Map style and layers',
@@ -645,7 +808,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                           onOfflineMaps: _openOfflineMaps,
                         ),
                       ),
-                      if (anyoneToFit)
+                      if (anyoneToFit && !panel)
                         MapButton(
                           icon: Icons.zoom_out_map,
                           tooltip: 'Show everyone',
@@ -663,9 +826,17 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               ),
             ),
           ],
-        );
+        ));
       },
     );
+  }
+
+  /// The guidance banner tapped: back to following me.
+  void _followAgain() {
+    final me = _directions.myFix();
+    if (me == null || !_ready) return;
+    setState(() => _followMe = true);
+    _animator.moveTo(LatLng(me.lat, me.lon));
   }
 
   Widget _segmentCard(Segment seg, List<TrackAnalysis> sessions) {

@@ -21,6 +21,7 @@ import 'map/map_style.dart';
 import 'map/me_layer.dart';
 import 'map/piste_layer.dart';
 import 'map/piste_scene.dart';
+import 'map/route_action.dart';
 import 'map/slope_view.dart';
 import 'map/track_layer.dart';
 import 'theme.dart';
@@ -103,6 +104,13 @@ class SkiMap extends StatefulWidget {
   /// that changes (and once at the start).
   final ValueChanged<bool>? onCoverageChanged;
 
+  /// A press and hold on the map, where it was.
+  final ValueChanged<LatLng>? onLongPress;
+
+  /// Set to a piste or lift to open its card (picked from a list); the map
+  /// sets it back to null.
+  final ValueNotifier<MapWay?>? showWay;
+
   const SkiMap({
     super.key,
     required this.controller,
@@ -128,6 +136,8 @@ class SkiMap extends StatefulWidget {
     this.onMapReady,
     this.onCoverageChanged,
     this.liveStatus = true,
+    this.onLongPress,
+    this.showWay,
   });
 
   @override
@@ -182,6 +192,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _refusalsSeen = _store.refusals;
     if (!widget.preview) _statusTimer = Timer.periodic(const Duration(minutes: 1), (_) => _refreshStatus());
     _store.status.addListener(_onStore);
+    widget.showWay?.addListener(_onShowWay);
     _recovered = _store.networkRecovered.listen((_) {
       _reloadDue = true;
       _sync();
@@ -261,9 +272,22 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _sync();
   }
 
+  /// A way picked elsewhere: its card, as if it had been tapped.
+  void _onShowWay() {
+    final way = widget.showWay?.value;
+    if (way == null || !mounted) return;
+    widget.showWay!.value = null;
+    setState(() => _tapped = way);
+    _lookUpVertical(way);
+  }
+
   @override
   void didUpdateWidget(SkiMap old) {
     super.didUpdateWidget(old);
+    if (!identical(old.showWay, widget.showWay)) {
+      old.showWay?.removeListener(_onShowWay);
+      widget.showWay?.addListener(_onShowWay);
+    }
     final h = widget.highlight;
     // The same run handed in again as a new object (every analysis while
     // recording) is not a new highlight: the camera stays where it is.
@@ -293,6 +317,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     WidgetsBinding.instance.removeObserver(this);
     MapPrefs.instance.removeListener(_applyPrefs);
     _store.status.removeListener(_onStore);
+    widget.showWay?.removeListener(_onShowWay);
     _recovered?.cancel();
     _probeTimer?.cancel();
     _statusTimer?.cancel();
@@ -461,6 +486,12 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                   widget.onMapReady?.call();
                 },
                 onTap: _onTap,
+                onLongPress: widget.onLongPress == null
+                    ? null
+                    : (_, at) {
+                        if (_tapped != null) setState(() => _tapped = null);
+                        widget.onLongPress!(at);
+                      },
                 onPositionChanged: (camera, hasGesture) {
                   if (widget.rememberCamera) prefs.rememberCamera(camera.center, camera.zoom);
                   _reportCoverage(camera);
@@ -704,6 +735,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
               stars: ratings.starsFor(way.name, lat, lon),
               onRate: (s) => ratings.rate(way.name, lat, lon, s),
             ),
+      footer: RouteHereAction(way: way, onStart: () => setState(() => _tapped = null)),
       onClose: () => setState(() => _tapped = null),
     );
   }

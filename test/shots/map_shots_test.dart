@@ -2,17 +2,21 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+
 import 'dart:io';
 
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/pistes.dart';
+import 'package:skitracker/core/ski_route.dart';
 import 'package:skitracker/core/slope_status.dart';
 import 'package:skitracker/core/terrain.dart';
+import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/main.dart';
 import 'package:skitracker/services/app.dart';
 import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/ui/map/chrome.dart';
+import 'package:skitracker/ui/map/directions.dart';
 import 'package:skitracker/ui/map/map_style.dart';
 import 'package:skitracker/ui/map/slope_view.dart';
 import 'package:skitracker/ui/map/valley_status.dart';
@@ -62,8 +66,19 @@ class _TerrainTiles extends OfflineTiles {
 /// [s] with its tiles read through [_TerrainTiles].
 void _withTerrain(ShotApp s) {
   final a = s.app;
-  App.forTesting(a.settings, a.db, a.tracking, a.friends, _TerrainTiles(s.tiles.root), a.downloader, a.pistes,
-      slopeStatus: a.slopeStatus, ratings: a.ratings, weather: a.weather, health: a.health);
+  App.forTesting(
+    a.settings,
+    a.db,
+    a.tracking,
+    a.friends,
+    _TerrainTiles(s.tiles.root),
+    a.downloader,
+    a.pistes,
+    slopeStatus: a.slopeStatus,
+    ratings: a.ratings,
+    weather: a.weather,
+    health: a.health,
+  );
 }
 
 /// The map read as if it were 15:50 at the resort: late in the ski day, when
@@ -148,7 +163,9 @@ void main() {
       addTearDown(controller.dispose);
       await pumpShot(
         tester,
-        Scaffold(body: SkiMap(controller: controller, analyses: day.sessions, showLegend: true, initialCenter: _menuires, initialZoom: 12)),
+        Scaffold(
+          body: SkiMap(controller: controller, analyses: day.sessions, showLegend: true, initialCenter: _menuires, initialZoom: 12),
+        ),
       );
       for (final zoom in [12.0, 13.0, 14.0, 15.0, 16.0, 17.0]) {
         // Mostly night; the other styles at the zooms people actually use.
@@ -167,7 +184,11 @@ void main() {
     final controller = MapController();
     addTearDown(controller.dispose);
     await pumpShot(
-        tester, Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true)));
+      tester,
+      Scaffold(
+        body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true),
+      ),
+    );
     await tester.tap(find.byKey(MapLegend.tapKey));
     await _snap(tester, 'map_closed_pistes');
     for (final style in [MapStyle.snow, MapStyle.classic]) {
@@ -196,8 +217,7 @@ void main() {
   }, skip: skipShots != null);
 
   for (final size in const [Size(412, 892), Size(320, 568)]) {
-    testWidgets('map: a tapped piste says how long and how steep, a lift how far it climbs (${size.width.toInt()})',
-        (tester) async {
+    testWidgets('map: a tapped piste says how long and how steep, a lift how far it climbs (${size.width.toInt()})', (tester) async {
       shotPhone(tester, size: size);
       final s = await _app(tester, zoom: 14.4);
       _withTerrain(s);
@@ -205,8 +225,12 @@ void main() {
       _lateAfternoon();
       final controller = MapController();
       addTearDown(controller.dispose);
-      await pumpShot(tester,
-          Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true)));
+      await pumpShot(
+        tester,
+        Scaffold(
+          body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true),
+        ),
+      );
       final ways = s.app.pistes.index!.ways;
       // Its middle, or else the point nearest its end that is on screen,
       // clear of the edges and the legend.
@@ -216,8 +240,7 @@ void main() {
         final places = [
           LatLng(c[mid], c[mid + 1]),
           for (int i = c.length - 4; i >= 0; i -= 2)
-            for (int k = 20; k > 0; k--)
-              LatLng(c[i] + (c[i + 2] - c[i]) * k / 20, c[i + 1] + (c[i + 3] - c[i + 1]) * k / 20),
+            for (int k = 20; k > 0; k--) LatLng(c[i] + (c[i + 2] - c[i]) * k / 20, c[i + 1] + (c[i + 3] - c[i + 1]) * k / 20),
         ];
         for (final p in places) {
           final at = controller.camera.latLngToScreenOffset(p);
@@ -281,22 +304,22 @@ void main() {
     addTearDown(controller.dispose);
     final runs = day.runs;
     Widget home(int? run) => Scaffold(
-          body: Column(
-            children: [
-              SizedBox(
-                height: 420,
-                child: SkiMap(
-                  controller: controller,
-                  analyses: day.sessions,
-                  initialBounds: boundsOf(day.sessions),
-                  showLegend: true,
-                  highlight: run == null ? null : runs[run],
-                  onSegmentTap: (_) {},
-                ),
-              ),
-            ],
+      body: Column(
+        children: [
+          SizedBox(
+            height: 420,
+            child: SkiMap(
+              controller: controller,
+              analyses: day.sessions,
+              initialBounds: boundsOf(day.sessions),
+              showLegend: true,
+              highlight: run == null ? null : runs[run],
+              onSegmentTap: (_) {},
+            ),
           ),
-        );
+        ],
+      ),
+    );
     await pumpShot(tester, home(null));
     await _snap(tester, 'day_map_whole');
     await pumpShot(tester, home(1));
@@ -320,47 +343,51 @@ void main() {
   // The card a tap on a piste or lift opens, in every state it can be in.
   group('map card', () {
     const area = 'les-menuires';
-    SlopeStatus piste(SlopeState state, {String? opens, String? closes, bool? groomed, int ageMin = 5, String name = 'Bettex'}) =>
-        SlopeStatus(
-          name: name,
-          isLift: false,
-          state: state,
-          area: area,
-          opens: opens,
-          closes: closes,
-          groomed: groomed,
-          checkedAt: SlopeClock.now().millisecondsSinceEpoch - ageMin * 60000,
-          source: SlopeSource.resortPage,
-        );
+    SlopeStatus piste(SlopeState state, {String? opens, String? closes, bool? groomed, int ageMin = 5, String name = 'Bettex'}) => SlopeStatus(
+      name: name,
+      isLift: false,
+      state: state,
+      area: area,
+      opens: opens,
+      closes: closes,
+      groomed: groomed,
+      checkedAt: SlopeClock.now().millisecondsSinceEpoch - ageMin * 60000,
+      source: SlopeSource.resortPage,
+    );
     SlopeStatus lift(String closes) => SlopeStatus(
-          name: 'Bettex',
-          isLift: true,
-          state: SlopeState.open,
-          area: area,
-          opens: '09:00',
-          closes: closes,
-          checkedAt: SlopeClock.now().millisecondsSinceEpoch - 5 * 60000,
-          source: SlopeSource.resortPage,
-        );
+      name: 'Bettex',
+      isLift: true,
+      state: SlopeState.open,
+      area: area,
+      opens: '09:00',
+      closes: closes,
+      checkedAt: SlopeClock.now().millisecondsSinceEpoch - 5 * 60000,
+      source: SlopeSource.resortPage,
+    );
 
     /// [reports] on the board, which a fresh report elsewhere keeps from
     /// being too old by the phone's own clock.
     void board(ShotApp s, List<SlopeStatus> reports) => s.app.slopeStatus.setForTesting([
-          ...reports,
-          SlopeStatus(
-            name: 'Elsewhere',
-            isLift: true,
-            state: SlopeState.open,
-            area: area,
-            checkedAt: DateTime.now().millisecondsSinceEpoch,
-            source: SlopeSource.resortPage,
-          ),
-        ]);
+      ...reports,
+      SlopeStatus(
+        name: 'Elsewhere',
+        isLift: true,
+        state: SlopeState.open,
+        area: area,
+        checkedAt: DateTime.now().millisecondsSinceEpoch,
+        source: SlopeSource.resortPage,
+      ),
+    ]);
 
     /// The map at Bettex, and a tap on a way: its middle, or else the point
     /// nearest its end that is on screen, below where the card opens.
-    Future<({ShotApp s, Future<void> Function(MapWay) tap, List<MapWay> ways})> open(WidgetTester tester,
-        {Size size = const Size(412, 892), bool terrain = true, double textScale = 1, List<MapWay>? ways}) async {
+    Future<({ShotApp s, Future<void> Function(MapWay) tap, List<MapWay> ways})> open(
+      WidgetTester tester, {
+      Size size = const Size(412, 892),
+      bool terrain = true,
+      double textScale = 1,
+      List<MapWay>? ways,
+    }) async {
       shotPhone(tester, size: size);
       if (textScale != 1) {
         tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -375,7 +402,11 @@ void main() {
       final controller = MapController();
       addTearDown(controller.dispose);
       await pumpShot(
-          tester, Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true)));
+        tester,
+        Scaffold(
+          body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true),
+        ),
+      );
       Future<void> tap(MapWay w) async {
         if (find.byTooltip('Close').evaluate().isNotEmpty) {
           await tester.tap(find.byTooltip('Close'));
@@ -485,8 +516,7 @@ void main() {
                   statusColor: AppColors.warning,
                   meta: 'Checked 1 h ago',
                   rating: RatingRow(label: 'My rating', stars: null, onRate: (_) {}),
-                  footer: SecondaryButton(
-                      label: 'Directions', icon: Icons.directions, size: ButtonSize.compact, onPressed: () {}),
+                  footer: SecondaryButton(label: 'Directions', icon: Icons.directions, size: ButtonSize.compact, onPressed: () {}),
                   onClose: () {},
                 ),
               ),
@@ -501,10 +531,7 @@ void main() {
       testWidgets('large text (${size.width.toInt()})', (tester) async {
         final m = await open(tester, size: size, textScale: 1.3);
         final p = bettexPiste(m.ways);
-        board(m.s, [
-          piste(SlopeState.closed, opens: '09:00', closes: '16:30', ageMin: 65),
-          lift('16:30'),
-        ]);
+        board(m.s, [piste(SlopeState.closed, opens: '09:00', closes: '16:30', ageMin: 65), lift('16:30')]);
         await tester.runAsync(() => m.s.app.ratings.rate('Bettex', p.coords[0], p.coords[1], 3));
         await m.tap(p);
         await _snap(tester, 'card_piste_large_text_${size.width.toInt()}');
@@ -555,4 +582,107 @@ void main() {
       }, skip: skipShots != null);
     }
   });
+
+  // Directions, from the foot of the Croisette at 15:50.
+  for (final (style, size, scale, all) in [
+    (MapStyle.night, const Size(412, 892), 1.0, true),
+    (MapStyle.snow, const Size(412, 892), 1.0, false),
+    (MapStyle.night, const Size(320, 568), 1.0, false),
+    (MapStyle.snow, const Size(320, 568), 1.3, false),
+  ]) {
+    final tag = '${style.name}_${size.width.toInt()}${scale > 1 ? '_large' : ''}';
+    testWidgets('map: directions ($tag)', (tester) async {
+      shotPhone(tester, size: size);
+      if (scale > 1) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      final s = await _app(tester, style: style, zoom: 14);
+      SkiGraph.of(s.app.pistes.index!);
+      _realStatus(s);
+      _lateAfternoon();
+      await pumpShot(tester, const HomeShell());
+      await tester.tap(find.text('Map'));
+      startFakeRecording(s, syntheticDayAnalysis());
+      var now = DateTime(2026, 12, 6, 15, 50);
+      void at(double lat, double lon) {
+        s.tracking
+          ..lastFix = TrackPoint(t: now.millisecondsSinceEpoch, lat: lat, lon: lon, alt: 1800)
+          ..lastFixAccuracy = 5
+          ..lastFixAt = now
+          ..poke();
+      }
+
+      at(45.3215, 6.5375);
+      await tester.pump();
+      final dirs = tester.widget<DirectionsScope>(find.byType(DirectionsScope)).notifier!;
+      dirs.clock = () => now;
+      final controller = tester.widget<SkiMap>(find.byType(SkiMap)).controller;
+      final ways = s.app.pistes.index!.ways;
+
+      // A lift's card offers the way there.
+      final lift = ways.firstWhere((w) => w.name == 'Plein Sud' && w.kind == MapWayKind.lift);
+      final mid = (lift.pointCount ~/ 2) * 2;
+      controller.move(LatLng(lift.coords[mid], lift.coords[mid + 1]), 15);
+      await tester.pump();
+      await tester.tapAt(controller.camera.latLngToScreenOffset(LatLng(lift.coords[mid], lift.coords[mid + 1])) + tester.getTopLeft(find.byType(SkiMap)));
+      await _snap(tester, 'route_card_$tag');
+      await tester.tap(find.textContaining('Directions ·'));
+      await _snap(tester, 'route_overview_$tag');
+      if (find.textContaining('Easiest').evaluate().isNotEmpty) {
+        await tester.tap(find.textContaining('Easiest'));
+        await _snap(tester, 'route_easiest_$tag');
+      }
+      await tester.tap(find.text('Steps'));
+      await _snap(tester, 'route_steps_$tag');
+      if (all) {
+        await tester.tap(find.text('Mont de la Chambre chairlift'));
+        await _snap(tester, 'route_step_focus_$tag');
+      }
+      await tester.tap(find.text('Start'));
+      await _snap(tester, 'route_guiding_$tag');
+
+      // Along the way: the second lift.
+      final r = dirs.route!;
+      final liftStep = r.steps.lastIndexWhere((x) => x.isLift);
+      final p = r.steps[liftStep].path;
+      now = now.add(const Duration(minutes: 12));
+      at(p[p.length ~/ 2 ~/ 2 * 2], p[p.length ~/ 2 ~/ 2 * 2 + 1]);
+      await _snap(tester, 'route_guiding_lift_$tag');
+
+      // Off the way for three fixes (a run north of the lift): planned again.
+      SkiGraph.of(s.app.pistes.index!);
+      final off = (p[p.length ~/ 2 ~/ 2 * 2] + 0.0035, p[p.length ~/ 2 ~/ 2 * 2 + 1]);
+      for (var i = 0; i < 3; i++) {
+        now = now.add(const Duration(seconds: 15));
+        at(off.$1 + 0.0003 * i, off.$2 + 0.0002 * i);
+      }
+      await _snap(tester, 'route_rerouted_$tag');
+
+      // There.
+      now = now.add(const Duration(minutes: 10));
+      at(dirs.destination!.lat + 0.0003, dirs.destination!.lon);
+      await _snap(tester, 'route_arrived_$tag');
+      await tester.tap(find.text('Done'));
+      await tester.pump();
+
+      // A place nothing leads to.
+      final far = LatLng(45.2605, 6.4705);
+      controller.move(far, 14);
+      await tester.pump();
+      await tester.longPressAt(controller.camera.latLngToScreenOffset(far) + tester.getTopLeft(find.byType(SkiMap)));
+      await _snap(tester, 'route_pin_$tag');
+      await tester.tap(find.textContaining('Directions to here').first);
+      await _snap(tester, 'route_none_$tag');
+      await tester.tap(find.byTooltip('Close directions'));
+      await tester.pump();
+
+      if (all) {
+        await tester.tap(find.byTooltip('Where to?'));
+        await _snap(tester, 'route_where_to_$tag');
+        await tester.enterText(find.byType(TextField), 'val');
+        await _snap(tester, 'route_where_to_typed_$tag');
+      }
+    }, skip: skipShots != null);
+  }
 }

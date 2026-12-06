@@ -69,6 +69,9 @@ const double _joinSpeed = 2.0; // a few skating steps across
 const double _reachSpeed = 1.2; // off the lines, to the first one or the point
 const double _downPenaltyS = 240; // riding down is a last resort, and not every cabin allows it
 
+/// Seconds a ride down counts on top of the board and the ride.
+const double rideDownExtraS = _downPenaltyS;
+
 /// The rate an ordinary skier keeps on a run, m/s, as recorded (with turns).
 const double typicalRunSpeed = 6.5;
 
@@ -80,6 +83,34 @@ double speedScaleFrom({required double skiDistanceM, required int skiMs, require
   return (v / typicalRunSpeed).clamp(0.6, 1.6);
 }
 
+/// How a route is chosen among the ways there are: the quickest, or the one
+/// kindest to legs and nerves.
+class RouteProfile {
+  /// Prefer greens and blues: a red counts as twice its time, a black as
+  /// five times, off-piste as ten.
+  final bool easy;
+
+  /// Leave out blacks, expert runs and ski routes altogether.
+  final bool avoidBlack;
+  const RouteProfile({this.easy = false, this.avoidBlack = false});
+
+  static const fastest = RouteProfile();
+
+  /// What a second on a piste of [difficulty] costs; null: not used at all.
+  double? pisteWeight(String difficulty) {
+    final rank = difficultyRank(difficulty);
+    if (avoidBlack && rank >= 4) return null;
+    if (!easy) return 1;
+    return switch (rank) { 0 => 1.5, 3 => 2.0, 4 => 5.0, 5 => 10.0, _ => 1.0 };
+  }
+
+  @override
+  bool operator ==(Object other) => other is RouteProfile && other.easy == easy && other.avoidBlack == avoidBlack;
+
+  @override
+  int get hashCode => Object.hash(easy, avoidBlack);
+}
+
 /// One stretch of a route on one line.
 class RouteLeg {
   /// `piste`, `lift`, `liftDown` or `walk`.
@@ -87,7 +118,10 @@ class RouteLeg {
   final MapWay? way;
   final double seconds;
   final double lengthM;
-  const RouteLeg(this.kind, this.way, this.seconds, this.lengthM);
+
+  /// Where it goes, as lat, lon pairs in order (for drawing it).
+  final List<double> path;
+  const RouteLeg(this.kind, this.way, this.seconds, this.lengthM, {this.path = const []});
 
   String get name => way?.name ?? '';
 }
@@ -417,6 +451,7 @@ class SkiGraph {
   /// (the resort's time of day) so are lifts that close before they would be
   /// boarded, unless there is no other way: the route then names them.
   /// [onLift]: the start is riding a lift; it carries on to the top.
+  /// [profile] weighs pistes by difficulty; the times given stay real ones.
   SkiRoute? route({
     required double fromLat,
     required double fromLon,
@@ -426,10 +461,11 @@ class SkiGraph {
     StatusOf? statusOf,
     int? nowMinutes,
     bool onLift = false,
+    RouteProfile profile = RouteProfile.fastest,
   }) {
-    final strict = _route(fromLat, fromLon, toLat, toLon, scale, statusOf, nowMinutes, onLift, true);
+    final strict = _route(fromLat, fromLon, toLat, toLon, scale, statusOf, nowMinutes, onLift, true, profile);
     if (strict != null || nowMinutes == null || statusOf == null) return strict;
-    final loose = _route(fromLat, fromLon, toLat, toLon, scale, statusOf, nowMinutes, onLift, false);
+    final loose = _route(fromLat, fromLon, toLat, toLon, scale, statusOf, nowMinutes, onLift, false, profile);
     if (loose == null) return null;
     // Which lifts on it close before they are reached.
     final late = <LateLift>[];
@@ -446,10 +482,13 @@ class SkiGraph {
   }
 
   SkiRoute? _route(double fromLat, double fromLon, double toLat, double toLon, double scale, StatusOf? statusOf,
-      int? nowMinutes, bool onLift, bool keepHours) {
+      int? nowMinutes, bool onLift, bool keepHours, RouteProfile profile) {
     final n = nodeCount;
     if (n == 0) return null;
+    // [dist] is what the search minimises (time weighted by [profile]),
+    // [time] the real seconds along the same way.
     final dist = Float64List(n)..fillRange(0, n, double.infinity);
+    final time = Float64List(n);
     final via = Int32List(n)..fillRange(0, n, -1);
     final heap = _Heap();
 
@@ -474,6 +513,7 @@ class SkiGraph {
 
     // Starting on a lift: up to its top.
     var started = false;
+    var rideFrom = 0;
     if (onLift) {
       var bestD = 60.0;
       int? bestW;
@@ -490,6 +530,7 @@ class SkiGraph {
             bestD = p.d;
             bestW = w;
             along = acc + p.t * seg;
+            rideFrom = i + 1;
           }
           acc += seg;
         }
@@ -499,7 +540,7 @@ class SkiGraph {
         final way = ways[bestW];
         final top = nearestNode(way.coords[way.coords.length - 2], way.coords.last, radiusM: 1);
         if (top >= 0) {
-          dist[top] = (total - along) / liftSpeed(way.detail);
+          dist[top] = time[top] = (total - along) / liftSpeed(way.detail);
           via[top] = -2 - bestW;
           heap.push(dist[top], top);
           started = true;
@@ -512,7 +553,7 @@ class SkiGraph {
         if (d > reachRadiusM) continue;
         final s = d / (d < joinRadiusM ? _joinSpeed : _reachSpeed);
         if (s < dist[i]) {
-          dist[i] = s;
+          dist[i] = time[i] = s;
           heap.push(s, i);
         }
       }
@@ -525,10 +566,10 @@ class SkiGraph {
     }
     if (endCost.isEmpty) return null;
 
-    var best = double.infinity;
+    var best = double.infinity, bestTime = double.infinity;
     var bestNode = -1;
     final direct = _metres(fromLat, fromLon, toLat, toLon);
-    if (!onLift && direct <= reachRadiusM) best = direct / _reachSpeed;
+    if (!onLift && direct <= reachRadiusM) best = bestTime = direct / _reachSpeed;
 
     while (heap.isNotEmpty) {
       final d = heap.topKey;
@@ -538,6 +579,7 @@ class SkiGraph {
       final ec = endCost[u];
       if (ec != null && d + ec < best) {
         best = d + ec;
+        bestTime = time[u] + ec;
         bestNode = u;
       }
       for (var e = _first[u]; e >= 0; e = _next[e]) {
@@ -545,13 +587,17 @@ class SkiGraph {
         final w = _way[e];
         final m = _len[e];
         double s;
+        var weight = 1.0;
         switch (k) {
           case _piste:
             if (!open(w)) continue;
+            final pw = profile.pisteWeight(ways[w].detail);
+            if (pw == null) continue;
+            weight = pw;
             s = m / (pisteSpeed(ways[w].detail) * scale);
           case _lift:
           case _liftDown:
-            if (!open(w) || !inHours(w, d)) continue;
+            if (!open(w) || !inHours(w, time[u])) continue;
             final type = ways[w].detail;
             s = liftBoardS(type) + m / liftSpeed(type) + (k == _liftDown ? _downPenaltyS : 0);
           case _join:
@@ -560,16 +606,19 @@ class SkiGraph {
             s = m / _walkSpeed;
         }
         final v = _to[e];
-        final nd = d + s;
+        final nd = d + s * weight;
         if (nd < dist[v]) {
           dist[v] = nd;
+          time[v] = time[u] + s;
           via[v] = e;
           heap.push(nd, v);
         }
       }
     }
     if (best == double.infinity) return null;
-    if (bestNode < 0) return SkiRoute(best, [RouteLeg('walk', null, best, direct)]);
+    if (bestNode < 0) {
+      return SkiRoute(bestTime, [RouteLeg('walk', null, bestTime, direct, path: [fromLat, fromLon, toLat, toLon])]);
+    }
 
     // Back along the edges, then lines merged into legs.
     final edges = <int>[];
@@ -586,25 +635,51 @@ class SkiGraph {
       u = _src[e];
     }
     final legs = <RouteLeg>[];
-    if (riding != null) legs.add(RouteLeg('lift', riding, dist[u], 0));
-    var t = dist[u];
-    if (riding == null && t > 0) legs.add(RouteLeg('walk', null, t, 0));
+    if (riding != null) {
+      final c = riding.coords;
+      double m = 0;
+      final path = [fromLat, fromLon];
+      for (var i = rideFrom; i < riding.pointCount; i++) {
+        m += _metres(path[path.length - 2], path.last, c[2 * i], c[2 * i + 1]);
+        path..add(c[2 * i])..add(c[2 * i + 1]);
+      }
+      legs.add(RouteLeg('lift', riding, time[u], m, path: path));
+    }
+    var t = time[u];
+    if (riding == null && t > 0) {
+      legs.add(RouteLeg('walk', null, t, _metres(fromLat, fromLon, _lat[u], _lon[u]),
+          path: [fromLat, fromLon, _lat[u], _lon[u]]));
+    }
     for (final e in edges.reversed) {
       final k = _kind[e], w = _way[e];
-      final s = dist[_to[e]] - t;
-      t = dist[_to[e]];
+      final s = time[_to[e]] - t;
+      t = time[_to[e]];
       final kind = switch (k) { _piste => 'piste', _lift => 'lift', _liftDown => 'liftDown', _ => 'walk' };
       final way = w < 0 ? null : ways[w];
+      final a = _src[e], b = _to[e];
+      final List<double> path;
+      if (k == _lift || k == _liftDown) {
+        final c = way!.coords;
+        path = k == _lift
+            ? List.of(c)
+            : [for (var i = way.pointCount - 1; i >= 0; i--) ...[c[2 * i], c[2 * i + 1]]];
+      } else {
+        path = [_lat[a], _lon[a], _lat[b], _lon[b]];
+      }
       final prev = legs.isEmpty ? null : legs.last;
       if (prev != null && prev.kind == kind && prev.way == way && kind != 'lift' && kind != 'liftDown') {
-        legs[legs.length - 1] = RouteLeg(kind, way, prev.seconds + s, prev.lengthM + _len[e]);
+        legs[legs.length - 1] =
+            RouteLeg(kind, way, prev.seconds + s, prev.lengthM + _len[e], path: [...prev.path, ...path.skip(2)]);
       } else {
-        legs.add(RouteLeg(kind, way, s, _len[e].toDouble()));
+        legs.add(RouteLeg(kind, way, s, _len[e].toDouble(), path: path));
       }
     }
-    final tail = best - t;
-    if (tail > 0) legs.add(RouteLeg('walk', null, tail, 0));
-    return SkiRoute(best, legs);
+    final tail = bestTime - t;
+    if (tail > 0) {
+      legs.add(RouteLeg('walk', null, tail, _metres(_lat[bestNode], _lon[bestNode], toLat, toLon),
+          path: [_lat[bestNode], _lon[bestNode], toLat, toLon]));
+    }
+    return SkiRoute(bestTime, legs);
   }
 
 }
