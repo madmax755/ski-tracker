@@ -72,6 +72,15 @@ class SkiMap extends StatefulWidget {
   /// legend, attribution and info card keep clear of it.
   final EdgeInsets overlayPadding;
 
+  /// A point of the track to mark (the moment under the finger on a chart):
+  /// a small ringed dot above the track and under my own position.
+  final LatLng? marker;
+
+  /// A still, small picture of the track (a card in a page): the relief and
+  /// the names of pistes and lifts are left out, which saves their tiles and
+  /// text layout where nobody can zoom in to read them.
+  final bool preview;
+
   /// Called once the camera can be moved through [controller].
   final VoidCallback? onMapReady;
 
@@ -98,6 +107,8 @@ class SkiMap extends StatefulWidget {
     this.live = false,
     this.rememberCamera = false,
     this.overlayPadding = EdgeInsets.zero,
+    this.marker,
+    this.preview = false,
     this.onMapReady,
     this.onCoverageChanged,
   });
@@ -109,6 +120,7 @@ class SkiMap extends StatefulWidget {
 class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
   late final MapAnimator _animator = MapAnimator(widget.controller, this);
   late final CachedTileProvider _baseTiles = CachedTileProvider(App.instance.tiles, baseLayerName);
+  // Lazy: a preview never asks for relief.
   late final CachedTileProvider _reliefTiles = CachedTileProvider(App.instance.tiles, terrainLayerName, hillshade: true);
   late final CachedTileProvider _pisteTiles = CachedTileProvider(App.instance.tiles, pisteLayerName);
   bool _ready = false;
@@ -236,14 +248,17 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
         final filter = palette.baseFilter;
         if (filter != null) base = ColorFiltered(colorFilter: ColorFilter.matrix(filter), child: base);
 
-        Widget relief = TileLayer(
-          urlTemplate: terrainTileUrl,
-          userAgentPackageName: 'com.maxkendall.skitracker',
-          tileProvider: _reliefTiles,
-          maxNativeZoom: terrainMaxZoom,
-          tileDisplay: const TileDisplay.fadeIn(duration: Duration(milliseconds: 200), reloadStartOpacity: 1),
-        );
-        if (palette.reliefOpacity < 1) relief = Opacity(opacity: palette.reliefOpacity, child: relief);
+        Widget? relief;
+        if (!widget.preview) {
+          relief = TileLayer(
+            urlTemplate: terrainTileUrl,
+            userAgentPackageName: 'com.maxkendall.skitracker',
+            tileProvider: _reliefTiles,
+            maxNativeZoom: terrainMaxZoom,
+            tileDisplay: const TileDisplay.fadeIn(duration: Duration(milliseconds: 200), reloadStartOpacity: 1),
+          );
+          if (palette.reliefOpacity < 1) relief = Opacity(opacity: palette.reliefOpacity, child: relief);
+        }
 
         return Stack(
           children: [
@@ -290,7 +305,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
               ),
               children: [
                 base,
-                relief,
+                ?relief,
                 if (settings.showPisteOverlay) _RasterPisteFallback(provider: _pisteTiles),
                 if (scene != null) PisteLayer(scene: scene, palette: palette, dim: widget.highlight == null ? 0 : 1),
                 TrackLayer(
@@ -299,7 +314,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
                   highlight: widget.highlight,
                   current: widget.live ? currentSegment(widget.analyses) : null,
                 ),
-                if (scene != null) PisteLabelLayer(scene: scene, palette: palette),
+                if (scene != null && !widget.preview) PisteLabelLayer(scene: scene, palette: palette),
                 MarkerLayer(
                   markers: [
                     if (marks.start != null)
@@ -327,6 +342,17 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
                   ],
                 ),
                 ...widget.layers,
+                if (widget.marker != null)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: widget.marker!,
+                        width: TrackMarker.size,
+                        height: TrackMarker.size,
+                        child: const IgnorePointer(child: TrackMarker()),
+                      ),
+                    ],
+                  ),
                 if (widget.myPosition != null)
                   MeLayer(
                     position: widget.myPosition!,
@@ -338,7 +364,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
                   left: Space.sm + pad.left,
                   right: 6 + pad.right,
                   bottom: 1 + pad.bottom,
-                  child: _Attribution(darkMap: palette.dark, pistesShown: settings.showPisteOverlay),
+                  child: _Attribution(darkMap: palette.dark, pistesShown: settings.showPisteOverlay, relief: !widget.preview),
                 ),
               ],
             ),
@@ -409,7 +435,8 @@ class _RasterPisteFallback extends StatelessWidget {
 class _Attribution extends StatelessWidget {
   final bool darkMap;
   final bool pistesShown;
-  const _Attribution({required this.darkMap, required this.pistesShown});
+  final bool relief;
+  const _Attribution({required this.darkMap, required this.pistesShown, required this.relief});
 
   @override
   Widget build(BuildContext context) {
@@ -420,7 +447,7 @@ class _Attribution extends StatelessWidget {
     return IgnorePointer(
       child: MapAttribution(
         darkMap: darkMap,
-        text: '© OpenStreetMap contributors${raster ? ' · OpenSnowMap.org' : ''} · relief: Mapzen terrain',
+        text: '© OpenStreetMap contributors${raster ? ' · OpenSnowMap.org' : ''}${relief ? ' · relief: Mapzen terrain' : ''}',
       ),
     );
   }

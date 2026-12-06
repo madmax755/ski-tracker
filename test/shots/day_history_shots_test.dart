@@ -10,15 +10,26 @@ import 'package:skitracker/ui/day/share_card.dart';
 import 'package:skitracker/ui/day_screen.dart';
 import 'package:skitracker/ui/history/history_widgets.dart';
 import 'package:skitracker/ui/history_screen.dart';
+import 'package:skitracker/ui/map/map_style.dart';
 import 'package:skitracker/ui/ski_map.dart';
 
 import '../support/day_fixtures.dart';
+import '../support/piste_fixture.dart';
 import 'support.dart';
+
+/// The shot app with the map as a phone in the resort has it: pistes and
+/// lifts of the area, Night style.
+Future<ShotApp> _app(WidgetTester tester) async {
+  final s = await makeShotApp(tester);
+  await MapPrefs.instance.reset();
+  s.app.pistes.setRegionForTesting('fixture', fixtureWays(), fixtureBounds);
+  return s;
+}
 
 void main() {
   testWidgets('history: empty, first days, several seasons', (tester) async {
     shotPhone(tester);
-    final s = await makeShotApp(tester);
+    final s = await _app(tester);
     await pumpShot(tester, const HomeShell());
     await tester.tap(find.text('History'));
     await shot(tester, 'history_empty');
@@ -45,7 +56,7 @@ void main() {
     shotPhone(tester, size: const Size(320, 568));
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final s = await makeShotApp(tester);
+    final s = await _app(tester);
     s.db.days = seasonsOfDays();
     // On its own: the Track tab is not this file's business.
     final reload = ValueNotifier(0);
@@ -60,7 +71,7 @@ void main() {
 
   testWidgets('history: days being recomputed', (tester) async {
     shotPhone(tester, size: const Size(412, 480));
-    await makeShotApp(tester);
+    await _app(tester);
     final best = statsOf(0.9).verticalDescentM;
     await pumpShot(
       tester,
@@ -81,7 +92,7 @@ void main() {
 
   testWidgets('day screen', (tester) async {
     shotPhone(tester);
-    final s = await makeShotApp(tester);
+    final s = await _app(tester);
     s.tracking.day = named(syntheticDayAnalysis());
     await pumpShot(tester, DayScreen(day: s.tracking.day.day));
     await shot(tester, 'day_top');
@@ -124,7 +135,7 @@ void main() {
     shotPhone(tester, size: const Size(320, 568));
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final s = await makeShotApp(tester);
+    final s = await _app(tester);
     s.tracking.day = named(syntheticDayAnalysis());
     await pumpShot(tester, DayScreen(day: s.tracking.day.day));
     await shot(tester, 'day_small_top');
@@ -140,7 +151,7 @@ void main() {
 
   testWidgets('day screen: 25 runs, one run, live', (tester) async {
     shotPhone(tester);
-    final s = await makeShotApp(tester);
+    final s = await _app(tester);
     s.tracking.day = named(longDay(6));
     await pumpShot(tester, DayScreen(day: s.tracking.day.day));
     await shot(tester, 'day_long_top');
@@ -165,7 +176,7 @@ void main() {
     tester.view.physicalSize = ShareCard.size * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    final s = await makeShotApp(tester);
+    final s = await _app(tester);
     final day = named(syntheticDayAnalysis());
     s.tracking.day = day;
     final date = dayFromKey(day.day);
