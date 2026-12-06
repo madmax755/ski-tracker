@@ -48,8 +48,9 @@ Future<void> snap(WidgetTester tester, String name) async {
 void main() {
   final skip = skipShots != null;
 
-  testWidgets('idle: first run, location off (no GPS plugin)', (tester) async {
+  testWidgets('idle: location switched off', (tester) async {
     shotPhone(tester);
+    mockLocationReady(tester, serviceOn: false);
     await makeTrackApp(tester);
     await pumpShot(tester, const HomeShell());
     await shot(tester, 'track_idle_location_off');
@@ -167,6 +168,7 @@ void main() {
 
   testWidgets('recording: setup warning and GPS problem banners', (tester) async {
     shotPhone(tester);
+    mockLocationReady(tester, battery: false);
     final s = await makeTrackApp(tester);
     await pumpShot(tester, const HomeShell());
     s.tracking.gpsProblem = 'GPS stopped responding. Check that location is on.';
@@ -231,6 +233,48 @@ void main() {
     setRecording(s, _midLift(), activity: Activity.lift, speed: 6.1);
     await shot(tester, 'track_small_large_text_lift');
   }, skip: skip);
+
+  testWidgets('idle: what the checklist says, in its words', (tester) async {
+    shotPhone(tester);
+    // A new install that skipped the introduction: nothing granted yet.
+    mockLocationReady(tester, granted: false, battery: false, notifications: false, manufacturer: 'OnePlus');
+    await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_idle_not_ready');
+  }, skip: skip);
+
+  testWidgets('idle: only by-hand phone settings left', (tester) async {
+    shotPhone(tester);
+    mockLocationReady(tester, manufacturer: 'OnePlus');
+    await makeTrackApp(tester);
+    await pumpShot(tester, const HomeShell());
+    await shot(tester, 'track_idle_nearly_ready');
+  }, skip: skip);
+
+  // What is above the fold, and what START/STOP covers, with the forecast
+  // card in place, on three phones and at two text sizes.
+  for (final (name, size, scale) in const [
+    ('412', Size(412, 892), 1.0),
+    ('360', Size(360, 640), 1.0),
+    ('320', Size(320, 568), 1.0),
+    ('412_large', Size(412, 892), 1.3),
+    ('360_large', Size(360, 640), 1.3),
+    ('320_large', Size(320, 568), 1.3),
+  ]) {
+    testWidgets('fold with the forecast: $name', (tester) async {
+      shotPhone(tester, size: size);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      mockLocationReady(tester);
+      final s = await makeTrackApp(tester,
+          forecast: powderMorningAnswer(), forecastNow: DateTime.utc(2026, 12, 5, 6, 40));
+      s.db.days = [DayRow(20261204, 1000, 0, 0, syntheticDayAnalysis().stats)];
+      await pumpShot(tester, const HomeShell());
+      await shot(tester, 'fold_${name}_idle');
+      setRecording(s, _midRun(), activity: Activity.skiing, speed: 14.3);
+      await shot(tester, 'fold_${name}_skiing');
+    }, skip: skip);
+  }
 
   testWidgets('shell: live strip on other tabs while recording', (tester) async {
     shotPhone(tester);

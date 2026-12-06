@@ -31,6 +31,8 @@ enum ButtonSize {
 /// [AppColors.start] to begin, [AppColors.stop] to destroy.
 ///
 /// Full width unless [expand] is false. Null [onPressed] disables it.
+/// While [busy] it shows a spinner in place of the icon and ignores taps:
+/// keep the label as it is ("Join group"), the spinner says "working".
 class PrimaryButton extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -38,6 +40,9 @@ class PrimaryButton extends StatelessWidget {
   final ButtonSize size;
   final Color color;
   final bool expand;
+
+  /// The action is under way: spinner, no taps, not dimmed.
+  final bool busy;
 
   /// Replaces [label] for screen readers ("Start recording").
   final String? semanticLabel;
@@ -50,6 +55,7 @@ class PrimaryButton extends StatelessWidget {
     this.size = ButtonSize.regular,
     this.color = AppColors.accent,
     this.expand = true,
+    this.busy = false,
     this.semanticLabel,
   });
 
@@ -62,6 +68,7 @@ class PrimaryButton extends StatelessWidget {
       onPressed: onPressed,
       size: size,
       expand: expand,
+      busy: busy,
       semanticLabel: semanticLabel,
       fill: color,
       foreground: onColor,
@@ -72,6 +79,7 @@ class PrimaryButton extends StatelessWidget {
 
 /// A quieter action next to or below a primary one: outlined, on glass.
 /// [color] tints the outline and label ([AppColors.stop] for "Leave group").
+/// [busy] works as on [PrimaryButton].
 class SecondaryButton extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -79,6 +87,7 @@ class SecondaryButton extends StatelessWidget {
   final ButtonSize size;
   final Color? color;
   final bool expand;
+  final bool busy;
   final String? semanticLabel;
 
   const SecondaryButton({
@@ -89,6 +98,7 @@ class SecondaryButton extends StatelessWidget {
     this.size = ButtonSize.regular,
     this.color,
     this.expand = true,
+    this.busy = false,
     this.semanticLabel,
   });
 
@@ -101,6 +111,7 @@ class SecondaryButton extends StatelessWidget {
       onPressed: onPressed,
       size: size,
       expand: expand,
+      busy: busy,
       semanticLabel: semanticLabel,
       fill: color == null ? AppColors.surface : Color.alphaBlend(AppColors.tintFill(color), AppColors.background),
       foreground: color ?? AppColors.text,
@@ -115,6 +126,7 @@ class _ButtonBase extends StatefulWidget {
   final VoidCallback? onPressed;
   final ButtonSize size;
   final bool expand;
+  final bool busy;
   final String? semanticLabel;
   final Color fill;
   final Color foreground;
@@ -126,6 +138,7 @@ class _ButtonBase extends StatefulWidget {
     required this.onPressed,
     required this.size,
     required this.expand,
+    required this.busy,
     required this.semanticLabel,
     required this.fill,
     required this.foreground,
@@ -142,8 +155,9 @@ class _ButtonBaseState extends State<_ButtonBase> {
   @override
   Widget build(BuildContext context) {
     final w = widget;
-    final enabled = w.onPressed != null;
+    final enabled = w.onPressed != null && !w.busy;
     final size = w.size;
+    final gap = SizedBox(width: size == ButtonSize.compact ? 6 : 8);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(size.radius),
       side: w.border == null ? BorderSide.none : BorderSide(color: w.border!, width: 1.2),
@@ -153,9 +167,24 @@ class _ButtonBaseState extends State<_ButtonBase> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (w.icon != null) ...[
+          if (w.busy) ...[
+            // Same box as the icon, so the label does not jump when work starts.
+            // The button's own semantics say "in progress".
+            ExcludeSemantics(
+              child: SizedBox.square(
+                dimension: size.iconSize,
+                child: Motion.reduced(context)
+                    ? Icon(Icons.hourglass_top_rounded, size: size.iconSize, color: w.foreground)
+                    : Padding(
+                        padding: EdgeInsets.all(size.iconSize * 0.12),
+                        child: CircularProgressIndicator(strokeWidth: size.iconSize >= 28 ? 3.5 : 2.4, color: w.foreground),
+                      ),
+              ),
+            ),
+            gap,
+          ] else if (w.icon != null) ...[
             Icon(w.icon, size: size.iconSize, color: w.foreground),
-            SizedBox(width: size == ButtonSize.compact ? 6 : 8),
+            gap,
           ],
           Text(w.label, maxLines: 1, style: size.textStyle.copyWith(color: w.foreground)),
         ],
@@ -166,9 +195,10 @@ class _ButtonBaseState extends State<_ButtonBase> {
       button: true,
       enabled: enabled,
       label: w.semanticLabel,
+      value: w.busy ? 'In progress' : null,
       child: AnimatedOpacity(
         duration: Motion.of(context, Motion.fast),
-        opacity: enabled ? 1 : 0.45,
+        opacity: enabled || w.busy ? 1 : 0.45,
         child: AnimatedScale(
           duration: Motion.of(context, Motion.fast),
           scale: _down ? 0.98 : 1,

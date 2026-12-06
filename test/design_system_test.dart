@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -131,6 +132,63 @@ Widget gallery({VoidCallback? onTap}) {
         ),
       ),
       SwapFade(child: Text('swap', key: ValueKey(onTap == null))),
+      const SizedBox(height: 8),
+      const SectionHeader('CHECKED BY THE APP ON THIS PHONE', trailing: '3 OF 12 DONE'),
+      PrimaryButton(label: 'Join group', icon: Icons.group_add, busy: true, onPressed: onTap),
+      const SizedBox(height: 8),
+      SecondaryButton(label: 'Leave group', busy: true, onPressed: onTap),
+      const SizedBox(height: 8),
+      InlineBanner(
+        tone: BannerTone.warning,
+        title: 'Three things could stop a recording in your pocket',
+        message: 'Battery optimisation, background location and notifications.',
+        trailing: PrimaryButton(label: 'Fix', size: ButtonSize.compact, expand: false, onPressed: onTap),
+      ),
+      const SizedBox(height: 8),
+      GlassPanel(floating: true, onTap: onTap, onLongPress: onTap, child: const Text('Floating panel')),
+      const SizedBox(height: 8),
+      SurfaceCard(floating: true, child: const Text('Floating card')),
+      const SizedBox(height: 8),
+      Row(children: [
+        SquareIconButton(icon: Icons.my_location, tooltip: 'Follow me', active: true, floating: true, onPressed: onTap),
+        const SizedBox(width: 8),
+        SquareIconButton(icon: Icons.layers_outlined, tooltip: 'Map style', onPressed: onTap),
+        const SizedBox(width: 8),
+        const SquareIconButton(icon: Icons.share, tooltip: 'Share', onPressed: null),
+        const SizedBox(width: 12),
+        const Avatar(initials: 'MK', solid: true),
+        const SizedBox(width: 8),
+        const Avatar(initials: 'S', color: AppColors.lift, badge: Icons.downhill_skiing),
+        const SizedBox(width: 8),
+        const Avatar(initials: 'JO', color: AppColors.idle, dim: true),
+      ]),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        ChoicePill(label: 'At the lift', icon: Icons.cable, selected: true, onTap: onTap),
+        ChoicePill(label: 'A restaurant with a very long name indeed', onTap: onTap),
+        ChoicePill(label: 'Filter', round: true, onTap: onTap),
+        const ChoicePill(label: 'Unavailable'),
+      ]),
+      const SizedBox(height: 8),
+      SegmentedControl<int>(
+        value: 1,
+        onChanged: (_) => onTap?.call(),
+        options: const [
+          SegmentOption(value: 0, label: 'Metric'),
+          SegmentOption(value: 1, label: 'Imperial', icon: Icons.straighten),
+          SegmentOption(value: 2, label: 'Whatever fits'),
+        ],
+      ),
+      const SizedBox(height: 8),
+      const ProgressBar(value: 0.4, semanticLabel: 'Download'),
+      const SizedBox(height: 8),
+      const ProgressBar(value: null),
+      const SizedBox(height: 8),
+      const StatStrip(stats: [
+        InlineStat(label: 'Lift vertical today', value: '1,419', unit: 'm'),
+        InlineStat(label: 'Feels like', value: '-12', unit: '°C'),
+        InlineStat(label: 'Top speed', value: '87.5', unit: 'km/h'),
+      ]),
     ],
   );
 }
@@ -183,6 +241,118 @@ void main() {
       }
     });
   }
+
+  testWidgets('a label that does not fit shrinks before it is cut, and stays one line high', (tester) async {
+    Widget label(String text) => Text(text, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: AppType.label);
+    await pump(
+      tester,
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(width: 300, child: ShrinkToFit(key: const Key('fits'), child: label('TOP SPEED'))),
+        SizedBox(width: 150, child: ShrinkToFit(key: const Key('shrunk'), child: label('LIFT VERTICAL'))),
+        SizedBox(width: 40, child: ShrinkToFit(key: const Key('cut'), child: label('LIFT VERTICAL TODAY'))),
+        // Inside an intrinsic-height row, where a LayoutBuilder would throw.
+        const SizedBox(
+          width: 200,
+          child: StatStrip(stats: [
+            InlineStat(label: 'Lift vertical today', value: '1,419', unit: 'm'),
+            InlineStat(label: 'Top', value: '87.5'),
+          ]),
+        ),
+      ]),
+    );
+    expect(tester.takeException(), isNull);
+    RenderParagraph text(String key) =>
+        tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(RichText)));
+    final natural = text('fits').size;
+    expect(natural.width, lessThan(300));
+    expect(tester.getTopLeft(find.descendant(of: find.byKey(const Key('fits')), matching: find.byType(RichText))).dx, 0);
+    // Shrunk into its box, not cut: the text is laid out at its full width
+    // and drawn smaller, in a box as high as an unshrunk label.
+    final shrunkText = text('shrunk');
+    expect(shrunkText.size.width, greaterThan(150));
+    expect(shrunkText.size.width, lessThan(150 / 0.72));
+    expect(shrunkText.didExceedMaxLines, isFalse);
+    expect(tester.getSize(find.byKey(const Key('shrunk'))), Size(150, natural.height));
+    // Too long even at the smallest size: cut, but only then.
+    final cutText = text('cut');
+    expect(cutText.didExceedMaxLines, isTrue);
+    expect(cutText.size.width, moreOrLessEquals(40 / 0.72, epsilon: 0.5));
+  });
+
+  testWidgets('section header: the read-out moves under a title that needs the line', (tester) async {
+    await pump(
+      tester,
+      const Column(children: [
+        SectionHeader('TODAY', trailing: '08:12–15:40'),
+        SizedBox(width: 200, child: SectionHeader('CHECKED BY THE APP', trailing: '3 OF 5')),
+      ]),
+    );
+    expect(tester.takeException(), isNull);
+    expect(tester.getTopLeft(find.text('08:12–15:40')).dx, greaterThan(tester.getTopRight(find.text('TODAY')).dx));
+    expect(tester.getTopLeft(find.text('3 OF 5')).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.text('CHECKED BY THE APP')).dy));
+    expect(tester.getTopLeft(find.text('3 OF 5')).dx, tester.getTopLeft(find.text('CHECKED BY THE APP')).dx);
+  });
+
+  testWidgets('a busy button keeps its label, shows a spinner and ignores taps', (tester) async {
+    final handle = tester.ensureSemantics();
+    int taps = 0;
+    await pump(tester, Column(children: [PrimaryButton(label: 'Join group', icon: Icons.group_add, busy: true, onPressed: () => taps++)]));
+    expect(find.text('Join group'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byIcon(Icons.group_add), findsNothing);
+    await tester.tap(find.text('Join group'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(taps, 0);
+    expect(tester.getSemantics(find.byType(PrimaryButton)),
+        matchesSemantics(label: 'Join group', value: 'In progress', isButton: true, hasEnabledState: true));
+    handle.dispose();
+  });
+
+  testWidgets('banner action sits beside the text when there is room, under it when not', (tester) async {
+    Widget banner() => Column(children: [
+          InlineBanner(tone: BannerTone.warning, title: 'Battery optimisation is on', onTap: () {}, actionLabel: 'Fix'),
+        ]);
+    await pump(tester, banner());
+    expect(tester.getCenter(find.text('FIX')).dy, moreOrLessEquals(tester.getCenter(find.text('Battery optimisation is on')).dy, epsilon: 2));
+    await pump(tester, banner(), size: const Size(320, 568));
+    expect(tester.getTopLeft(find.text('FIX')).dy, greaterThan(tester.getBottomLeft(find.text('Battery optimisation is on')).dy));
+    expect(tester.getTopLeft(find.text('FIX')).dx, tester.getTopLeft(find.text('Battery optimisation is on')).dx);
+  });
+
+  testWidgets('new controls: selection, semantics and taps', (tester) async {
+    final handle = tester.ensureSemantics();
+    int picked = 0, taps = 0;
+    await pump(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) => Column(children: [
+          SegmentedControl<int>(
+            value: picked,
+            onChanged: (v) => setState(() => picked = v),
+            options: const [SegmentOption(value: 0, label: 'Metric'), SegmentOption(value: 1, label: 'Imperial')],
+          ),
+          ChoicePill(label: 'At the lift', selected: true, onTap: () => taps++),
+          SquareIconButton(icon: Icons.my_location, tooltip: 'Follow me', onPressed: () => taps++),
+          const ProgressBar(value: 0.4, semanticLabel: 'Download'),
+        ]),
+      ),
+    );
+    await tester.tap(find.text('Imperial'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(picked, 1);
+    expect(tester.getSemantics(find.text('Imperial')),
+        matchesSemantics(label: 'Imperial', isButton: true, isSelected: true, hasSelectedState: true, hasEnabledState: true, isEnabled: true, isInMutuallyExclusiveGroup: true, isFocusable: true, hasFocusAction: true));
+    await tester.tap(find.text('At the lift'));
+    await tester.tap(find.byType(SquareIconButton));
+    expect(taps, 2);
+    expect(tester.getSize(find.byType(SquareIconButton)), const Size(48, 48));
+    expect(find.bySemanticsLabel('Follow me'), findsOneWidget);
+    expect(tester.getSemantics(find.byType(ProgressBar)), matchesSemantics(label: 'Download', value: '40%'));
+    expect(Avatar.initialsOf('max kendall'), 'MK');
+    expect(Avatar.initialsOf('Samantha'), 'S');
+    expect(Avatar.initialsOf('  '), '?');
+    handle.dispose();
+  });
 
   testWidgets('tappable surfaces are buttons to a screen reader and respond to taps', (tester) async {
     final handle = tester.ensureSemantics();

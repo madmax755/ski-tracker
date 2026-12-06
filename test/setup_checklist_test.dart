@@ -30,7 +30,8 @@ void main() {
       expect((s.toFix, s.toCheck, s.outstanding), (0, 0, 0));
       expect(s.ready, isTrue);
       expect(s.complete, isTrue);
-      expect(s.label, 'All set');
+      expect(s.label, 'Ready');
+      expect(s.verdict, 'READY');
       expect(s.headline, 'Ready to record all day');
     });
 
@@ -52,7 +53,7 @@ void main() {
       expect(always.state, CheckState.recommended);
       expect(always.optional, isTrue);
       expect(always.fix, FixAction.requestAlwaysLocation);
-      expect(list.summary.label, 'All set');
+      expect(list.summary.label, 'Ready');
     });
 
     test('by-hand steps of the maker count until they are ticked off', () {
@@ -74,7 +75,7 @@ void main() {
       expect(half.manual.last.state, CheckState.done);
 
       final done = build(phone, confirmed: {'lock-recents', 'background-activity', 'something-else'});
-      expect(done.summary.label, 'All set');
+      expect(done.summary.label, 'Ready');
       expect(done.summary.complete, isTrue);
     });
 
@@ -310,7 +311,7 @@ void main() {
       expect(app.settings.setupConfirmed, {'background-activity', 'lock-recents'});
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getStringList('setupConfirmed'), ['background-activity', 'lock-recents']);
-      await reveal(tester, find.text('ALL SET'), up: true);
+      await reveal(tester, find.text('READY'), up: true);
       expect(find.text('Ready to record all day'), findsOneWidget);
 
       await reveal(tester, find.text('2 OF 2'));
@@ -332,7 +333,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await settle(tester);
       expect(find.text('Ready to record all day'), findsOneWidget);
-      expect(find.text('ALL SET'), findsOneWidget);
+      expect(find.text('READY'), findsOneWidget);
       await reveal(tester, find.text('ON THIS PHONE'));
     });
 
@@ -387,7 +388,7 @@ void main() {
             : fakePhone(manufacturer: maker, model: 'A long model name', os: 'Android 15', granted: false, battery: false, notifications: false));
         await pumpScreen(tester, const SetupScreen());
         expect(tester.takeException(), isNull);
-        for (int i = 0; i < 14; i++) {
+        for (int i = 0; i < 20; i++) {
           await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
           await tester.pump(const Duration(milliseconds: 100));
           expect(tester.takeException(), isNull, reason: 'after scroll $i');

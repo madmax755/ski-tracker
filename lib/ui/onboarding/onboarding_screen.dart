@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/app.dart';
@@ -111,7 +113,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
 
   void _onPageChanged(int page) {
     if (_page == _namePage && page != _namePage) _saveName();
+    // Having seen the background page here, the user has been walked through
+    // the checklist: the Track screen will not open it again after START.
+    if (page == _backgroundPage) unawaited(_rememberSetupSeen());
     setState(() => _page = page);
+  }
+
+  Future<void> _rememberSetupSeen() async {
+    try {
+      await App.instance.settings.setSetupSeen();
+    } catch (_) {
+      // Not stored: the checklist is offered once more after the first START.
+    }
   }
 
   /// Whether the page on screen has a request that is still open.

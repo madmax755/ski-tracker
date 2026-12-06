@@ -143,10 +143,9 @@ class _FixButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onPressed = busy ? null : this.onPressed;
     return primary
-        ? PrimaryButton(label: label, expand: false, color: color, onPressed: onPressed)
-        : SecondaryButton(label: label, expand: false, onPressed: onPressed);
+        ? PrimaryButton(label: label, expand: false, color: color, busy: busy, onPressed: onPressed)
+        : SecondaryButton(label: label, expand: false, busy: busy, onPressed: onPressed);
   }
 }
 

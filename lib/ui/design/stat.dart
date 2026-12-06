@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'animated_number.dart';
+import 'fit.dart';
 import 'panel.dart';
 import 'tokens.dart';
 
@@ -202,8 +203,14 @@ class _StatBody extends StatelessWidget {
                 Icon(icon, size: iconSize, color: color ?? AppColors.textDim),
                 const SizedBox(width: 6),
               ],
+              // A long label shrinks before it is cut ("LIFT VERTICAL" in a
+              // narrow tile at a large text size).
               Flexible(
-                child: Text(label.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: labelStyle),
+                child: ShrinkToFit(
+                  alignment: center ? Alignment.center : Alignment.centerLeft,
+                  child: Text(label.toUpperCase(),
+                      maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: labelStyle),
+                ),
               ),
             ],
           ),
@@ -387,10 +394,13 @@ class SplitBar extends StatelessWidget {
                                 width: 8, height: 8, decoration: BoxDecoration(color: p.color, shape: BoxShape.circle)),
                             const SizedBox(width: 6),
                             Flexible(
-                              child: Text(p.label.toUpperCase(),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppType.label.copyWith(fontSize: 12, letterSpacing: 1)),
+                              child: ShrinkToFit(
+                                child: Text(p.label.toUpperCase(),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppType.label.copyWith(fontSize: 12, letterSpacing: 1)),
+                              ),
                             ),
                           ],
                         ),

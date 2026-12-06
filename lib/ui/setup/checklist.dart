@@ -89,18 +89,30 @@ class ChecklistSummary {
   /// Everything outstanding, whoever has to check it.
   int get outstanding => toFix + toCheck;
 
-  /// Short status for a row or a pill: "All set", "2 things to fix",
-  /// "1 setting to check".
+  /// Short status for a row: "Ready", "2 things to fix", "1 setting to
+  /// check".
   String get label {
     if (toFix > 0) return toFix == 1 ? '1 thing to fix' : '$toFix things to fix';
     if (toCheck > 0) return toCheck == 1 ? '1 setting to check' : '$toCheck settings to check';
-    return 'All set';
+    return 'Ready';
   }
+
+  /// The verdict in a word or three, for the pill on the Track screen and on
+  /// the checklist: the same word in both places.
+  String get verdict {
+    if (toFix > 0) return 'NOT READY YET';
+    if (toCheck > 0) return 'NEARLY READY';
+    return 'READY';
+  }
+
+  /// What is left by hand, as a line: "2 phone settings to check by hand".
+  String get toCheckLine =>
+      toCheck == 1 ? '1 phone setting to check by hand' : '$toCheck phone settings to check by hand';
 
   /// The headline at the top of the checklist.
   String get headline {
     if (toFix > 0) return label;
-    if (toCheck > 0) return toCheck == 1 ? '1 phone setting to check by hand' : '$toCheck phone settings to check by hand';
+    if (toCheck > 0) return toCheckLine;
     return 'Ready to record all day';
   }
 

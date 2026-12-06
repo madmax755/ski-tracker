@@ -3,7 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/main.dart';
+import 'package:skitracker/services/permissions.dart';
 import 'package:skitracker/ui/live_strip.dart';
+import 'package:skitracker/ui/setup/checklist.dart';
+import 'package:skitracker/ui/setup_screen.dart';
 import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/track_screen.dart';
 import 'package:skitracker/ui/widgets.dart';
@@ -20,7 +23,8 @@ void main() {
     addTearDown(tester.view.reset);
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    mockLocationReady(tester);
+    // Everything granted, unless the test has already set up its own phone.
+    if (Permissions.fake == null) mockLocationReady(tester);
     final app = await makeTrackApp(tester, fonts: false);
     await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const HomeShell()));
     await tester.pump(const Duration(milliseconds: 300));
@@ -98,6 +102,80 @@ void main() {
     expect(find.text('TODAY'), findsOneWidget);
     expect(find.text('RUNS'), findsNothing);
     expect(find.textContaining('km/h'), findsNothing);
+  });
+
+  testWidgets('the ready panel says what the checklist says, in its words', (tester) async {
+    final phone = mockLocationReady(tester, battery: false, manufacturer: 'OnePlus');
+    final app = await pumpShell(tester);
+    final summary = ChecklistSummary.of(phone.status, phone.device, confirmed: app.app.settings.setupConfirmed);
+    expect(summary.toFix, 1);
+    expect(find.text(summary.verdict), findsOneWidget);
+    expect(find.text('NOT READY YET'), findsOneWidget);
+    expect(find.text(summary.headline), findsOneWidget);
+    expect(find.text('Turn off battery optimisation'), findsOneWidget);
+    expect(find.text(summary.toCheckLine), findsOneWidget);
+    expect(find.text('Location on, precise'), findsOneWidget);
+    expect(find.text('Keeps recording with the screen off'), findsNothing);
+
+    // The line leads to the checklist, which gives the same verdict.
+    await tester.tap(find.text('Turn off battery optimisation'));
+    await settle(tester);
+    expect(find.byType(SetupScreen), findsOneWidget);
+    expect(find.text('NOT READY YET'), findsOneWidget);
+    expect(find.text(summary.headline), findsOneWidget);
+  });
+
+  testWidgets('by-hand phone settings left: nearly ready, and ready once they are ticked off', (tester) async {
+    final phone = mockLocationReady(tester, manufacturer: 'OnePlus');
+    final app = await pumpShell(tester);
+    expect(find.text('NEARLY READY'), findsOneWidget);
+    expect(find.text('Ready when you are'), findsOneWidget);
+    expect(find.text('2 phone settings to check by hand'), findsOneWidget);
+    final list = RecordingChecklist.build(status: phone.status, device: phone.device);
+    for (final step in list.manual) {
+      await tester.runAsync(() => app.app.settings.setSetupConfirmed(step.id, true));
+    }
+    await settle(tester);
+    expect(find.text('READY'), findsOneWidget);
+    expect(find.textContaining('to check by hand'), findsNothing);
+  });
+
+  testWidgets('first START opens the checklist once for someone who has not seen it, never after the introduction',
+      (tester) async {
+    mockLocationReady(tester, battery: false);
+    final app = await pumpShell(tester);
+    final tracking = app.tracking as LiveTracking;
+    expect(app.app.settings.setupSeen, isFalse);
+    await tester.tap(find.text('START'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    expect(tracking.starts, 1);
+    expect(find.byType(SetupScreen), findsOneWidget);
+    expect(app.app.settings.setupSeen, isTrue);
+    await tester.pageBack();
+    await settle(tester);
+    // Still recording, and the open item stays in sight on the Track screen.
+    expect(find.text('Turn off battery optimisation'), findsOneWidget);
+    expect(find.text('FIX'), findsOneWidget);
+
+    await tester.runAsync(() => tracking.stop());
+    await settle(tester);
+    await tester.tap(find.text('START'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    expect(tracking.starts, 2);
+    expect(find.byType(SetupScreen), findsNothing);
+  });
+
+  testWidgets('first START with everything in order opens nothing', (tester) async {
+    mockLocationReady(tester);
+    final app = await pumpShell(tester);
+    await tester.tap(find.text('START'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    expect((app.tracking as LiveTracking).starts, 1);
+    expect(find.byType(SetupScreen), findsNothing);
+    expect(find.text('STOP'), findsOneWidget);
   });
 
   testWidgets('idle with earlier recordings today shows today\'s totals', (tester) async {

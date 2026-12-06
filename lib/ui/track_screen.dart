@@ -1,5 +1,3 @@
-import 'dart:io' show Platform;
-
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +11,7 @@ import '../services/recorder.dart';
 import '../services/tracking_service.dart';
 import 'conditions_card.dart';
 import 'day_screen.dart';
+import 'setup/checklist.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -33,6 +32,7 @@ enum _Leg { none, lift, run }
 
 class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
   ReliabilityStatus? _status;
+  DeviceIdentity? _device;
   bool _busy = false;
 
   /// The most recent earlier day with data: shown before recording when
@@ -107,7 +107,22 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
 
   Future<void> _refreshStatus() async {
     final s = await Permissions.check();
-    if (mounted) setState(() => _status = s);
+    final d = await Permissions.device();
+    if (mounted) {
+      setState(() {
+        _status = s;
+        _device = d;
+      });
+    }
+  }
+
+  /// The background checklist for this phone as it stands: the same list the
+  /// checklist screen and the Settings row are built from, so the three
+  /// cannot disagree. Null while the phone is still being asked.
+  RecordingChecklist? get _checklist {
+    final status = _status, device = _device;
+    if (status == null || device == null) return null;
+    return RecordingChecklist.build(status: status, device: device, confirmed: App.instance.settings.setupConfirmed);
   }
 
   Future<void> _loadLastDay() async {
@@ -161,8 +176,12 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
           showSnack(context, app.tracking.gpsProblem ?? 'Could not start recording.');
       }
       await _refreshStatus();
-      // First recording: walk through the background-reliability checklist once.
-      if (failure == null && mounted && !app.settings.setupSeen && !(_status?.allGood ?? true)) {
+      // First recording by someone who has not been through the checklist
+      // (the introduction shows it; an older install or a skipped
+      // introduction has not): open it once, and only when something on it
+      // is still open. After that the warning on this screen is enough.
+      final summary = _checklist?.summary;
+      if (failure == null && mounted && !app.settings.setupSeen && summary != null && !summary.complete) {
         await app.settings.setSetupSeen();
         if (mounted) await _openSetup();
       }
@@ -197,8 +216,8 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
   // One key, so the card keeps its state as it moves when recording starts.
   final _conditionsKey = GlobalKey();
 
-  Widget _conditions(App app) =>
-      ConditionsCard(key: _conditionsKey, service: app.weather, place: WeatherPlace.threeValleys);
+  Widget _conditions(App app, {required bool brief}) =>
+      ConditionsCard(key: _conditionsKey, service: app.weather, place: WeatherPlace.threeValleys, brief: brief);
 
   @override
   Widget build(BuildContext context) {
@@ -210,9 +229,18 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
         final recording = tracking.isRecording;
         final day = tracking.todayAnalysis;
         final activity = tracking.activity;
-        final status = _status;
-        final readiness = _Readiness.of(status, _sharingNote(app));
+        final checklist = _checklist;
+        final readiness = _Readiness.of(checklist, _sharingNote(app));
+        final toFix = [
+          if (checklist != null)
+            for (final c in checklist.checks)
+              if (c.state == CheckState.needsAction && !c.optional) c,
+        ];
         final now = NowState.from(tracking.live, activity, DateTime.now().millisecondsSinceEpoch);
+        // A short screen (a small phone, or a large text size on any phone):
+        // say less, so that the state, the forecast and the last day are
+        // all in sight above START without scrolling.
+        final short = MediaQuery.sizeOf(context).height / ReadoutScale.of(context) < 700;
         // The dock floats over the end of the list; leave room for it.
         final dockHeight = recording ? _Dock.stopHeight : _Dock.startHeight;
         return SafeArea(
@@ -227,14 +255,22 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   ],
                   // While recording, a setup problem can silently end the day:
                   // keep it in sight. Before recording it is part of the panel.
-                  if (recording && status != null && !status.allGood) ...[
-                    InlineBanner(tone: BannerTone.warning, title: _setupWarning(status), onTap: _openSetup),
+                  if (recording && toFix.isNotEmpty) ...[
+                    InlineBanner(
+                      tone: BannerTone.warning,
+                      title: toFix.length == 1 ? toFix.first.title : checklist!.summary.label,
+                      message: toFix.length == 1
+                          ? 'Until then, this recording may stop in your pocket.'
+                          : 'Until they are fixed, this recording may stop in your pocket.',
+                      onTap: _openSetup,
+                      actionLabel: 'Fix',
+                    ),
                     const SizedBox(height: Space.sm + 2),
                   ],
                   GlassPanel(
                     tint: recording
                         ? (_findingGps(tracking) ? AppColors.warning : activityColor(activity))
-                        : (readiness.blocked ? AppColors.warning : null),
+                        : (readiness.blocked || readiness.warned ? AppColors.warning : null),
                     glow: recording,
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
                     child: SwapFade(
@@ -245,6 +281,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                               key: const ValueKey('ready'),
                               readiness: readiness,
                               today: day.stats,
+                              compact: short,
                               onFix: _openSetup,
                             ),
                     ),
@@ -257,7 +294,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   // know; once skiing it gives way to the day's numbers.
                   if (!recording && app.weather.enabled) ...[
                     const SizedBox(height: Space.sm + 2),
-                    _conditions(app),
+                    _conditions(app, brief: short),
                   ],
                   const SizedBox(height: Space.lg + 2),
                   if (!recording && day.stats.isEmpty && _lastDay != null)
@@ -266,7 +303,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                     _Today(stats: day.stats, recording: recording),
                   if (recording && app.weather.enabled) ...[
                     const SizedBox(height: Space.sm),
-                    _conditions(app),
+                    _conditions(app, brief: short),
                   ],
                 ],
               ),
@@ -295,18 +332,6 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     final group = app.friends.engine.groupName ?? creds.groupName;
     return app.settings.sharingEnabled ? 'Position shared with $group while recording' : 'Position sharing is paused';
   }
-
-  String _setupWarning(ReliabilityStatus s) {
-    if (!s.locationServiceOn) return 'Location is switched off';
-    if (!s.locationGranted) return 'Location permission needed';
-    if (!s.batteryUnrestricted) {
-      return Platform.isAndroid
-          ? 'Battery optimisation may stop recording when the screen is off. Tap to fix.'
-          : 'Background setup incomplete. Tap to fix.';
-    }
-    if (!s.preciseLocation) return 'Precise location is off. Tap to fix.';
-    return 'Notifications are off: the recording notification is hidden. Tap to fix.';
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -323,59 +348,77 @@ class _Check {
 }
 
 /// What the ready panel says: is everything set for a day in the pocket?
+/// A reading of the background checklist ([RecordingChecklist]), in its
+/// words: open items are listed by the titles they have there.
 class _Readiness {
   final List<_Check> checks;
 
+  /// The checklist's count of what is left; null while still asking.
+  final ChecklistSummary? summary;
+  const _Readiness(this.checks, this.summary);
+
   /// Still asking the system.
-  final bool pending;
-  const _Readiness(this.checks, {this.pending = false});
+  bool get pending => summary == null;
 
   /// Recording cannot work at all until this is fixed.
   bool get blocked => checks.any((c) => c.level == _Level.block);
-  bool get warned => checks.any((c) => c.level == _Level.warn);
 
-  static _Readiness of(ReliabilityStatus? s, String? sharing) {
+  /// Something the app can see is wrong.
+  bool get warned => (summary?.toFix ?? 0) > 0;
+
+  static _Readiness of(RecordingChecklist? list, String? sharing) {
     final share = [if (sharing != null) _Check(_Level.note, sharing)];
-    if (s == null) return _Readiness([const _Check(_Level.note, 'Checking location and permissions…'), ...share], pending: true);
-    final _Check location;
-    if (!s.locationServiceOn) {
-      location = const _Check(_Level.block, 'Location is switched off', fixable: true);
-    } else if (!s.locationGranted) {
-      location = const _Check(_Level.note, 'Location access is asked when you press START', fixable: true);
-    } else if (!s.preciseLocation) {
-      location = const _Check(_Level.warn, 'Precise location is off', fixable: true);
-    } else {
-      location = const _Check(_Level.ok, 'Location on, precise');
+    if (list == null) {
+      return _Readiness([const _Check(_Level.note, 'Checking location and permissions…'), ...share], null);
     }
-    final _Check background;
-    if (!s.batteryUnrestricted) {
-      background = const _Check(_Level.warn, 'Battery optimisation may stop recording in your pocket', fixable: true);
-    } else if (!s.notificationsGranted) {
-      background = const _Check(_Level.warn, 'Notifications are off: the recording notification is hidden', fixable: true);
-    } else {
-      background = const _Check(_Level.ok, 'Keeps recording with the screen off');
+    final summary = list.summary;
+    bool open(CheckItem c) => c.state == CheckState.needsAction && !c.optional;
+    final lines = <_Check>[
+      for (final c in list.checks)
+        if (open(c))
+          switch (c.id) {
+            'location-on' => _Check(_Level.block, c.title, fixable: true),
+            // START asks for it: not yet a fault.
+            'location-permission' when c.fix == FixAction.requestLocation =>
+              _Check(_Level.warn, '${c.title}: asked when you press START', fixable: true),
+            _ => _Check(_Level.warn, c.title, fixable: true),
+          },
+    ];
+    // What is in order, in two lines rather than one per check.
+    const location = {'location-on', 'location-permission'};
+    if (!list.checks.any((c) => location.contains(c.id) && open(c))) {
+      lines.add(const _Check(_Level.ok, 'Location on, precise'));
     }
-    return _Readiness([location, background, ...share]);
+    if (!list.checks.any((c) => !location.contains(c.id) && open(c))) {
+      lines.add(const _Check(_Level.ok, 'Keeps recording with the screen off'));
+    }
+    if (summary.toCheck > 0) lines.add(_Check(_Level.note, summary.toCheckLine, fixable: true));
+    return _Readiness([...lines, ...share], summary);
   }
 }
 
 class _ReadyPanel extends StatelessWidget {
   final _Readiness readiness;
   final DayStats today;
+
+  /// On a short screen: only the lines that ask for something.
+  final bool compact;
   final VoidCallback onFix;
-  const _ReadyPanel({super.key, required this.readiness, required this.today, required this.onFix});
+  const _ReadyPanel({super.key, required this.readiness, required this.today, required this.compact, required this.onFix});
 
   @override
   Widget build(BuildContext context) {
     final r = readiness;
     final String headline;
     final String detail;
+    final summary = r.summary;
     if (r.blocked) {
       headline = 'Turn location on to record';
-      detail = 'GPS is switched off on this phone. Nothing can be recorded until it is back on.';
-    } else if (r.warned) {
-      headline = 'Ready, with one thing to fix';
-      detail = 'You can start now, but the recording may stop when the screen goes dark.';
+      detail = 'Location is switched off on this phone. Nothing can be recorded without GPS.';
+    } else if (summary != null && summary.toFix > 0) {
+      // The checklist's own words.
+      headline = summary.headline;
+      detail = summary.detail;
     } else if (!today.isEmpty) {
       final runs = today.runCount == 1 ? '1 run' : '${today.runCount} runs';
       headline = 'Ready for more';
@@ -384,6 +427,11 @@ class _ReadyPanel extends StatelessWidget {
       headline = 'Ready when you are';
       detail = 'Press START, then put the phone away. Lifts and runs are worked out for you.';
     }
+    // The green ticks are reassurance; where room is short the pill says it.
+    final lines = [
+      for (final c in r.checks)
+        if (!compact || c.level != _Level.ok) c,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -397,9 +445,18 @@ class _ReadyPanel extends StatelessWidget {
                     ? const Pill(
                         label: 'LOCATION OFF', icon: Icons.location_off, color: AppColors.warning, size: PillSize.large)
                     : Pill(
-                        label: 'READY',
-                        icon: r.pending || r.warned ? Icons.radio_button_unchecked : Icons.check_circle_outline,
-                        color: r.pending || r.warned ? AppColors.idle : AppColors.start,
+                        // The checklist's verdict, word for word.
+                        label: summary?.verdict ?? 'READY',
+                        icon: r.warned
+                            ? Icons.error
+                            : (summary?.complete ?? false)
+                                ? Icons.check_circle_outline
+                                : Icons.radio_button_unchecked,
+                        color: r.warned
+                            ? AppColors.warning
+                            : (summary?.complete ?? false)
+                                ? AppColors.start
+                                : AppColors.idle,
                         size: PillSize.large,
                       ),
               ),
@@ -414,10 +471,13 @@ class _ReadyPanel extends StatelessWidget {
         Text(headline, style: AppType.title),
         const SizedBox(height: Space.xs),
         Text(detail, style: AppType.body.copyWith(color: AppColors.textDim)),
-        const SizedBox(height: Space.md + 2),
-        const Hairline(),
-        const SizedBox(height: Space.sm),
-        for (final c in r.checks) _CheckRow(check: c, onTap: c.fixable ? onFix : null),
+        if (lines.isNotEmpty) ...[
+          const SizedBox(height: Space.md + 2),
+          const Hairline(),
+          const SizedBox(height: Space.sm),
+          for (final c in lines) _CheckRow(check: c, onTap: c.fixable ? onFix : null),
+        ] else
+          const SizedBox(height: Space.xs),
       ],
     );
   }

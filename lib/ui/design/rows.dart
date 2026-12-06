@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'fit.dart';
 import 'haptics.dart';
 import 'panel.dart';
 import 'tokens.dart';
@@ -22,10 +23,59 @@ class SectionHeader extends StatelessWidget {
       child: Padding(
         padding: padding,
         child: ReadoutScale(
-          // The title takes what it needs, the rule whatever is left; a long
-          // trailing read-out gives way before the title does.
-          child: LayoutBuilder(
-            builder: (context, outer) => Row(
+          // The title takes what it needs, the rule whatever is left. When
+          // title and trailing read-out do not fit on one line, the read-out
+          // moves under the title rather than either being cut.
+          child: LayoutBuilder(builder: (context, outer) {
+            final trailing = this.trailing;
+            final trailingStyle = AppType.monoLabel.copyWith(letterSpacing: 1);
+            const tick = 3 + Space.sm;
+            if (outer.maxWidth.isFinite) {
+              double width(String text, TextStyle style) {
+                final painter = TextPainter(
+                  text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+                  maxLines: 1,
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                )..layout();
+                final w = painter.width;
+                painter.dispose();
+                return w;
+              }
+
+              final needed = tick + width(title, AppType.overline) + (trailing == null ? 0 : Space.md + width(trailing, trailingStyle));
+              if (needed > outer.maxWidth) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Level with the first line of the title.
+                    SizedBox(
+                      height: MediaQuery.textScalerOf(context).scale(AppType.overline.fontSize!) *
+                          (AppType.overline.height ?? 1.2),
+                      child: Center(child: Container(width: 3, height: 14, color: AppColors.accent)),
+                    ),
+                    const SizedBox(width: Space.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.overline),
+                          if (trailing != null) ...[
+                            const SizedBox(height: Space.xxs),
+                            ShrinkToFit(
+                              child: Text(trailing,
+                                  maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: trailingStyle),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }
+            }
+            return Row(
               children: [
                 Container(width: 3, height: 14, color: AppColors.accent),
                 const SizedBox(width: Space.sm),
@@ -47,15 +97,12 @@ class SectionHeader extends StatelessWidget {
                   const SizedBox(width: Space.md),
                   ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: outer.maxWidth * 0.5),
-                    child: Text(trailing!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppType.monoLabel.copyWith(letterSpacing: 1)),
+                    child: Text(trailing, maxLines: 1, overflow: TextOverflow.ellipsis, style: trailingStyle),
                   ),
                 ],
               ],
-            ),
-          ),
+            );
+          }),
         ),
       ),
     );

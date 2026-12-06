@@ -233,12 +233,12 @@ class _SummaryPanel extends StatelessWidget {
     // do not call that ready.
     final doubt = interrupted && s.toFix == 0;
     final (String pill, IconData icon, Color color) = s.toFix > 0
-        ? ('NOT READY YET', Icons.error, AppColors.warning)
+        ? (s.verdict, Icons.error, AppColors.warning)
         : doubt
             ? ('CHECK AGAIN', Icons.history, AppColors.idle)
             : s.toCheck > 0
-                ? ('NEARLY READY', Icons.radio_button_unchecked, AppColors.idle)
-                : ('ALL SET', Icons.check_circle_outline, AppColors.start);
+                ? (s.verdict, Icons.radio_button_unchecked, AppColors.idle)
+                : (s.verdict, Icons.check_circle_outline, AppColors.start);
     final headline = doubt ? 'Everything looks set' : s.headline;
     final detail = doubt
         ? 'But a recent recording was still interrupted. Go through the phone settings below once more.'
