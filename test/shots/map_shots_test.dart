@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/core/slope_status.dart';
 import 'package:skitracker/main.dart';
+import 'package:skitracker/services/app.dart';
+import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/ui/map/chrome.dart';
 import 'package:skitracker/ui/map/map_style.dart';
 import 'package:skitracker/ui/map/slope_view.dart';
@@ -38,6 +40,25 @@ void _realStatus(ShotApp s) {
     ...parseOpenPiste(File('test/fixtures/open_piste_les_menuires.json').readAsStringSync(), 'les-menuires', now),
     ...parseResortPage(File('test/fixtures/l3v_les_menuires.html').readAsStringSync(), 'les-menuires', now),
   ]);
+}
+
+/// Elevation tiles (`<z>/<x>/<y>.png`) for the relief and for heights: from
+/// TERRAIN_DIR, else a `terrain` folder beside TILE_DIR, kept apart so the
+/// other shots look as they always have.
+final String? _terrainDir = Platform.environment['TERRAIN_DIR'] ?? (tileDir == null ? null : '${File(tileDir!).parent.path}/terrain');
+
+class _TerrainTiles extends OfflineTiles {
+  _TerrainTiles(super.root);
+  @override
+  File fileFor(String layer, int z, int x, int y) =>
+      layer == terrainLayerName && _terrainDir != null ? File('$_terrainDir/$z/$x/$y.png') : super.fileFor(layer, z, x, y);
+}
+
+/// [s] with its tiles read through [_TerrainTiles].
+void _withTerrain(ShotApp s) {
+  final a = s.app;
+  App.forTesting(a.settings, a.db, a.tracking, a.friends, _TerrainTiles(s.tiles.root), a.downloader, a.pistes,
+      slopeStatus: a.slopeStatus, ratings: a.ratings, weather: a.weather, health: a.health);
 }
 
 /// The map read as if it were 15:50 at the resort: late in the ski day, when
@@ -168,6 +189,52 @@ void main() {
     await tapWay(ways.firstWhere((w) => w.name == 'Stade' && w.kind == MapWayKind.lift));
     await _snap(tester, 'map_card_lift_closed');
   }, skip: skipShots != null);
+
+  for (final size in const [Size(412, 892), Size(320, 568)]) {
+    testWidgets('map: a tapped piste says how long and how steep, a lift how far it climbs (${size.width.toInt()})',
+        (tester) async {
+      shotPhone(tester, size: size);
+      final s = await _app(tester, zoom: 14.4);
+      _withTerrain(s);
+      _realStatus(s);
+      _lateAfternoon();
+      final controller = MapController();
+      addTearDown(controller.dispose);
+      await pumpShot(tester,
+          Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true)));
+      final ways = s.app.pistes.index!.ways;
+      // Its middle, or else the point nearest its end that is on screen,
+      // clear of the edges and the legend.
+      Future<void> tapWay(MapWay w) async {
+        final c = w.coords;
+        final mid = (w.pointCount ~/ 2) * 2;
+        final places = [
+          LatLng(c[mid], c[mid + 1]),
+          for (int i = c.length - 4; i >= 0; i -= 2)
+            for (int k = 20; k > 0; k--)
+              LatLng(c[i] + (c[i + 2] - c[i]) * k / 20, c[i + 1] + (c[i + 3] - c[i + 1]) * k / 20),
+        ];
+        for (final p in places) {
+          final at = controller.camera.latLngToScreenOffset(p);
+          if (at.dx < 30 || at.dx > size.width - 30 || at.dy < 10 || at.dy > size.height - 140) continue;
+          await tester.tapAt(at + tester.getTopLeft(find.byType(SkiMap)));
+          return;
+        }
+        fail('${w.name} is not on screen');
+      }
+
+      final w = size.width.toInt();
+      // Bettex is drawn in ten pieces; one of them is tapped.
+      final piece = ways.firstWhere((w) => w.id == 107706609);
+      await tester.runAsync(() => s.app.ratings.rate('Bettex', piece.coords[0], piece.coords[1], 4));
+      await tapWay(piece);
+      await _snap(tester, 'map_card_piste_drop_$w');
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+      await tapWay(ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.lift));
+      await _snap(tester, 'map_card_lift_climb_$w');
+    }, skip: skipShots != null);
+  }
 
   testWidgets('map: how much of the valley is open, and when its lifts shut', (tester) async {
     shotPhone(tester);

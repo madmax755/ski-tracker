@@ -605,7 +605,7 @@ class MapInfoCard extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
                     child: Text(detail,
-                        maxLines: 2,
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: AppType.mono.copyWith(fontSize: 12.5, height: 1.3)),
                   ),

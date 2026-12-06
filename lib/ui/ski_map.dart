@@ -8,10 +8,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/motion_classifier.dart';
+import '../core/piste_chain.dart';
 import '../core/pistes.dart';
 import '../core/slope_status.dart';
+import '../core/terrain.dart';
 import '../data/settings.dart';
 import '../services/app.dart';
+import '../services/terrain_heights.dart';
 import '../services/tile_cache.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
@@ -323,7 +326,28 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
           index.nearest(at.latitude, at.longitude, MapWayKind.piste, maxDistanceM: reach, namedOnly: false);
     }
     if (!identical(way, _tapped)) setState(() => _tapped = way);
+    if (way != null) _lookUpVertical(way);
     widget.onMapTap?.call();
+  }
+
+  /// The whole piste [way] is a piece of (a lift is one piece).
+  PisteChain? _chainOf(MapWay way) {
+    final index = App.instance.pistes.index;
+    return index == null || way.isArea ? null : PisteChains.of(index).chainFor(way);
+  }
+
+  /// The drop of a tapped piste (or climb of a lift) from the elevation
+  /// tiles stored on the phone; the card shows it once it is known.
+  void _lookUpVertical(MapWay way) {
+    final chain = _chainOf(way);
+    if (chain == null) return;
+    final heights = TerrainHeights.of(_store);
+    if (heights.knownVertical(chain) != null) return;
+    heights.verticalOf(chain).then((v) {
+      if (v != null && mounted && identical(_tapped, way)) setState(() {});
+    }, onError: (Object _) {
+      // Without heights the card keeps to the length.
+    });
   }
 
   void _reportCoverage(MapCamera camera) {
@@ -632,14 +656,20 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     final lat = way.coords[mid], lon = way.coords[mid + 1];
     final colour = difficultyName(way.detail);
     // "Red piste", "Chairlift": the title of a way without a name, the
-    // detail line of one with. A lift is one line, end to end: its length is
-    // worth knowing (a piste is often cut into pieces, so it gets none).
+    // detail line of one with; then the length of the whole piste (all its
+    // pieces) or lift, and the drop or climb where the stored relief knows it.
     final kind = lift
         ? liftTypeName(way.detail)
         : way.detail == 'freeride'
             ? 'Ski route (not groomed)'
             : (colour.isEmpty ? 'Piste' : '$colour piste');
-    final length = lift && way.pointCount >= 2 ? '${formatDistance(wayLengthM(way))} $distanceUnit' : null;
+    final chain = _chainOf(way);
+    final facts = wayFactsLine(
+      kind: way.name.isEmpty ? '' : kind,
+      lift: lift,
+      lengthM: chain?.lengthM,
+      verticalM: chain == null ? null : TerrainHeights.of(_store).knownVertical(chain),
+    );
     final now = SlopeClock.minutes();
     final words = status == null ? null : slopeWording(status, now);
     // Old news is said to be old.
@@ -648,7 +678,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
       color: lift ? AppColors.lift : difficultyColor(way.detail),
       icon: lift ? Icons.cable : Icons.downhill_skiing,
       title: way.name.isEmpty ? kind : way.name,
-      detail: [if (way.name.isNotEmpty) kind, ?length].join(' · '),
+      detail: facts,
       badge: words?.badge,
       status: words?.detail,
       statusColor: words?.color,
