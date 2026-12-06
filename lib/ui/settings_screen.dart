@@ -1,19 +1,16 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../core/tile_math.dart';
-import '../data/settings.dart';
 import '../services/app.dart';
 import '../services/export.dart';
 import '../services/permissions.dart';
-import '../services/tile_cache.dart';
 import 'onboarding/onboarding_screen.dart';
 import 'settings/about.dart';
 import 'settings/advanced_screen.dart';
 import 'settings/altitude.dart';
 import 'settings/haptics_setting.dart';
+import 'settings/offline_maps_row.dart';
 import 'settings/setting_rows.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
@@ -120,6 +117,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 title: 'YOU',
                 children: [
                   ListRow(
+                    subtitleLines: 6,
                     leading: const Icon(Icons.badge_outlined),
                     title: 'Name',
                     subtitle: s.displayName.isEmpty ? 'Not set. Friends see it next to you on the map.' : s.displayName,
@@ -132,6 +130,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 children: [
                   _ChecklistRow(summary: _checklist, onTap: _openChecklist),
                   ListRow(
+                    subtitleLines: 6,
                     leading: const Icon(Icons.terrain),
                     title: 'Altitude',
                     subtitle: altitudeSummary(),
@@ -150,6 +149,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     onChanged: (v) => app.friends.setSharing(v),
                   ),
                   ListRow(
+                    subtitleLines: 6,
                     leading: const Icon(Icons.groups_outlined),
                     title: groupName ?? 'No group yet',
                     subtitle: groupName == null
@@ -159,14 +159,24 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   ),
                 ],
               ),
-              // ---- MAP ----------------------------------------------------
-              // Everything about map downloads is in _MapSection, on purpose:
-              // once OfflineMapsScreen exists, this whole widget becomes one
-              // "Offline maps" row that pushes it (see the note on the class).
-              const _MapSection(),
+              // Saving maps (and pistes) belongs to OfflineMapsScreen; map
+              // style and the piste overlay to the map's own layers sheet.
+              const SettingsGroup(
+                title: 'MAP',
+                footnote: 'Map style and the piste overlay are under the layers button on the map.',
+                children: [OfflineMapsRow()],
+              ),
               SettingsGroup(
                 title: 'DISPLAY AND FEEL',
                 children: [
+                  SwitchRow(
+                    icon: Icons.cloud_outlined,
+                    title: 'Mountain weather',
+                    subtitle: 'Conditions on the Track screen. Sends the ski area\'s position, rounded to about 1 km, '
+                        'to Open-Meteo.',
+                    value: s.weatherEnabled,
+                    onChanged: s.setWeatherEnabled,
+                  ),
                   SwitchRow(
                     icon: Icons.vibration,
                     title: 'Vibration',
@@ -174,10 +184,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     value: s.hapticsEnabled,
                     onChanged: (v) => setHapticsEnabled(s, v),
                   ),
-                  // CONDITIONS SWITCH GOES HERE: a SwitchRow for the weather
-                  // "Conditions" card (icon, title, subtitle, value, onChanged),
-                  // exactly like the one above.
-                  //
                   // UNITS GO HERE: a ListRow whose subtitle is the current
                   // choice (metric / imperial) and whose onTap opens a sheet.
                 ],
@@ -185,16 +191,17 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               const _DataSection(),
               SettingsGroup(
                 title: 'ABOUT',
-                footnote: 'Your tracks stay on this phone. Only your live position is sent to your group, '
-                    'and only while you are recording with sharing on.',
+                footnote: 'Your recorded days stay on this phone until you export them yourself.',
                 children: [
                   ListRow(
+                    subtitleLines: 6,
                     leading: const Icon(Icons.downhill_skiing),
                     title: appDisplayName,
                     subtitle: 'Free and private. No account, no adverts.',
                     value: _version,
                   ),
                   ListRow(
+                    subtitleLines: 6,
                     leading: const Icon(Icons.school_outlined),
                     title: 'How it works',
                     subtitle: 'The short introduction, again',
@@ -202,12 +209,21 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         .push(MaterialPageRoute<void>(builder: (route) => OnboardingScreen(onDone: () => Navigator.of(route).pop()))),
                   ),
                   ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.outbox_outlined),
+                    title: 'What leaves this phone',
+                    subtitle: 'Every server the app talks to, and what it tells them',
+                    onTap: () => showDataFlowsSheet(context, s),
+                  ),
+                  ListRow(
+                    subtitleLines: 6,
                     leading: const Icon(Icons.public),
                     title: 'Map and data credits',
-                    subtitle: 'OpenStreetMap, OpenSnowMap and others',
+                    subtitle: 'OpenStreetMap, Open-Meteo and others',
                     onTap: () => showCreditsSheet(context, baseTileUrl: s.baseTileUrl),
                   ),
                   ListRow(
+                    subtitleLines: 6,
                     leading: const Icon(Icons.description_outlined),
                     title: 'Open-source licences',
                     onTap: () => showAppLicences(context, version: _version),
@@ -217,6 +233,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               RowGroup(
                 children: [
                   ListRow(
+                    subtitleLines: 6,
                     leading: const Icon(Icons.tune),
                     title: 'Advanced',
                     subtitle: 'Friends server, map source, fixed altitude correction',
@@ -303,192 +320,6 @@ class _ChecklistRow extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// MAP
-//
-// TO SWAP AFTER THE OFFLINE-MAPS BRANCH MERGES: delete _MapSection and put
-// this in its place in SettingsScreen.build:
-//
-//   SettingsGroup(title: 'MAP', children: [
-//     SwitchRow(icon: Icons.layers_outlined, title: 'Piste overlay', ...),   // keep, from below
-//     ListRow(
-//       leading: const Icon(Icons.download_for_offline_outlined),
-//       title: 'Offline maps',
-//       onTap: () => Navigator.of(context)
-//           .push(MaterialPageRoute<void>(builder: (_) => const OfflineMapsScreen())),
-//     ),
-//   ]),
-//
-// Nothing outside this class touches the tile store, the downloader or the
-// piste service. The download flow itself is as it was.
-// ---------------------------------------------------------------------------
-
-class _MapSection extends StatefulWidget {
-  const _MapSection();
-
-  @override
-  State<_MapSection> createState() => _MapSectionState();
-}
-
-class _MapSectionState extends State<_MapSection> {
-  ({int files, int bytes})? _usage;
-
-  static const _minZoom = 11;
-  static const _maxZoom = 16;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshUsage();
-  }
-
-  Future<void> _refreshUsage() async {
-    final u = await App.instance.tiles.usage();
-    if (mounted) setState(() => _usage = u);
-  }
-
-  Future<void> _downloadArea() async {
-    final app = App.instance;
-    final layers = [
-      DownloadLayer('base', app.settings.baseTileUrl),
-      const DownloadLayer('pistes', pisteTileUrl),
-    ];
-    final count = AreaDownloader.tileCount(threeValleysBounds, _minZoom, _maxZoom, layers.length);
-    final ok = await confirm(
-      context,
-      title: 'Download Three Valleys?',
-      message: 'This fetches about $count map tiles (zoom $_minZoom–$_maxZoom, base map + piste overlay) '
-          'for Courchevel, Méribel, Les Menuires, Val Thorens and Orelle.\n\n'
-          'Expect roughly 80–150 MB and 15–25 minutes. Use Wi-Fi and keep the app open. '
-          'Downloads are throttled to be polite to the free tile servers; '
-          'tiles you already have are skipped, so you can stop and resume.',
-      action: 'Download',
-    );
-    if (!ok) return;
-    // Piste and lift names come along too (one small request).
-    if (app.pistes.index == null) _downloadPistes(silent: true);
-    await app.downloader.download(threeValleysBounds, _minZoom, _maxZoom, layers);
-    await _refreshUsage();
-    if (!mounted) return;
-    final p = app.downloader.progress;
-    showSnack(
-      context,
-      p.failed == 0 && !p.cancelled
-          ? 'Offline map ready (${p.downloaded} downloaded, ${p.skipped} already stored)'
-          : 'Stopped: ${p.downloaded} downloaded, ${p.failed} failed. Run it again to fetch the rest.',
-    );
-  }
-
-  Future<void> _downloadPistes({bool silent = false}) async {
-    try {
-      await App.instance.pistes.download();
-      if (mounted && !silent) showSnack(context, 'Piste and lift names updated');
-    } catch (e) {
-      if (mounted && !silent) showSnack(context, 'Could not fetch piste data: $e');
-    }
-  }
-
-  Future<void> _clearTiles() async {
-    final ok = await confirm(context,
-        title: 'Delete offline map?', message: 'All stored map tiles will be removed.', action: 'Delete', destructive: true);
-    if (!ok) return;
-    await App.instance.tiles.clear();
-    await _refreshUsage();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final app = App.instance;
-    return ListenableBuilder(
-      listenable: Listenable.merge([app.settings, app.downloader, app.pistes]),
-      builder: (context, _) {
-        final s = app.settings;
-        final dl = app.downloader;
-        final usage = _usage;
-        final stored = (usage?.files ?? 0) > 0;
-        return SettingsGroup(
-          title: 'MAP',
-          children: [
-            SwitchRow(
-              icon: Icons.layers_outlined,
-              title: 'Piste overlay',
-              subtitle: 'Pistes and lifts drawn on the map',
-              value: s.showPisteOverlay,
-              onChanged: s.setShowPisteOverlay,
-            ),
-            if (dl.isRunning)
-              _DownloadProgress(downloader: dl)
-            else
-              ListRow(
-                leading: const Icon(Icons.download_for_offline_outlined),
-                title: 'Download Three Valleys for offline',
-                subtitle: usage == null || !stored
-                    ? 'The map is also stored as you look at it'
-                    : 'Stored: ${usage.files} tiles, ${(usage.bytes / 1048576).toStringAsFixed(1)} MB',
-                onTap: _downloadArea,
-              ),
-            ListRow(
-              leading: app.pistes.busy ? const RowSpinner() : const Icon(Icons.signpost_outlined),
-              title: 'Piste and lift names',
-              subtitle: app.pistes.index == null
-                  ? 'Not downloaded yet. They put a name to each of your runs.'
-                  : '${app.pistes.pisteCount} pistes, ${app.pistes.liftCount} lifts'
-                      '${app.pistes.downloadedAt == null ? '' : ' · ${DateFormat('d MMM').format(app.pistes.downloadedAt!)}'}'
-                      ' · tap to update',
-              chevron: false,
-              onTap: app.pistes.busy ? null : _downloadPistes,
-            ),
-            ListRow(
-              leading: const Icon(Icons.delete_outline),
-              title: 'Delete offline map',
-              subtitle: stored ? 'Frees the space; the map loads again as you look at it' : 'Nothing stored',
-              enabled: !dl.isRunning && stored,
-              chevron: false,
-              onTap: _clearTiles,
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _DownloadProgress extends StatelessWidget {
-  final AreaDownloader downloader;
-  const _DownloadProgress({required this.downloader});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = downloader.progress;
-    final base = DefaultTextStyle.of(context).style;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 12, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Downloading Three Valleys… ${p.done} / ${p.total}',
-              style: base.merge(AppType.heading).copyWith(fontSize: 16)),
-          const SizedBox(height: Space.sm),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(value: p.total == 0 ? null : p.done / p.total, minHeight: 8),
-          ),
-          const SizedBox(height: Space.xs),
-          Row(
-            children: [
-              Expanded(
-                child: Text('${p.downloaded} new · ${p.skipped} stored · ${p.failed} failed',
-                    style: base.merge(AppType.caption).copyWith(fontSize: 13)),
-              ),
-              TextButton(onPressed: downloader.cancel, child: const Text('Stop')),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // YOUR DATA
 // ---------------------------------------------------------------------------
 
@@ -569,6 +400,7 @@ class _DataSectionState extends State<_DataSection> {
       title: 'YOUR DATA',
       children: [
         ListRow(
+          subtitleLines: 6,
           leading: _busy == 'export' ? const RowSpinner() : const Icon(Icons.archive_outlined),
           title: 'Export all days',
           subtitle: _exportProgress ?? 'One zip file with a GPX track for every recorded day, to keep or send',
@@ -577,6 +409,7 @@ class _DataSectionState extends State<_DataSection> {
           onTap: _busy == null ? _exportAll : null,
         ),
         ListRow(
+          subtitleLines: 6,
           leading: _busy == 'diagnostics' ? const RowSpinner() : const Icon(Icons.bug_report_outlined),
           title: 'Share diagnostics',
           subtitle: 'A text log of what the recorder did, to find out why a recording went wrong',

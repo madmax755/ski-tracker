@@ -60,6 +60,7 @@ class SwitchRow extends StatelessWidget {
     final onChanged = this.onChanged;
     return MergeSemantics(
       child: ListRow(
+        subtitleLines: 6,
         leading: Icon(icon),
         title: title,
         subtitle: subtitle,
