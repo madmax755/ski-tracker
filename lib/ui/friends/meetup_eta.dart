@@ -32,12 +32,18 @@ class SkiRoutes extends ChangeNotifier {
     if (!identical(_building, index)) {
       _building = index;
       final ways = index.ways;
-      Isolate.run(() => SkiGraph(ways)).then((g) {
+      // The work is a top-level function given only the ways: a closure
+      // written here would carry this object and its listeners along, which
+      // cannot be sent to another isolate.
+      void done(SkiGraph g) {
         SkiGraph.remember(index, g);
         if (identical(_building, index)) _building = null;
         notifyListeners();
-      }, onError: (Object _) {
-        if (identical(_building, index)) _building = null;
+      }
+
+      _graphOffThread(ways).then(done, onError: (Object _) {
+        // Never left waiting: built here instead, late but there.
+        done(SkiGraph(ways));
       });
     }
     return null;
@@ -76,6 +82,8 @@ class SkiRoutes extends ChangeNotifier {
     return route;
   }
 }
+
+Future<SkiGraph> _graphOffThread(List<MapWay> ways) => Isolate.run(() => SkiGraph(ways));
 
 enum EtaTone { calm, tight, late }
 
