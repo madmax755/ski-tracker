@@ -19,9 +19,12 @@ Prints one row per detected segment (lift / run / idle) and the day totals.
   --json               Machine-readable output instead of the table.
   --utc-offset +01:00  Show local times (default: the offset written in the
                        file, else the one in the expect file, else UTC).
-  --map <file>         Lift and piste lines (Overpass JSON): names the segments
-                       and checks detected lifts against the mapped lift lines.
+  --map <file>         Lift and piste lines (Overpass JSON): lifts are found
+                       with the help of the lift lines, segments are named and
+                       the lifts are checked against the lines.
                        <file>.map.json next to the GPX is used automatically.
+  --no-lift-lines      Classify as on a day without a map; the map then only
+                       names and checks.
   --fetch-map          Download that map data from Overpass for the area of
                        the track and save it as <file>.map.json.
   --expect <file>      Ground truth to check (format: test/corpus/README.md).
@@ -66,7 +69,7 @@ Future<String> _fetchMap(GpxImport gpx) async {
 
 Future<void> main(List<String> args) async {
   final files = <String>[];
-  bool json = false, fetch = false;
+  bool json = false, fetch = false, liftLines = true;
   String? mapPath, expectPath;
   Duration? offset;
   for (int i = 0; i < args.length; i++) {
@@ -87,6 +90,8 @@ Future<void> main(List<String> args) async {
         json = true;
       case '--fetch-map':
         fetch = true;
+      case '--no-lift-lines':
+        liftLines = false;
       case '--map':
         mapPath = value();
       case '--expect':
@@ -147,6 +152,7 @@ Future<void> main(List<String> args) async {
     final report = TrackReport.of(
       gpx,
       map: map,
+      liftLines: liftLines,
       utcOffset: offset ?? gpx.utcOffset ?? expect?.utcOffset ?? Duration.zero,
     );
     final problems = expect?.check(report);
