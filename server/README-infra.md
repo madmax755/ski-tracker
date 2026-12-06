@@ -101,3 +101,13 @@ the last five versions. To publish an already-cut Release without rebuilding, ru
 source** and pass the tag (for example `v1.0.3`).
 
 The directory is writable only by `ski-tracker-gha`. Do not point `/ios/` at `/opt/ski-tracker-server`.
+
+## CI runners
+
+| Job | Where | Labels |
+|------|--------|--------|
+| Android tests + APK, server tests | `action-runner` (100.92.207.53), user `ski-tracker-runner` | `self-hosted`, `ski-tracker-linux` |
+| iOS unsigned IPA | GitHub-hosted `macos-latest` | (GitHub-hosted) |
+| Deploy server, publish SideStore source | `server1`, user `ski-tracker-gha` | `self-hosted`, `server1`, `ski-tracker` |
+
+The action-runner box also hosts the Sterling (DealerOS) and Groundwork runners; do not change those. The ski-tracker runners are a separate user and separate directories under `/home/ski-tracker-runner`. Flutter 3.50.2, JDK 21 and the Android SDK live in `/opt/ski-tracker-ci` and are shared by the two `ski-tracker-linux` runners, with `PUB_CACHE` and `GRADLE_USER_HOME` there too so later builds stay warm.

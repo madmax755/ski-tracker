@@ -2,7 +2,11 @@ name: Build
 
 # Every push to main, pull request and manual run builds and tests everything.
 # A pushed tag vX.Y.Z, or Run workflow with a tag filled in, also publishes a GitHub Release
-# with the signed arm64 APK, the signed universal APK and the unsigned IPA.
+# with the signed arm64 APK, the signed universal APK and the unsigned IPA, and updates the
+# SideStore source on server1.
+# Android builds and server tests run on repo-scoped self-hosted runners on action-runner
+# (label ski-tracker-linux). The iOS IPA still builds on GitHub-hosted macOS. Deploying the
+# server and publishing the iOS source stay on server1's runner, which has local access.
 on:
   push:
     branches: [main]
@@ -70,7 +74,9 @@ jobs:
 
   android:
     name: Android (tests + APK)
-    runs-on: ubuntu-latest
+    # Repo-scoped self-hosted runners on the action-runner box, with Flutter,
+    # JDK 21 and the Android SDK cached under /opt/ski-tracker-ci.
+    runs-on: [self-hosted, ski-tracker-linux]
     timeout-minutes: 45
     outputs:
       build_name: ${{ steps.version.outputs.build_name }}
@@ -81,16 +87,14 @@ jobs:
         id: version
         run: tool/ci_version.sh
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+      - name: Check preinstalled toolchain
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=${JAVA_HOME:-}"
+          echo "ANDROID_HOME=${ANDROID_HOME:-}"
+          java -version
+          flutter --version
+          test -x "${ANDROID_HOME:?}/platform-tools/adb"
 
       - run: flutter pub get
       - run: flutter analyze
@@ -157,13 +161,11 @@ jobs:
 
   server:
     name: Server tests
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ski-tracker-linux]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - run: node --test server/test/*.test.js
+      - run: /usr/bin/node --test server/test/*.test.js
 
   release:
     name: GitHub Release

@@ -199,6 +199,8 @@ node --test server/test/*.test.js
 demand (*Run workflow*, any branch): the unsigned IPA, the tests, the arm64 and universal APKs, and
 the server tests.
 
+CI: Android tests and APKs, and the server tests, run on self-hosted runners on the `action-runner` box (`ski-tracker-linux`). The iOS IPA still builds on GitHub's macOS runners. Server deploys and the SideStore source publish stay on server1. See [server/README-infra.md](server/README-infra.md).
+
 **Cutting a release** (one line):
 
 ```sh
