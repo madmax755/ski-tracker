@@ -61,6 +61,9 @@ class AppSettings extends ChangeNotifier {
   bool geoidOffsetIsManual = false;
   String baseTileUrl = defaultBaseTileUrl;
   bool showPisteOverlay = true;
+
+  /// Save the ski area on the map by itself where none is saved yet.
+  bool autoPisteMaps = true;
   bool setupSeen = false;
 
   /// Vibration feedback: button presses, and the double beat when a lift is
@@ -110,6 +113,7 @@ class AppSettings extends ChangeNotifier {
     geoidOffsetM = typedOffset ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
     baseTileUrl = _prefs.getString('baseTileUrl') ?? defaultBaseTileUrl;
     showPisteOverlay = _prefs.getBool('showPisteOverlay') ?? true;
+    autoPisteMaps = _prefs.getBool('autoPisteMaps') ?? true;
     setupSeen = _prefs.getBool('setupSeen') ?? false;
     hapticsEnabled = _prefs.getBool('hapticsEnabled') ?? true;
     onboardingSeen = _prefs.getBool('onboardingSeen');
@@ -212,6 +216,12 @@ class AppSettings extends ChangeNotifier {
   Future<void> setBaseTileUrl(String v) async {
     baseTileUrl = v.trim().isEmpty ? defaultBaseTileUrl : v.trim();
     await _prefs.setString('baseTileUrl', baseTileUrl);
+    notifyListeners();
+  }
+
+  Future<void> setAutoPisteMaps(bool v) async {
+    autoPisteMaps = v;
+    await _prefs.setBool('autoPisteMaps', v);
     notifyListeners();
   }
 

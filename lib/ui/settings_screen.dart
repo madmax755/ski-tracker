@@ -215,10 +215,20 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               ),
               // Saving maps (and pistes) belongs to OfflineMapsScreen; map
               // style and the piste overlay to the map's own layers sheet.
-              const SettingsGroup(
+              SettingsGroup(
                 title: 'MAP',
                 footnote: 'Map style and the piste overlay are under the layers button on the map.',
-                children: [OfflineMapsRow()],
+                children: [
+                  SwitchRow(
+                    icon: Icons.auto_awesome_outlined,
+                    title: 'Piste maps as you go',
+                    subtitle: 'Opening the map in a ski area that is not saved yet saves it by itself: '
+                        'pistes, lifts and relief, about 10 MB.',
+                    value: s.autoPisteMaps,
+                    onChanged: s.setAutoPisteMaps,
+                  ),
+                  const OfflineMapsRow(),
+                ],
               ),
               SettingsGroup(
                 title: 'FRIENDS',

@@ -11,6 +11,7 @@ import '../core/friends/models.dart';
 import '../core/motion_classifier.dart';
 import '../core/slope_status.dart';
 import '../services/app.dart';
+import '../services/auto_region.dart';
 import '../services/offline_regions.dart';
 import '../services/ratings.dart';
 import 'run_rating.dart';
@@ -123,6 +124,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     App.instance.tracking.removeListener(_onTracking);
     _changes.dispose();
     _cameraMoves?.cancel();
+    _auto.removeListener(_onAuto);
     _animator.dispose();
     _controller.dispose();
     super.dispose();
@@ -212,11 +214,46 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       return;
     }
     setState(() => _covered = covered);
+    _autoArea();
   }
 
   void _watchValley() {
-    _cameraMoves ??= _controller.mapEventStream.listen((e) => _setValley(e.camera.center));
+    _cameraMoves ??= _controller.mapEventStream.listen((e) {
+      _setValley(e.camera.center);
+      _autoArea();
+    });
     _setValley(_controller.camera.center);
+    _auto.addListener(_onAuto);
+    _autoArea();
+  }
+
+  late final AutoRegion _auto = AutoRegion.of();
+  DateTime? _autoAsked;
+
+  void _onAuto() {
+    if (mounted) setState(() {});
+  }
+
+  /// No pistes for what the map shows: save the ski area there by itself.
+  /// Where I am when that is what is missing, else the middle of a map
+  /// zoomed in far enough to mean a place rather than a country.
+  void _autoArea() {
+    if (_covered || !_shown || !_ready || !App.instance.settings.autoPisteMaps) return;
+    final now = DateTime.now();
+    if (_autoAsked != null && now.difference(_autoAsked!) < const Duration(seconds: 5)) return;
+    final pistes = App.instance.pistes;
+    final fix = App.instance.tracking.lastFix;
+    final camera = _controller.camera;
+    final LatLng at;
+    if (fix != null && !pistes.covers(fix.lat, fix.lon)) {
+      at = LatLng(fix.lat, fix.lon);
+    } else if (camera.zoom >= 12) {
+      at = camera.center;
+    } else {
+      return;
+    }
+    _autoAsked = now;
+    unawaited(_auto.consider(at.latitude, at.longitude));
   }
 
   void _setValley(LatLng at) {
@@ -581,7 +618,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                       MapPill(
                         icon: Icons.download_for_offline_outlined,
                         iconColor: AppColors.accent,
-                        label: 'Get piste map',
+                        label: _auto.busy || OfflineRegions.of().isDownloading ? 'Getting piste map…' : 'Get piste map',
                         onTap: _openOfflineMaps,
                       ),
                     if (showValley) ValleyStatusChip(areaId: valley, onTap: () => _openValley(valley)),

@@ -140,7 +140,8 @@ List<DataFlow> dataFlows(AppSettings s) => [
         purpose: 'Pistes and lifts',
         hosts: [for (final url in PisteService.overpassEndpoints) _host(url), _host(pisteTileUrl)],
         tells: 'The corners of an area when you save it in Offline maps, and the middle of the map when you look '
-            'for resorts there. Where no area is saved, the piste overlay is fetched square by square from '
+            'for resorts there. With "Piste maps as you go" on, the map does both by itself for a ski area that '
+            'is not saved yet, naming the spot rounded to about 5 km. Where no area is saved, the piste overlay is fetched square by square from '
             'OpenSnowMap, like the map.',
       ),
       DataFlow(
