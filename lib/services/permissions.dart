@@ -1,5 +1,7 @@
 import 'dart:io' show Platform;
 
+import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 
@@ -26,8 +28,65 @@ class ReliabilityStatus {
       locationServiceOn && locationGranted && preciseLocation && notificationsGranted && batteryUnrestricted;
 }
 
+/// Which phone this is, as far as the background checklist cares.
+class DeviceIdentity {
+  final bool android;
+  final bool ios;
+
+  /// As the phone reports them (`Build.MANUFACTURER`, `Build.BRAND`,
+  /// `Build.MODEL`); empty when unknown and on iOS.
+  final String manufacturer;
+  final String brand;
+  final String model;
+
+  /// "Android 15", "iOS 18.1"; empty when unknown.
+  final String os;
+
+  const DeviceIdentity({
+    required this.android,
+    required this.ios,
+    this.manufacturer = '',
+    this.brand = '',
+    this.model = '',
+    this.os = '',
+  });
+}
+
+/// The one-tap fixes of the background checklist.
+enum FixAction {
+  openLocationSettings,
+  requestLocation,
+
+  /// Location is allowed, but only approximately.
+  requestPreciseLocation,
+  requestNotifications,
+  requestBatteryExemption,
+  requestAlwaysLocation,
+  openAppSettings,
+}
+
+/// Stands in for the phone in widget tests and screenshot renders: what
+/// [Permissions.check] and [Permissions.device] answer, and a record of the
+/// fixes that were asked for. [onPerform] can change [status] in response.
+@visibleForTesting
+class PermissionsFake {
+  ReliabilityStatus status;
+  DeviceIdentity device;
+  final List<FixAction> performed = [];
+  void Function(FixAction action)? onPerform;
+  PermissionsFake({required this.status, required this.device, this.onPerform});
+}
+
 class Permissions {
+  /// Set in tests and screenshot renders; never in the app.
+  @visibleForTesting
+  static PermissionsFake? fake;
+
+  static DeviceIdentity? _device;
+
   static Future<ReliabilityStatus> check() async {
+    final fake = Permissions.fake;
+    if (fake != null) return fake.status;
     bool serviceOn = false;
     LocationPermission perm = LocationPermission.denied;
     bool precise = true;
@@ -56,6 +115,65 @@ class Permissions {
     );
   }
 
+  /// Which phone this is. Asked once and remembered; a plugin that fails or
+  /// hangs yields a phone of the right platform with no maker, never an error.
+  static Future<DeviceIdentity> device() async {
+    final fake = Permissions.fake;
+    if (fake != null) return fake.device;
+    final known = _device;
+    if (known != null) return known;
+    DeviceIdentity found = DeviceIdentity(android: Platform.isAndroid, ios: Platform.isIOS);
+    try {
+      final plugin = DeviceInfoPlugin();
+      if (Platform.isAndroid) {
+        final a = await plugin.androidInfo.timeout(const Duration(seconds: 4));
+        found = DeviceIdentity(
+          android: true,
+          ios: false,
+          manufacturer: a.manufacturer,
+          brand: a.brand,
+          model: a.model,
+          os: 'Android ${a.version.release}',
+        );
+        _device = found;
+      } else if (Platform.isIOS) {
+        final i = await plugin.iosInfo.timeout(const Duration(seconds: 4));
+        found = DeviceIdentity(
+            android: false, ios: true, model: i.utsname.machine, os: '${i.systemName} ${i.systemVersion}');
+        _device = found;
+      }
+    } catch (_) {
+      // Not remembered: the next call asks again.
+    }
+    return found;
+  }
+
+  /// Run one of the checklist's fixes. Never throws.
+  static Future<void> perform(FixAction action) async {
+    final fake = Permissions.fake;
+    if (fake != null) {
+      fake.performed.add(action);
+      fake.onPerform?.call(action);
+      return;
+    }
+    switch (action) {
+      case FixAction.openLocationSettings:
+        await openLocationSettings();
+      case FixAction.requestLocation:
+        await requestLocation();
+      case FixAction.requestPreciseLocation:
+        await requestPreciseLocation();
+      case FixAction.requestNotifications:
+        await requestNotifications();
+      case FixAction.requestBatteryExemption:
+        await requestBatteryExemption();
+      case FixAction.requestAlwaysLocation:
+        await requestAlwaysLocation();
+      case FixAction.openAppSettings:
+        await openAppSettings();
+    }
+  }
+
   static Future<void> requestLocation() async {
     try {
       final perm = await Geolocator.checkPermission();
@@ -64,6 +182,19 @@ class Permissions {
       } else {
         await Geolocator.requestPermission();
       }
+    } catch (_) {}
+  }
+
+  /// Location is allowed, but only approximately. Android offers the upgrade
+  /// in a prompt when asked again; if that changes nothing (or on iOS, where
+  /// the switch only exists in Settings) the app's settings page is opened.
+  static Future<void> requestPreciseLocation() async {
+    try {
+      if (Platform.isAndroid) {
+        await Geolocator.requestPermission();
+        if (await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.precise) return;
+      }
+      await Geolocator.openAppSettings();
     } catch (_) {}
   }
 
