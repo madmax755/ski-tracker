@@ -1,0 +1,225 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import '../../data/settings.dart';
+import '../../services/piste_service.dart';
+import '../../services/tile_cache.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+const appDisplayName = 'Ski Tracker';
+
+/// "1.0.1 (2)", or null when the platform will not say (widget tests).
+Future<String?> loadAppVersion() async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    if (info.version.isEmpty) return null;
+    return info.buildNumber.isEmpty ? info.version : '${info.version} (${info.buildNumber})';
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Someone else's work the app is built on.
+class DataCredit {
+  /// What the app uses it for.
+  final String use;
+
+  /// Who to thank, as they ask to be credited.
+  final String credit;
+
+  /// Licence or terms, and where it comes from.
+  final String detail;
+  const DataCredit({required this.use, required this.credit, required this.detail});
+}
+
+/// Where the mountain forecast comes from (the request is built in
+/// `core/weather.dart`).
+const weatherHost = 'api.open-meteo.com';
+
+String _host(String url) => Uri.tryParse(url.replaceAll(RegExp(r'[{}]'), ''))?.host ?? url;
+
+/// Everything the app downloads or ships that someone else made. The base
+/// map line follows the tile address in use ([baseTileUrl]).
+List<DataCredit> dataCredits({required String baseTileUrl}) => [
+      if (baseTileUrl == defaultBaseTileUrl)
+        const DataCredit(
+          use: 'Base map',
+          credit: '© OpenStreetMap contributors',
+          detail: 'Map data under the Open Database Licence. openstreetmap.org/copyright',
+        )
+      else
+        DataCredit(
+          use: 'Base map',
+          credit: 'A map source set in Advanced',
+          detail: 'Tiles come from ${_host(baseTileUrl)}; its own terms apply.',
+        ),
+      const DataCredit(
+        use: 'Pistes and lifts',
+        credit: '© OpenStreetMap contributors',
+        detail: 'Lines and names under the Open Database Licence, fetched through the Overpass API.',
+      ),
+      const DataCredit(
+        use: 'Piste overlay where no area is saved',
+        credit: '© OpenSnowMap.org',
+        detail: 'Pistes and lifts drawn from OpenStreetMap data.',
+      ),
+      const DataCredit(
+        use: 'Relief shading',
+        credit: 'Terrain Tiles by Mapzen, hosted by AWS Open Data',
+        detail: 'Built from open elevation data, among them SRTM (NASA, USGS), EU-DEM (produced using Copernicus '
+            'data funded by the European Union) and national surveys.',
+      ),
+      const DataCredit(
+        use: 'Mountain weather',
+        credit: 'Weather data by Open-Meteo.com',
+        detail: 'Under CC BY 4.0, from the forecast models of national weather services.',
+      ),
+      const DataCredit(
+        use: 'Height above sea level',
+        credit: 'EGM96 geoid model, NGA and NASA',
+        detail: 'Public domain. Built into the app; nothing is downloaded.',
+      ),
+    ];
+
+/// One kind of request the app makes: who gets it and what it tells them.
+class DataFlow {
+  final IconData icon;
+
+  /// What it is for.
+  final String purpose;
+
+  /// The servers asked, as host names.
+  final List<String> hosts;
+
+  /// What the request gives away, and when it is made.
+  final String tells;
+
+  /// How to stop it, if it can be stopped.
+  final String? off;
+  const DataFlow({required this.icon, required this.purpose, required this.hosts, required this.tells, this.off});
+}
+
+/// Every server the app talks to, with what each one learns. Nothing else
+/// leaves the phone: this list is checked against the code in the tests.
+List<DataFlow> dataFlows(AppSettings s) => [
+      DataFlow(
+        icon: Icons.map_outlined,
+        purpose: 'The map',
+        hosts: [_host(s.baseTileUrl)],
+        tells: 'Which squares of the map you look at or save. Not your position as such, but the map is usually '
+            'looking at where you are. Squares already on the phone are not asked for again.',
+        off: 'Save your resort in Offline maps and the map needs no connection there.',
+      ),
+      DataFlow(
+        icon: Icons.landscape_outlined,
+        purpose: 'Relief shading on the map',
+        hosts: [_host(terrainTileUrl)],
+        tells: 'The same squares, for the heights that shade the mountains.',
+      ),
+      DataFlow(
+        icon: Icons.signpost_outlined,
+        purpose: 'Pistes and lifts',
+        hosts: [for (final url in PisteService.overpassEndpoints) _host(url), _host(pisteTileUrl)],
+        tells: 'The corners of an area when you save it in Offline maps, and the middle of the map when you look '
+            'for resorts there. Where no area is saved, the piste overlay is fetched square by square from '
+            'OpenSnowMap, like the map.',
+      ),
+      DataFlow(
+        icon: Icons.cloud_outlined,
+        purpose: 'Mountain weather',
+        hosts: const [weatherHost],
+        tells: 'The position of the ski area, rounded to about 1 km, and the heights of its base and top. '
+            'Only while you are looking at the app, never from the recorder in your pocket.',
+        off: s.weatherEnabled ? 'Switch off "Mountain weather" in Settings.' : 'Switched off in Settings: nothing is sent.',
+      ),
+      DataFlow(
+        icon: Icons.groups_outlined,
+        purpose: 'Friends',
+        hosts: [_host(s.serverUrl)],
+        tells: 'Only once you are in a group. Your name; and while you record with sharing on: your position, '
+            'speed, whether you are skiing or on a lift, battery level and the day\'s totals. Also the meeting '
+            'points and status messages you set. The app also asks this server where your friends are.',
+        off: s.group == null
+            ? 'You are not in a group: nothing is sent.'
+            : s.sharingEnabled
+                ? 'Switch off "Share my position" in Settings, or leave the group.'
+                : 'Sharing is switched off: your position is not sent.',
+      ),
+    ];
+
+/// What leaves the phone, as a sheet.
+Future<void> showDataFlowsSheet(BuildContext context, AppSettings settings) {
+  return showAppSheet<void>(
+    context,
+    title: 'What leaves this phone',
+    subtitle: 'No account, no adverts, no analytics. Recorded days stay on this phone until you export them.',
+    builder: (sheet) {
+      final base = DefaultTextStyle.of(sheet).style;
+      final flows = dataFlows(settings);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < flows.length; i++) ...[
+            if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: Space.md), child: Hairline()),
+            Row(
+              children: [
+                ExcludeSemantics(child: Icon(flows[i].icon, size: 20, color: AppColors.textDim)),
+                const SizedBox(width: Space.sm + 2),
+                Expanded(child: Text(flows[i].purpose, style: base.merge(AppType.heading).copyWith(fontSize: 17))),
+              ],
+            ),
+            const SizedBox(height: Space.xs),
+            Text('TO ${flows[i].hosts.join(', ')}'.toUpperCase(),
+                style: base.merge(AppType.monoLabel).copyWith(height: 1.5)),
+            const SizedBox(height: Space.xs),
+            Text(flows[i].tells, style: base.merge(AppType.caption).copyWith(color: AppColors.text)),
+            if (flows[i].off != null) ...[
+              const SizedBox(height: Space.xs),
+              Text(flows[i].off!, style: base.merge(AppType.caption)),
+            ],
+          ],
+          const Padding(padding: EdgeInsets.symmetric(vertical: Space.md), child: Hairline()),
+          Text(
+            'Each of these servers sees your phone\'s internet address, as any website does. The map and piste '
+            'requests also say that they come from this app.',
+            style: base.merge(AppType.caption),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// The credits as a sheet.
+Future<void> showCreditsSheet(BuildContext context, {required String baseTileUrl}) {
+  return showAppSheet<void>(
+    context,
+    title: 'Map and data credits',
+    subtitle: 'The app stands on other people\'s work. Thank you.',
+    builder: (sheet) {
+      final base = DefaultTextStyle.of(sheet).style;
+      final credits = dataCredits(baseTileUrl: baseTileUrl);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < credits.length; i++) ...[
+            if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: Space.md), child: Hairline()),
+            Text(credits[i].use.toUpperCase(), style: base.merge(AppType.monoLabel)),
+            const SizedBox(height: Space.xs),
+            Text(credits[i].credit, style: base.merge(AppType.heading).copyWith(fontSize: 17)),
+            const SizedBox(height: Space.xxs),
+            Text(credits[i].detail, style: base.merge(AppType.caption)),
+          ],
+        ],
+      );
+    },
+  );
+}
+
+/// The licences of the open-source packages the app is built with.
+void showAppLicences(BuildContext context, {String? version}) {
+  showLicensePage(context: context, applicationName: appDisplayName, applicationVersion: version);
+}

@@ -39,8 +39,26 @@ class AppSettings extends ChangeNotifier {
   bool showPisteOverlay = true;
   bool setupSeen = false;
 
+  /// Vibration feedback: button presses, and the double beat when a lift is
+  /// boarded or a run begins.
+  bool hapticsEnabled = true;
+
+  /// Whether the first-run introduction was finished or skipped. Null until
+  /// that has been decided for this install (`OnboardingGate` decides once,
+  /// from what is stored, and writes the answer down).
+  bool? onboardingSeen;
+
+  /// True when this install already had settings stored when they were first
+  /// loaded: it has been used before, so it is not a first run.
+  bool hadStoredValues = false;
+
+  /// Steps of the background checklist that the app cannot read from the
+  /// phone and the user ticked off by hand (ids from `device_guidance.dart`).
+  Set<String> setupConfirmed = const {};
+
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
+    hadStoredValues = _prefs.getKeys().any((k) => k != 'onboardingSeen');
     _read();
   }
 
@@ -64,6 +82,9 @@ class AppSettings extends ChangeNotifier {
     baseTileUrl = _prefs.getString('baseTileUrl') ?? defaultBaseTileUrl;
     showPisteOverlay = _prefs.getBool('showPisteOverlay') ?? true;
     setupSeen = _prefs.getBool('setupSeen') ?? false;
+    hapticsEnabled = _prefs.getBool('hapticsEnabled') ?? true;
+    onboardingSeen = _prefs.getBool('onboardingSeen');
+    setupConfirmed = {...?_prefs.getStringList('setupConfirmed')};
     final g = _prefs.getString('group');
     if (g != null) {
       try {
@@ -134,5 +155,25 @@ class AppSettings extends ChangeNotifier {
   Future<void> setSetupSeen() async {
     setupSeen = true;
     await _prefs.setBool('setupSeen', true);
+  }
+
+  Future<void> setHapticsEnabled(bool v) async {
+    hapticsEnabled = v;
+    await _prefs.setBool('hapticsEnabled', v);
+    notifyListeners();
+  }
+
+  Future<void> setOnboardingSeen(bool v) async {
+    onboardingSeen = v;
+    await _prefs.setBool('onboardingSeen', v);
+  }
+
+  /// Tick a by-hand step of the background checklist off, or un-tick it.
+  Future<void> setSetupConfirmed(String id, bool done) async {
+    final next = {...setupConfirmed};
+    if (done ? !next.add(id) : !next.remove(id)) return;
+    setupConfirmed = next;
+    await _prefs.setStringList('setupConfirmed', next.toList()..sort());
+    notifyListeners();
   }
 }
