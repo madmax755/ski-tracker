@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../core/season.dart';
 import '../day/chart_paint.dart';
+import '../day/day_hero.dart';
 import '../day/day_style.dart';
 import '../theme.dart';
+import '../widgets.dart';
 
 /// The season so far: its totals, how the vertical added up week by week,
 /// and how it stands against the season before.
@@ -15,7 +17,7 @@ class SeasonHeader extends StatelessWidget {
   final Season season;
   final SeasonComparison? comparison;
 
-  /// Earlier seasons further down the list get a smaller panel: totals only.
+  /// Earlier seasons further down the list get a quieter card: totals only.
   final bool compact;
 
   const SeasonHeader({super.key, required this.season, this.comparison, this.compact = false});
@@ -23,110 +25,81 @@ class SeasonHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = season.totals;
-    final figures = [
-      Figure(value: '${t.days}', label: t.days == 1 ? 'Day' : 'Days', size: compact ? 20 : 24),
-      Figure(value: '${t.runs}', label: t.runs == 1 ? 'Run' : 'Runs', size: compact ? 20 : 24),
-      Figure(value: formatKm(t.distanceM), unit: 'km', label: 'Distance', size: compact ? 20 : 24),
-      Figure(value: formatKmh(t.topSpeed), unit: 'km/h', label: 'Top speed', size: compact ? 20 : 24),
-    ];
     final cumulative = season.cumulativeVertical;
-    return GlassPanel(
-      padding: EdgeInsets.fromLTRB(18, compact ? 14 : 16, 18, compact ? 14 : 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: Text('SEASON ${season.label}', style: AppType.label.copyWith(color: AppColors.accent)),
+        ),
+        SizedBox(height: compact ? Space.xs : Space.sm),
+        BigVertical(metres: t.verticalM, size: compact ? 36 : 54, semanticLabel: 'Vertical descent in season ${season.label}'),
+        SizedBox(height: compact ? Space.sm : Space.md),
+        const Hairline(),
+        const SizedBox(height: Space.md),
+        _totals(t),
+        if (!compact && cumulative.length >= 2) ...[
+          const SizedBox(height: Space.lg),
           Semantics(
-            header: true,
-            child: Text('SEASON ${season.label}', style: capsStyle(size: 12, color: AppColors.accent)),
-          ),
-          SizedBox(height: compact ? 6 : 8),
-          Semantics(
-            label: 'Vertical descent this season ${formatMetres(t.verticalM)} metres',
+            label: 'Chart of vertical metres adding up through the season'
+                '${comparison == null ? '' : ', with season ${comparison!.previous.label} for comparison'}',
             excludeSemantics: true,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.bottomLeft,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Text(formatMetres(t.verticalM), maxLines: 1, style: figureStyle(size: compact ? 34 : 54)),
-                        const SizedBox(width: 6),
-                        Text('m', style: monoStyle(size: compact ? 16 : 22)),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Padding(
-                  padding: EdgeInsets.only(bottom: compact ? 5 : 9),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.south_east, size: 16, color: AppColors.skiing),
-                      const SizedBox(width: 4),
-                      Text('VERTICAL', style: capsStyle(size: 12, color: AppColors.skiing)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(height: compact ? 10 : 14),
-          LayoutBuilder(
-            builder: (context, box) => FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minWidth: box.maxWidth),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // A floor under the gaps for when the row has to shrink.
-                    for (final (i, f) in figures.indexed) ...[if (i > 0) const SizedBox(width: 16), f],
-                  ],
+            child: SizedBox(
+              height: 78,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _SeasonChartPainter(
+                  current: cumulative,
+                  previous: comparison?.previous.cumulativeVertical ?? const [],
+                  startYear: season.startYear,
+                  scaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: Sizes.maxReadoutScale),
                 ),
               ),
             ),
           ),
-          if (!compact && cumulative.length >= 2) ...[
-            const SizedBox(height: 16),
-            Semantics(
-              label: 'Chart of vertical metres adding up through the season'
-                  '${comparison == null ? '' : ', with season ${comparison!.previous.label} for comparison'}',
-              excludeSemantics: true,
-              child: SizedBox(
-                height: 78,
-                width: double.infinity,
-                child: CustomPaint(
-                  painter: _SeasonChartPainter(
-                    current: cumulative,
-                    previous: comparison?.previous.cumulativeVertical ?? const [],
-                    startYear: season.startYear,
-                    scaler: MediaQuery.textScalerOf(context),
-                  ),
-                ),
-              ),
-            ),
-          ],
-          if (!compact && comparison != null) ...[
-            const SizedBox(height: 12),
-            const Divider(height: 1, thickness: 1, color: AppColors.hairline),
-            const SizedBox(height: 10),
-            _Comparison(current: t, comparison: comparison!),
-          ],
         ],
-      ),
+        if (!compact && comparison != null) ...[
+          const SizedBox(height: Space.md),
+          const Hairline(),
+          const SizedBox(height: Space.md),
+          _Comparison(current: t, comparison: comparison!),
+        ],
+      ],
+    );
+    const padding = EdgeInsets.fromLTRB(18, Space.lg, 18, Space.lg);
+    return compact ? SurfaceCard(padding: padding, child: content) : GlassPanel(padding: padding, child: content);
+  }
+
+  /// Days, runs, distance, top speed: four across, or two rows of two when
+  /// the labels would not fit.
+  Widget _totals(SeasonTotals t) {
+    const size = StatSize.compact;
+    final stats = <Widget>[
+      InlineStat(label: t.days == 1 ? 'Day' : 'Days', value: '${t.days}', size: size),
+      InlineStat(label: t.runs == 1 ? 'Run' : 'Runs', value: '${t.runs}', color: AppColors.skiing, size: size),
+      InlineStat(label: 'Distance', value: formatKm(t.distanceM), unit: 'km', size: size),
+      InlineStat(label: 'Top speed', value: formatKmh(t.topSpeed), unit: 'km/h', size: size),
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth / ReadoutScale.of(context) >= 330) {
+          return StatStrip(framed: false, flex: const [4, 4, 6, 7], stats: stats);
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StatStrip(framed: false, stats: stats.sublist(0, 2)),
+            const SizedBox(height: Space.md),
+            StatStrip(framed: false, stats: stats.sublist(2)),
+          ],
+        );
+      },
     );
   }
 }
 
-/// "Last season by this date: 10 days, 41,900 m" with the difference.
+/// "2025/26 by this date: 10 days and 41,900 m" with the difference.
 class _Comparison extends StatelessWidget {
   final SeasonTotals current;
   final SeasonComparison comparison;
@@ -137,18 +110,17 @@ class _Comparison extends StatelessWidget {
     final then = comparison.previousToDate;
     final whole = comparison.previous.totals;
     final label = comparison.previous.label;
-    const dim = TextStyle(fontSize: 13, height: 1.35, fontWeight: FontWeight.w600, color: AppColors.textDim);
     String daysAnd(SeasonTotals t) => '${t.days} ${t.days == 1 ? 'day' : 'days'} and ${formatMetres(t.verticalM)} m';
     if (then.days == 0) {
       // Nothing to measure against yet: say where that season ended up.
-      return Text('By this date in $label you had not started. That season ended at ${daysAnd(whole)}.', style: dim);
+      return Text('By this date in $label you had not started. That season ended at ${daysAnd(whole)}.', style: AppType.caption);
     }
     final days = current.days - then.days;
     final vertical = current.verticalM - then.verticalM;
     final lead = comparison.wholeSeason ? 'Season $label' : '$label by this date';
     String signed(num v, String text) => '${v > 0 ? '+' : v < 0 ? '-' : ''}$text';
     final deltas = [
-      (up: days >= 0, text: signed(days, '${days.abs()} ${days.abs() == 1 ? 'day' : 'days'}')),
+      (up: days >= 0, text: signed(days, '${days.abs()} ${days.abs() == 1 ? 'DAY' : 'DAYS'}')),
       (up: vertical >= 0, text: signed(vertical.round(), '${formatMetres(vertical.abs())} m')),
     ];
     return Semantics(
@@ -156,16 +128,17 @@ class _Comparison extends StatelessWidget {
           '${formatMetres(vertical.abs())} metres ${vertical >= 0 ? 'ahead' : 'behind'}.',
       excludeSemantics: true,
       child: Wrap(
-        spacing: 8,
+        spacing: Space.sm,
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text('$lead: ${daysAnd(then)}', style: dim),
+          Text('$lead: ${daysAnd(then)}', style: AppType.caption),
           for (final d in deltas)
-            Tag(d.text,
-                caps: false,
-                icon: d.up ? Icons.trending_up : Icons.trending_down,
-                color: d.up ? AppColors.start : AppColors.textDim),
+            Pill(
+              label: d.text,
+              icon: d.up ? Icons.trending_up : Icons.trending_down,
+              color: d.up ? AppColors.start : AppColors.textDim,
+            ),
         ],
       ),
     );
@@ -185,7 +158,7 @@ class _SeasonChartPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (current.isEmpty) return;
-    final labelStyle = monoStyle(size: 10);
+    final labelStyle = monoStyle(size: 12);
     final axis = layoutText('M', labelStyle, scaler).height + 4;
     final h = size.height - axis;
     // A week of air either side, at least six weeks wide.

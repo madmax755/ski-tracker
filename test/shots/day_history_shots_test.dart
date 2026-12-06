@@ -8,6 +8,7 @@ import 'package:skitracker/ui/day/day_chart.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
 import 'package:skitracker/ui/day/share_card.dart';
 import 'package:skitracker/ui/day_screen.dart';
+import 'package:skitracker/ui/history/history_widgets.dart';
 import 'package:skitracker/ui/history_screen.dart';
 import 'package:skitracker/ui/ski_map.dart';
 
@@ -57,6 +58,27 @@ void main() {
     await shot(tester, 'history_small_days');
   }, skip: skipShots != null);
 
+  testWidgets('history: days being recomputed', (tester) async {
+    shotPhone(tester, size: const Size(412, 480));
+    await makeShotApp(tester);
+    final best = statsOf(0.9).verticalDescentM;
+    await pumpShot(
+      tester,
+      Scaffold(
+        body: ListView(
+          padding: const EdgeInsets.all(14),
+          children: [
+            const UpdatingDays(left: 9, total: 14),
+            DayCard(day: 20261205, stats: statsOf(0.55, top: 21.5), bestVerticalM: best, onTap: () {}),
+            DayCard(day: 20261204, stats: null, bestVerticalM: best, onTap: () {}),
+            DayCard(day: 20261203, stats: null, bestVerticalM: best, onTap: () {}),
+          ],
+        ),
+      ),
+    );
+    await shot(tester, 'history_updating');
+  }, skip: skipShots != null);
+
   testWidgets('day screen', (tester) async {
     shotPhone(tester);
     final s = await makeShotApp(tester);
@@ -78,6 +100,8 @@ void main() {
     await shot(tester, 'day_runs');
 
     // Open a run: its own profile, and the highlight bar under the map.
+    await tester.ensureVisible(find.text('Léo Lacroix'));
+    await tester.pump();
     await tester.tap(find.text('Léo Lacroix'));
     await shot(tester, 'day_run_detail');
     final run = tester.getRect(find.byType(RunChart));
@@ -108,6 +132,8 @@ void main() {
     await shot(tester, 'day_small_chart');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -480));
     await shot(tester, 'day_small_runs');
+    await tester.ensureVisible(find.text('Jerusalem · Biolley'));
+    await tester.pump();
     await tester.tap(find.text('Jerusalem · Biolley'));
     await shot(tester, 'day_small_run_detail');
   }, skip: skipShots != null);

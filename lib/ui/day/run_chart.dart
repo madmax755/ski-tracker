@@ -10,6 +10,8 @@ import '../theme.dart';
 import 'chart_paint.dart';
 import 'day_style.dart';
 
+final TextStyle _legend = AppType.caption.copyWith(fontSize: 13, fontWeight: FontWeight.w600);
+
 /// One run against distance: its speed (coloured on the map's speed scale)
 /// over the shape of the slope, with the top speed marked. Dragging reads
 /// off distance, altitude, speed and time at the finger.
@@ -172,45 +174,37 @@ class _RunReadout extends StatelessWidget {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(2), gradient: LinearGradient(colors: speedGradientColors)),
           ),
           const SizedBox(width: 6),
-          const Text('Speed', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textDim)),
+          Text('Speed', style: _legend),
           const SizedBox(width: 14),
           Container(width: 12, height: 8, color: AppColors.textDim.withValues(alpha: 0.3)),
           const SizedBox(width: 6),
-          const Text('Altitude', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textDim)),
+          Text('Altitude', style: _legend),
           const Spacer(),
-          const Icon(Icons.swipe, size: 14, color: AppColors.textDim),
+          const Icon(Icons.swipe, size: Sizes.iconSm, color: AppColors.textDim),
           const SizedBox(width: 5),
-          const Text('Drag to explore', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textDim)),
+          Text('Drag to explore', style: _legend),
         ],
       );
     } else {
       final i = profile.segment.startIndex + k;
       final time = DateFormat('HH:mm:ss').format(DateTime.fromMillisecondsSinceEpoch(a.points[i].t));
-      final white = monoStyle(size: 13.5, color: AppColors.text);
+      final white = monoStyle(size: 14, color: AppColors.text);
       child = Row(
         children: [
           Text('${(profile.distance[k] / 1000).toStringAsFixed(2)} km', style: monoStyle(size: 14, weight: FontWeight.w800, color: AppColors.text)),
           const SizedBox(width: 12),
           Text('${formatMetres(a.altitude[i])} m', style: white),
           const SizedBox(width: 12),
-          Text('${formatKmh(a.speed[i])} km/h', style: monoStyle(size: 13.5, weight: FontWeight.w800, color: speedColor(a.speed[i]))),
+          Text('${formatKmh(a.speed[i])} km/h', style: monoStyle(size: 14, weight: FontWeight.w800, color: speedColor(a.speed[i]))),
           const Spacer(),
-          Text(time, style: monoStyle(size: 12.5)),
+          Text(time, style: monoStyle(size: 13)),
         ],
       );
     }
     final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
     return SizedBox(
       height: 22 * scale,
-      child: ExcludeSemantics(
-        child: LayoutBuilder(
-          builder: (context, box) => FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: SizedBox(width: math.max(box.maxWidth, 320 * scale), child: child),
-          ),
-        ),
-      ),
+      child: ExcludeSemantics(child: FitLine(child: child)),
     );
   }
 }
@@ -272,7 +266,7 @@ class _RunChartPainter extends CustomPainter {
     final grid = Paint()
       ..color = AppColors.hairline
       ..strokeWidth = 1;
-    final labelStyle = monoStyle(size: 10, color: AppColors.textDim);
+    final labelStyle = monoStyle(size: 12);
     final labels = <(TextPainter, double)>[];
     final step = niceStep(top, 3);
     for (double v = step; v < top; v += step) {
@@ -307,7 +301,7 @@ class _RunChartPainter extends CustomPainter {
     final tx = x(profile.topSpeedDistance), ty = ys(profile.topSpeed);
     drawMarker(canvas, Offset(tx, ty), speedColor(profile.topSpeed), radius: 3.5);
     final flag = layoutText(
-        formatKmh(profile.topSpeed), base.copyWith(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.text), scaler);
+        formatKmh(profile.topSpeed), base.copyWith(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.text), scaler);
     final double fx = (tx - flag.width / 2).clamp(6.0, math.max(6.0, w - flag.width - 6));
     final above = ty - flag.height - 9 >= 0;
     final fy = above ? ty - flag.height - 9 : ty + 9;

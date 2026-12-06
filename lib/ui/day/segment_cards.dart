@@ -5,6 +5,7 @@ import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
 import '../theme.dart';
+import '../widgets.dart';
 import 'day_style.dart';
 import 'run_chart.dart';
 
@@ -54,7 +55,7 @@ class RunCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = run.name;
     final colour = difficultyName(run.difficulty);
-    final tags = [
+    final bestOf = [
       if (identical(bests.fastest, run)) (text: 'Fastest', icon: Icons.bolt),
       if (identical(bests.mostVertical, run)) (text: 'Most vertical', icon: Icons.south_east),
       if (identical(bests.longest, run)) (text: 'Longest', icon: Icons.straighten),
@@ -65,13 +66,15 @@ class RunCard extends StatelessWidget {
     label.write(', started ${_clock(run.startTime)}, ${formatShortDuration(run.movingMs)}, '
         '${formatMetres(run.verticalDropM)} metres vertical, ${formatKm(run.distanceM)} kilometres, '
         'top speed ${formatKmh(run.maxSpeed)}, average ${formatKmh(run.avgSpeed)} kilometres per hour');
-    for (final t in tags) {
-      label.write(', ${t.text.toLowerCase()} run of the day');
+    for (final b in bestOf) {
+      label.write(', ${b.text.toLowerCase()} run of the day');
     }
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: GlassPanel(
-        radius: 16,
+      padding: const EdgeInsets.only(bottom: Space.sm),
+      // The card is the surface only: the header is the button, so the chart
+      // and the button in the unfolded detail keep their own gestures and
+      // their own place in the screen reader's order.
+      child: SurfaceCard(
         tint: selected ? AppColors.skiing : null,
         padding: EdgeInsets.zero,
         child: Column(
@@ -84,68 +87,53 @@ class RunCard extends StatelessWidget {
               hint: selected ? 'Double tap to close' : 'Double tap for details',
               onTap: onTap,
               excludeSemantics: true,
-              child: InkWell(
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _NumberBadge(number: number, selected: selected),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.md, Space.md, 10, Space.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (colour.isNotEmpty) ...[
-                                  Padding(padding: const EdgeInsets.only(top: 5), child: DifficultyDot(run.difficulty)),
-                                  const SizedBox(width: 7),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    name ?? 'Run $number',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 16.5, height: 1.2, fontWeight: FontWeight.w700),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(_clock(run.startTime), style: monoStyle(size: 13, color: AppColors.text)),
-                                ),
-                                AnimatedRotation(
-                                  turns: selected ? 0.5 : 0,
-                                  duration: motion(context),
-                                  child: const Icon(Icons.expand_more, size: 20, color: AppColors.textDim),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            _metrics(context),
-                            if (tags.isNotEmpty) ...[
-                              const SizedBox(height: 9),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [for (final t in tags) Tag(t.text, icon: t.icon)],
-                              ),
+                            IconDisc(text: '$number', color: AppColors.skiing, size: 38),
+                            const SizedBox(width: Space.md),
+                            if (colour.isNotEmpty) ...[
+                              DifficultyDot(run.difficulty),
+                              const SizedBox(width: Space.sm),
                             ],
+                            Expanded(
+                              child: Text(name ?? 'Run $number',
+                                  maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(height: 1.2)),
+                            ),
+                            const SizedBox(width: Space.sm),
+                            AnimatedRotation(
+                              turns: selected ? 0.5 : 0,
+                              duration: Motion.of(context),
+                              curve: Motion.standard,
+                              child: const Icon(Icons.expand_more, size: Sizes.icon, color: AppColors.textDim),
+                            ),
                           ],
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: Space.md),
+                        _stats(context),
+                        if (bestOf.isNotEmpty) ...[
+                          const SizedBox(height: Space.md),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [for (final b in bestOf) Pill(label: b.text.toUpperCase(), icon: b.icon, color: AppColors.accent)],
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-            AnimatedSize(
-              duration: motion(context, 260),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
+            EaseSize(
               onEnd: selected ? onOpened : null,
               child: selected ? _detail(context) : const SizedBox(width: double.infinity),
             ),
@@ -155,27 +143,35 @@ class RunCard extends StatelessWidget {
     );
   }
 
-  /// The five numbers of the run: one row, or three and two when the card
-  /// is narrow or the text large.
-  Widget _metrics(BuildContext context) {
-    final cells = [
-      _Metric(value: formatMetres(run.verticalDropM), unit: 'm', label: 'Vertical'),
-      _Metric(value: formatKm(run.distanceM), unit: 'km', label: 'Distance'),
-      _Metric(value: formatShortDuration(run.movingMs), label: 'Time'),
-      _Metric(value: formatKmh(run.maxSpeed), label: 'Max km/h', color: speedColor(run.maxSpeed)),
-      _Metric(value: formatKmh(run.avgSpeed), label: 'Avg km/h'),
+  /// The numbers of the run, three to a row (two when the card is narrow
+  /// or the text large).
+  Widget _stats(BuildContext context) {
+    const size = StatSize.compact;
+    final cells = <Widget>[
+      InlineStat(label: 'Vertical', value: formatMetres(run.verticalDropM), unit: 'm', size: size),
+      InlineStat(label: 'Distance', value: formatKm(run.distanceM), unit: 'km', size: size),
+      InlineStat(label: 'Time', value: formatShortDuration(run.movingMs), size: size),
+      InlineStat(label: 'Max speed', value: formatKmh(run.maxSpeed), unit: 'km/h', color: speedColor(run.maxSpeed), size: size),
+      InlineStat(label: 'Avg speed', value: formatKmh(run.avgSpeed), unit: 'km/h', size: size),
+      InlineStat(label: 'Start', value: _clock(run.startTime), size: size),
     ];
     return LayoutBuilder(
       builder: (context, box) {
-        final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
-        if (box.maxWidth / scale >= 270) {
-          return Row(children: [for (final c in cells) Expanded(flex: identical(c, cells[2]) ? 5 : 4, child: c)]);
-        }
+        final columns = box.maxWidth / ReadoutScale.of(context) >= 280 ? 3 : 2;
         return Column(
           children: [
-            Row(children: [for (final c in cells.take(3)) Expanded(child: c)]),
-            const SizedBox(height: 8),
-            Row(children: [for (final c in cells.skip(3)) Expanded(child: c), const Spacer()]),
+            for (int i = 0; i < cells.length; i += columns) ...[
+              if (i > 0) const SizedBox(height: Space.sm + 2),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (int c = 0; c < columns; c++) ...[
+                    if (c > 0) const SizedBox(width: Space.md),
+                    Expanded(child: i + c < cells.length ? cells[i + c] : const SizedBox.shrink()),
+                  ],
+                ],
+              ),
+            ],
           ],
         );
       },
@@ -192,17 +188,17 @@ class RunCard extends StatelessWidget {
       if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Divider(height: 1, thickness: 1, color: AppColors.hairline),
-          const SizedBox(height: 10),
+          const Hairline(),
+          const SizedBox(height: Space.md),
           RunChart(profile: p, scrub: scrub, flatStart: flatStart),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.sm),
           Wrap(
-            spacing: 18,
-            runSpacing: 6,
+            spacing: Space.lg,
+            runSpacing: Space.xs,
             children: [
               for (final f in facts)
                 Semantics(
@@ -211,109 +207,41 @@ class RunCard extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('${f.label} ', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textDim)),
+                      Text('${f.label} ', style: AppType.caption),
                       Flexible(
                         child: Text(f.value,
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: figureStyle(size: 13, weight: FontWeight.w700)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.caption.copyWith(
+                                fontWeight: FontWeight.w700, color: AppColors.text, fontFeatures: AppType.tabular)),
                       ),
                     ],
                   ),
                 ),
             ],
           ),
-          if (onShowOnMap != null)
+          if (onShowOnMap != null) ...[
+            const SizedBox(height: Space.md),
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
+              child: SecondaryButton(
+                label: 'Show on map',
+                icon: Icons.map_outlined,
+                size: ButtonSize.compact,
+                expand: false,
                 onPressed: onShowOnMap,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.accent,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  minimumSize: const Size(48, 48),
-                ),
-                icon: const Icon(Icons.map_outlined, size: 18),
-                label: const Text('Show on map', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
               ),
-            )
-          else
-            const SizedBox(height: 8),
-        ],
-      ),
-    );
-  }
-}
-
-class _NumberBadge extends StatelessWidget {
-  final int number;
-  final bool selected;
-  const _NumberBadge({required this.number, required this.selected});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: motion(context),
-      width: 36,
-      height: 36,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: selected ? AppColors.skiing : AppColors.skiing.withValues(alpha: 0.16),
-        shape: BoxShape.circle,
-      ),
-      child: Text(
-        '$number',
-        textScaler: TextScaler.noScaling,
-        style: TextStyle(
-          fontSize: number > 99 ? 13 : 17,
-          fontWeight: FontWeight.w900,
-          color: selected ? Colors.black : AppColors.skiing,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
-  }
-}
-
-/// One number of a run with its caps label. Never wraps: it shrinks.
-class _Metric extends StatelessWidget {
-  final String value;
-  final String? unit;
-  final String label;
-  final Color color;
-  const _Metric({required this.value, required this.label, this.unit, this.color = AppColors.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(value, maxLines: 1, style: figureStyle(size: 16, color: color, weight: FontWeight.w700)),
-                if (unit != null) Padding(padding: const EdgeInsets.only(left: 3), child: Text(unit!, style: monoStyle(size: 11))),
-              ],
             ),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(label.toUpperCase(), maxLines: 1, style: capsStyle(size: 9.5).copyWith(letterSpacing: 0.8)),
-          ),
+          ],
         ],
       ),
     );
   }
 }
 
-/// A lift: quieter than a run. Name, climb and how long it took.
+/// A lift: quieter than a run. A plain row with no card of its own and dim
+/// text (the list row of the design system only comes with a heading-weight
+/// title): name, climb and how long it took.
 class LiftRow extends StatelessWidget {
   final Segment lift;
   final bool selected;
@@ -323,8 +251,9 @@ class LiftRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final down = lift.verticalGainM < 0;
+    final figures = AppType.caption.copyWith(fontWeight: FontWeight.w700, fontFeatures: AppType.tabular);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: Space.sm),
       child: Semantics(
         button: true,
         selected: selected,
@@ -336,45 +265,71 @@ class LiftRow extends StatelessWidget {
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(14),
+            onTap: () {
+              Haptics.tick();
+              onTap();
+            },
+            borderRadius: BorderRadius.circular(Radii.md),
             child: AnimatedContainer(
-              duration: motion(context),
-              constraints: const BoxConstraints(minHeight: 48),
+              duration: Motion.of(context),
+              curve: Motion.standard,
+              constraints: const BoxConstraints(minHeight: Sizes.tap),
+              // The icon sits under the run cards' number discs.
               padding: const EdgeInsets.fromLTRB(20, 6, 14, 6),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                color: selected ? AppColors.lift.withValues(alpha: 0.10) : null,
-                border: Border.all(color: selected ? AppColors.lift.withValues(alpha: 0.75) : AppColors.hairline.withValues(alpha: 0.6)),
+                borderRadius: BorderRadius.circular(Radii.md),
+                color: selected ? AppColors.tintFill(AppColors.lift) : Colors.transparent,
+                border: Border.all(color: selected ? AppColors.tintEdge(AppColors.lift) : Colors.transparent, width: 1.2),
               ),
-              child: Row(
-                children: [
-                  const Icon(Icons.cable, size: 20, color: AppColors.lift),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Text(
-                      lift.name ?? 'Lift',
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+                  final name = Text(lift.name ?? 'Lift',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w600, color: AppColors.textDim),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Icon(down ? Icons.south_east : Icons.north_east, size: 14, color: AppColors.textDim),
-                  const SizedBox(width: 3),
-                  Text(formatMetres(lift.verticalGainM.abs()), style: figureStyle(size: 14, weight: FontWeight.w700)),
-                  Padding(padding: const EdgeInsets.only(left: 3), child: Text('m', style: monoStyle(size: 11))),
-                  const SizedBox(width: 12),
-                  ConstrainedBox(
-                    // Durations line up down the list.
-                    constraints: BoxConstraints(minWidth: MediaQuery.textScalerOf(context).scale(52)),
-                    child: Text(
-                      formatShortDuration(lift.durationMs),
-                      textAlign: TextAlign.end,
-                      style: figureStyle(size: 14, weight: FontWeight.w600, color: AppColors.textDim),
-                    ),
-                  ),
-                ],
+                      style: AppType.body.copyWith(height: 1.2, fontWeight: FontWeight.w600, color: AppColors.textDim));
+                  final climb = [
+                    Icon(down ? Icons.south_east : Icons.north_east, size: Sizes.iconSm, color: AppColors.textDim),
+                    const SizedBox(width: Space.xs),
+                    Text('${formatMetres(lift.verticalGainM.abs())} m', style: figures.copyWith(color: AppColors.text)),
+                    const SizedBox(width: Space.md),
+                  ];
+                  // The figures beside the name, or under it when the name
+                  // would be squeezed to a few letters.
+                  final beside = box.maxWidth / scale >= 300;
+                  return Row(
+                    children: [
+                      const Icon(Icons.cable, size: Sizes.icon, color: AppColors.lift),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        child: beside
+                            ? name
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  name,
+                                  const SizedBox(height: Space.xxs),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(children: [...climb, Text(formatShortDuration(lift.durationMs), style: figures)]),
+                                  ),
+                                ],
+                              ),
+                      ),
+                      if (beside) ...[
+                        const SizedBox(width: Space.md),
+                        ...climb,
+                        ConstrainedBox(
+                          // Durations line up down the list.
+                          constraints: BoxConstraints(minWidth: 56 * scale),
+                          child: Text(formatShortDuration(lift.durationMs), textAlign: TextAlign.end, style: figures),
+                        ),
+                      ],
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -396,25 +351,25 @@ class StopRow extends StatelessWidget {
       label: '$name, ${formatDuration(stop.durationMs)}, from ${_clock(stop.startTime)}',
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+        padding: const EdgeInsets.fromLTRB(Space.sm, Space.xs, Space.sm, Space.md),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Expanded(child: Divider(height: 1, thickness: 1, color: AppColors.hairline)),
-            const SizedBox(width: 12),
-            Icon(name == 'Lunch' ? Icons.restaurant : Icons.local_cafe, size: 15, color: AppColors.textDim),
-            const SizedBox(width: 7),
+            const Expanded(child: Hairline()),
+            const SizedBox(width: Space.md),
+            Icon(name == 'Lunch' ? Icons.restaurant : Icons.local_cafe, size: Sizes.iconSm, color: AppColors.textDim),
+            const SizedBox(width: Space.sm),
             Flexible(
               flex: 8,
               child: Text(
                 '$name  ·  ${formatDuration(stop.durationMs)}  ·  ${_clock(stop.startTime)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textDim),
+                style: AppType.caption.copyWith(fontWeight: FontWeight.w600, fontFeatures: AppType.tabular),
               ),
             ),
-            const SizedBox(width: 12),
-            const Expanded(child: Divider(height: 1, thickness: 1, color: AppColors.hairline)),
+            const SizedBox(width: Space.md),
+            const Expanded(child: Hairline()),
           ],
         ),
       ),

@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +8,7 @@ import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
 import '../theme.dart';
+import '../widgets.dart';
 import 'chart_paint.dart';
 import 'day_style.dart';
 
@@ -81,7 +81,7 @@ class _DayChartState extends State<DayChart> {
     if (widget.scrub.value == i) return;
     // A light tick each time the finger crosses into another run, lift or stop.
     final span = p.spanAtIndex(i);
-    if (span != null && !identical(span, _lastSpan) && _lastSpan != null) HapticFeedback.selectionClick();
+    if (span != null && !identical(span, _lastSpan) && _lastSpan != null) Haptics.tick();
     _lastSpan = span;
     widget.scrub.value = i;
   }
@@ -91,7 +91,7 @@ class _DayChartState extends State<DayChart> {
     final seg = p.spanAtTime(_timeAt(dx, width))?.segment;
     widget.scrub.value = null;
     _lastSpan = null;
-    HapticFeedback.selectionClick();
+    Haptics.tick();
     widget.onSelect(seg == null || identical(seg, widget.selected) ? null : seg);
   }
 
@@ -134,7 +134,7 @@ class _DayChartState extends State<DayChart> {
     final clock = DateFormat('HH:mm');
     final selected = widget.selected;
     return GlassPanel(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      padding: const EdgeInsets.fromLTRB(14, Space.md, 14, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -142,7 +142,7 @@ class _DayChartState extends State<DayChart> {
             valueListenable: widget.scrub,
             builder: (context, index, _) => _Readout(profile: p, index: index),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.sm),
           LayoutBuilder(
             builder: (context, box) {
               final width = box.maxWidth;
@@ -217,6 +217,8 @@ class _DayChartState extends State<DayChart> {
   return (lo: lo - pad, hi: hi + pad * 1.6);
 }
 
+final TextStyle _legend = AppType.caption.copyWith(fontSize: 13, fontWeight: FontWeight.w600);
+
 /// Line above the chart: a legend when idle, the values under the finger
 /// while scrubbing. Fixed height so the chart does not jump.
 class _Readout extends StatelessWidget {
@@ -239,19 +241,13 @@ class _Readout extends StatelessWidget {
               decoration: BoxDecoration(color: spanColor(k).withValues(alpha: k == SpanKind.stop ? 0.55 : 1), shape: BoxShape.circle),
             ),
             const SizedBox(width: 5),
-            Text(switch (k) { SpanKind.run => 'Run', SpanKind.lift => 'Lift', _ => 'Stop' },
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textDim)),
+            Text(switch (k) { SpanKind.run => 'Run', SpanKind.lift => 'Lift', _ => 'Stop' }, style: _legend),
             const SizedBox(width: 12),
           ],
           const Spacer(),
-          const Icon(Icons.swipe, size: 14, color: AppColors.textDim),
+          const Icon(Icons.swipe, size: Sizes.iconSm, color: AppColors.textDim),
           const SizedBox(width: 5),
-          const Flexible(
-            child: Text('Drag to explore',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textDim)),
-          ),
+          Text('Drag to explore', maxLines: 1, style: _legend),
         ],
       );
     } else {
@@ -269,17 +265,17 @@ class _Readout extends StatelessWidget {
         key: const ValueKey('values'),
         children: [
           Text(time, style: monoStyle(size: 14, weight: FontWeight.w800, color: AppColors.text)),
-          const SizedBox(width: 12),
-          Text('${formatMetres(profile.altitude[i])} m', style: monoStyle(size: 13.5, color: AppColors.text)),
-          const SizedBox(width: 12),
-          Text('${formatKmh(profile.speed[i])} km/h', style: monoStyle(size: 13.5, color: AppColors.text)),
+          const SizedBox(width: Space.md),
+          Text('${formatMetres(profile.altitude[i])} m', style: monoStyle(size: 14, color: AppColors.text)),
+          const SizedBox(width: Space.md),
+          Text('${formatKmh(profile.speed[i])} km/h', style: monoStyle(size: 14, color: AppColors.text)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(what,
                 maxLines: 1,
                 textAlign: TextAlign.end,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: spanColor(kind == SpanKind.gap ? SpanKind.stop : kind))),
+                style: _legend.copyWith(fontWeight: FontWeight.w800, color: spanColor(kind == SpanKind.gap ? SpanKind.stop : kind))),
           ),
         ],
       );
@@ -287,17 +283,7 @@ class _Readout extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
     return SizedBox(
       height: 22 * scale,
-      child: ExcludeSemantics(
-        child: LayoutBuilder(
-          // Laid out at a width where everything fits, then scaled down on
-          // narrow panels: the read-out never wraps or clips mid-scrub.
-          builder: (context, box) => FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: SizedBox(width: math.max(box.maxWidth, 310 * scale), child: child),
-          ),
-        ),
-      ),
+      child: ExcludeSemantics(child: FitLine(child: child)),
     );
   }
 }
@@ -341,7 +327,7 @@ class _DayChartPainter extends CustomPainter {
     final grid = Paint()
       ..color = AppColors.hairline
       ..strokeWidth = 1;
-    final labelStyle = monoStyle(size: 10, color: AppColors.textDim);
+    final labelStyle = monoStyle(size: 12);
     final labels = <(TextPainter, double)>[];
     for (double a = (range.lo / step).ceil() * step; a < range.hi; a += step) {
       final gy = y(a);
@@ -419,7 +405,7 @@ class _DayChartPainter extends CustomPainter {
       if (s.kind == SpanKind.run && !identical(s.segment, lastSeg)) {
         lastRun++;
         lastSeg = s.segment;
-        final tp = layoutText('$lastRun', base.copyWith(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.black), scaler);
+        final tp = layoutText('$lastRun', base.copyWith(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.black), scaler);
         if (tp.width + 6 <= right - left) {
           tp.paint(canvas, Offset((left + right - tp.width) / 2, top + (stripHeight - tp.height) / 2));
         }
@@ -459,7 +445,7 @@ class _DayChartPainter extends CustomPainter {
   void _stopLabel(Canvas canvas, DaySpan s, double left, double right, double top) {
     final room = right - left - 8;
     final color = AppColors.text.withValues(alpha: _dim(s) ? 0.4 : 0.9);
-    final style = base.copyWith(fontSize: 11, fontWeight: FontWeight.w700, color: color);
+    final style = base.copyWith(fontSize: 12, fontWeight: FontWeight.w700, color: color);
     final name = stopName(s);
     final icon = layoutIcon(name == 'Lunch' ? Icons.restaurant : Icons.local_cafe, 12, color);
     TextPainter? text;

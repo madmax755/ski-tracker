@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
@@ -14,9 +13,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/day_profile.dart';
 import '../core/format.dart';
-import '../core/gpx.dart';
 import '../core/motion_classifier.dart';
 import '../services/app.dart';
+import '../services/export.dart';
 import '../services/tracking_service.dart';
 import 'day/day_chart.dart';
 import 'day/day_hero.dart';
@@ -163,7 +162,6 @@ class _DayScreenState extends State<DayScreen> {
 
   /// Select [seg]; selecting what is already selected clears it.
   void _select(Segment? seg, {bool toggle = true}) {
-    HapticFeedback.selectionClick();
     _scrub.value = null;
     setState(() => _selected = toggle && identical(seg, _selected) ? null : seg);
     _revision.value++;
@@ -173,8 +171,11 @@ class _DayScreenState extends State<DayScreen> {
   /// [_onRunOpened]), all of it is brought into view. Not when it was
   /// selected on the map or timeline: the page should not jump then.
   void _openRun(Segment seg) {
+    Haptics.tick();
     _select(seg);
     _revealWhenOpen = identical(_selected, seg) ? seg : null;
+    // With animations off the card is open at once and nothing reports it.
+    if (Motion.reduced(context)) _onRunOpened(seg);
   }
 
   Segment? _revealWhenOpen;
@@ -187,31 +188,24 @@ class _DayScreenState extends State<DayScreen> {
       final target = _cardKey(seg).currentContext;
       if (!mounted || target == null) return;
       Scrollable.ensureVisible(target,
-          duration: motion(context, 260),
-          curve: Curves.easeOutCubic,
+          duration: Motion.of(context),
+          curve: Motion.standard,
           alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
     });
   }
 
   void _reveal(BuildContext? target, {double alignment = 0.05}) {
     if (target == null) return;
-    Scrollable.ensureVisible(target, duration: motion(context, 320), curve: Curves.easeOutCubic, alignment: alignment);
+    Scrollable.ensureVisible(target, duration: Motion.of(context, Motion.slow), curve: Motion.standard, alignment: alignment);
   }
 
   GlobalKey _cardKey(Segment seg) => _cardKeys[seg] ??= GlobalKey();
 
   DateTime get _date => dayFromKey(widget.day);
   String get _title => DateFormat('EEE d MMM yyyy').format(_date);
-  String get _fileName => 'ski-${DateFormat('yyyy-MM-dd').format(_date)}.gpx';
+  String get _fileName => gpxFileName(widget.day);
 
-  Future<String> _buildGpx() async {
-    // Export the raw stored points (not the cleaned ones) so nothing is lost.
-    final tracks = await App.instance.db.tracksForDay(widget.day);
-    return buildGpx(
-      [for (int i = 0; i < tracks.length; i++) GpxTrack('$_title – recording ${i + 1}', tracks[i].points)],
-      name: 'Ski day $_title',
-    );
-  }
+  Future<String> _buildGpx() async => (await buildDayGpx(App.instance.db, widget.day)).gpx;
 
   Future<void> _shareGpx() async {
     if (_exporting) return;
@@ -336,51 +330,43 @@ class _DayScreenState extends State<DayScreen> {
     final mapHeight = (size.height * 0.36).clamp(220.0, 340.0);
     return SingleChildScrollView(
       controller: _scroll,
-      padding: EdgeInsets.fromLTRB(14, 0, 14, 24 + MediaQuery.paddingOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(Space.gutter, 0, Space.gutter, Space.xl + MediaQuery.paddingOf(context).bottom),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DayHero(date: _date, stats: a.stats, live: _live),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.md),
           _mapPanel(a, mapHeight),
-          const SizedBox(height: 20),
-          const SectionLabel('THE DAY'),
+          const SizedBox(height: Space.xl),
+          const SectionHeader('THE DAY'),
           DayChart(profile: profile, selected: selected, onSelect: _select, scrub: _scrub),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.sm),
           DayNumbers(stats: a.stats, longestRunM: profile.bests.longest?.distanceM),
-          const SizedBox(height: 20),
-          const SectionLabel('RUNS AND LIFTS'),
+          const SizedBox(height: Space.xl),
+          // The counts beside the title only where both fit in full.
+          SectionHeader('RUNS AND LIFTS', trailing: size.width / ReadoutScale.of(context) >= 380 ? _countsLabel(a.stats) : null),
           ..._segmentList(profile),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 56,
-            child: OutlinedButton.icon(
-              onPressed: _shareCard,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                side: BorderSide(color: AppColors.accent.withValues(alpha: 0.7), width: 1.2),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              ),
-              icon: const Icon(Icons.ios_share),
-              label: const Text('Share this day', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            ),
-          ),
+          const SizedBox(height: Space.md),
+          SecondaryButton(label: 'Share this day', icon: Icons.ios_share, color: AppColors.accent, onPressed: _shareCard),
         ],
       ),
     );
   }
 
+  /// "4 RUNS · 4 LIFTS" beside the list's header.
+  static String? _countsLabel(DayStats s) {
+    if (s.runCount == 0 && s.liftCount == 0) return null;
+    return '${s.runCount} ${s.runCount == 1 ? 'RUN' : 'RUNS'} · ${s.liftCount} ${s.liftCount == 1 ? 'LIFT' : 'LIFTS'}';
+  }
+
   Widget _mapPanel(DayAnalysis a, double height) {
     final selected = _selected;
-    return Container(
+    return SurfaceCard(
       key: _mapKey,
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.hairline),
-      ),
+      padding: EdgeInsets.zero,
+      radius: Radii.xl,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(19),
+        borderRadius: BorderRadius.circular(Radii.xl - 1),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -415,24 +401,26 @@ class _DayScreenState extends State<DayScreen> {
                       child: InkWell(onTap: _openMap),
                     ),
                   ),
+                  // Says what a tap does; the whole preview is the button.
                   Positioned(
                     top: 10,
                     right: 10,
                     child: IgnorePointer(
                       child: ExcludeSemantics(
                         child: Container(
-                          padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
+                          padding: const EdgeInsets.fromLTRB(10, 6, Space.md, 6),
                           decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.72),
-                            borderRadius: BorderRadius.circular(999),
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(Radii.pill),
                             border: Border.all(color: AppColors.hairline),
+                            boxShadow: Glow.overlay,
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.open_in_full, size: 15, color: AppColors.text),
-                              SizedBox(width: 6),
-                              Text('Open map', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text)),
+                              const Icon(Icons.open_in_full, size: Sizes.iconSm, color: AppColors.text),
+                              const SizedBox(width: 6),
+                              Text('Open map', style: AppType.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.text)),
                             ],
                           ),
                         ),
@@ -442,12 +430,7 @@ class _DayScreenState extends State<DayScreen> {
                 ],
               ),
             ),
-            AnimatedSize(
-              duration: motion(context),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: selected == null ? const SizedBox(width: double.infinity) : _selectionBar(selected),
-            ),
+            EaseSize(child: selected == null ? const SizedBox(width: double.infinity) : _selectionBar(selected)),
           ],
         ),
       ),
@@ -480,22 +463,22 @@ class _DayScreenState extends State<DayScreen> {
       liveRegion: true,
       label: 'Highlighted on the map: ${text.title}, ${text.detail}',
       child: Container(
-        decoration: BoxDecoration(color: color.withValues(alpha: 0.10), border: Border(top: BorderSide(color: color.withValues(alpha: 0.6)))),
-        padding: const EdgeInsets.fromLTRB(14, 4, 2, 4),
+        decoration: BoxDecoration(color: AppColors.tintFill(color), border: Border(top: BorderSide(color: AppColors.tintEdge(color)))),
+        padding: const EdgeInsets.fromLTRB(14, Space.xs, Space.xxs, Space.xs),
         child: Row(
           children: [
-            Icon(isRun ? Icons.downhill_skiing : Icons.cable, size: 20, color: color),
-            const SizedBox(width: 10),
+            Icon(isRun ? Icons.downhill_skiing : Icons.cable, size: Sizes.icon, color: color),
+            const SizedBox(width: Space.md),
             Expanded(
               child: ExcludeSemantics(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(text.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                    Text(text.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.body.copyWith(fontWeight: FontWeight.w700)),
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
-                      child: Text(text.detail, maxLines: 1, style: monoStyle(size: 12)),
+                      child: Text(text.detail, maxLines: 1, style: AppType.caption.copyWith(fontSize: 13, fontFeatures: AppType.tabular)),
                     ),
                   ],
                 ),
@@ -504,8 +487,8 @@ class _DayScreenState extends State<DayScreen> {
             if (isRun)
               TextButton(
                 onPressed: () => _reveal(_cardKey(seg).currentContext),
-                style: TextButton.styleFrom(foregroundColor: color, minimumSize: const Size(48, 48)),
-                child: const Text('Details', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                style: TextButton.styleFrom(foregroundColor: color, minimumSize: const Size(Sizes.tap, Sizes.tap)),
+                child: const Text('Details'),
               ),
             IconButton(
               tooltip: 'Clear selection',
@@ -550,9 +533,15 @@ class _DayScreenState extends State<DayScreen> {
       }
     }
     if (out.isEmpty) {
-      out.add(const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-        child: Text('No runs or lifts detected on this day.', style: TextStyle(fontSize: 15, color: AppColors.textDim)),
+      out.add(SurfaceCard(
+        child: EmptyState(
+          compact: true,
+          icon: Icons.downhill_skiing,
+          title: _live ? 'No runs or lifts yet' : 'No runs or lifts on this day',
+          message: _live
+              ? 'They appear here as the day goes on.'
+              : 'The recording has no descent or lift ride long enough to count.',
+        ),
       ));
     }
     return out;
@@ -568,19 +557,9 @@ class _NoData extends StatelessWidget {
   const _NoData();
 
   @override
-  Widget build(BuildContext context) {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.landscape_outlined, size: 56, color: AppColors.textDim),
-            SizedBox(height: 12),
-            Text('Nothing recorded on this day', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const EmptyState(
+        icon: Icons.landscape_outlined,
+        title: 'Nothing recorded on this day',
+        message: 'There are no GPS points stored for this date.',
+      );
 }

@@ -63,11 +63,11 @@ class ShareCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(DateFormat('EEEE').format(date).toUpperCase(), style: capsStyle(size: 11, color: AppColors.accent)),
+                      Text(DateFormat('EEEE').format(date).toUpperCase(), style: _caps(11, AppColors.accent)),
                       const SizedBox(height: 2),
                       Text(
                         DateFormat('d MMMM yyyy').format(date),
-                        style: const TextStyle(fontSize: 21, height: 1.1, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: AppColors.text),
+                        style: AppType.title.copyWith(fontSize: 21, height: 1.1, letterSpacing: -0.3),
                       ),
                       const SizedBox(height: 6),
                       Expanded(
@@ -102,7 +102,7 @@ class ShareCard extends StatelessWidget {
                               children: [
                                 const Icon(Icons.south_east, size: 14, color: AppColors.skiing),
                                 const SizedBox(width: 4),
-                                Text('VERTICAL', style: capsStyle(size: 11, color: AppColors.skiing)),
+                                Text('VERTICAL', style: _caps(11, AppColors.skiing)),
                               ],
                             ),
                           ),
@@ -119,10 +119,10 @@ class ShareCard extends StatelessWidget {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Figure(value: '${s.runCount}', label: s.runCount == 1 ? 'Run' : 'Runs', size: 22),
-                              Figure(value: formatKm(s.skiDistanceM), unit: 'km', label: 'Distance', size: 22),
-                              Figure(value: formatKmh(s.topSpeed), unit: 'km/h', label: 'Top speed', size: 22),
-                              Figure(value: formatMetres(s.maxAltitudeM), unit: 'm', label: 'Highest', size: 22),
+                              _Figure(value: '${s.runCount}', label: s.runCount == 1 ? 'Run' : 'Runs', size: 22),
+                              _Figure(value: formatKm(s.skiDistanceM), unit: 'km', label: 'Distance', size: 22),
+                              _Figure(value: formatKmh(s.topSpeed), unit: 'km/h', label: 'Top speed', size: 22),
+                              _Figure(value: formatMetres(s.maxAltitudeM), unit: 'm', label: 'Highest', size: 22),
                             ],
                           ),
                         ),
@@ -145,7 +145,7 @@ class ShareCard extends StatelessWidget {
                           ),
                           const Icon(Icons.landscape, size: 13, color: AppColors.textDim),
                           const SizedBox(width: 5),
-                          Text('SKI TRACKER', style: capsStyle(size: 9.5).copyWith(letterSpacing: 2)),
+                          Text('SKI TRACKER', style: _caps(9.5, AppColors.textDim).copyWith(letterSpacing: 2)),
                         ],
                       ),
                     ],
@@ -366,43 +366,105 @@ Future<Uint8List> renderShareCard(GlobalKey boundaryKey, {double pixelRatio = 3}
   }
 }
 
+/// The picture is drawn at a fixed size with its own small type: it is an
+/// image, not a screen, so the read-out sizes of the app do not apply.
+TextStyle _caps(double size, Color color) => AppType.label.copyWith(fontSize: size, letterSpacing: 1.4, color: color);
+
+/// A number of the card with its unit and a label underneath.
+class _Figure extends StatelessWidget {
+  final String value;
+  final String? unit;
+  final String label;
+  final double size;
+  const _Figure({required this.value, required this.label, this.unit, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(value, maxLines: 1, style: figureStyle(size: size)),
+            if (unit != null) ...[
+              SizedBox(width: size * 0.16),
+              Text(unit!, maxLines: 1, style: monoStyle(size: size * 0.5)),
+            ],
+          ],
+        ),
+        const SizedBox(height: 3),
+        Text(label.toUpperCase(), maxLines: 1, style: _caps(11, AppColors.textDim)),
+      ],
+    );
+  }
+}
+
 /// Show the card and offer to send it.
 Future<void> showShareCardSheet(BuildContext context, {required DayProfile profile, required DayStats stats, required DateTime date}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: AppColors.surface,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => _ShareSheet(profile: profile, stats: stats, date: date),
+  // The button rasterises exactly what the preview shows.
+  final cardKey = GlobalKey();
+  return showAppSheet<void>(
+    context,
+    title: 'Share your day',
+    subtitle: 'Just the shape of your track and the numbers. No map, no place names.',
+    builder: (context) => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
+      child: Semantics(
+        image: true,
+        label: 'Picture of your day: the shape of your track, ${formatMetres(stats.verticalDescentM)} metres vertical, '
+            '${stats.runCount} runs, top speed ${formatKmh(stats.topSpeed)} kilometres per hour',
+        excludeSemantics: true,
+        child: FittedBox(
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(Radii.lg),
+              border: Border.all(color: AppColors.hairline),
+              boxShadow: Glow.overlay,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(Radii.lg - 1),
+              // The boundary is inside the rounding: the exported picture
+              // has square corners and no frame.
+              child: RepaintBoundary(
+                key: cardKey,
+                child: ShareCard(profile: profile, stats: stats, date: date),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+    actions: [_ShareButton(cardKey: cardKey, date: date)],
   );
 }
 
-class _ShareSheet extends StatefulWidget {
-  final DayProfile profile;
-  final DayStats stats;
+class _ShareButton extends StatefulWidget {
+  final GlobalKey cardKey;
   final DateTime date;
-  const _ShareSheet({required this.profile, required this.stats, required this.date});
+  const _ShareButton({required this.cardKey, required this.date});
 
   @override
-  State<_ShareSheet> createState() => _ShareSheetState();
+  State<_ShareButton> createState() => _ShareButtonState();
 }
 
-class _ShareSheetState extends State<_ShareSheet> {
-  final _cardKey = GlobalKey();
-  final _buttonKey = GlobalKey();
+class _ShareButtonState extends State<_ShareButton> {
   bool _busy = false;
 
   Future<void> _share() async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final png = await renderShareCard(_cardKey);
+      final png = await renderShareCard(widget.cardKey);
       final dir = await getTemporaryDirectory();
       final name = 'ski-${DateFormat('yyyy-MM-dd').format(widget.date)}.png';
       final file = File(p.join(dir.path, name));
       await file.writeAsBytes(png, flush: true);
       if (!mounted) return;
-      final box = _buttonKey.currentContext?.findRenderObject() as RenderBox?;
+      final box = context.findRenderObject() as RenderBox?;
       await SharePlus.instance.share(ShareParams(
         files: [XFile(file.path, mimeType: 'image/png', name: name)],
         // iPad needs an anchor for the share popover.
@@ -416,81 +478,9 @@ class _ShareSheetState extends State<_ShareSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(color: AppColors.hairline, borderRadius: BorderRadius.circular(2)),
-            ),
-            const SizedBox(height: 14),
-            Semantics(
-              header: true,
-              child: const Text('Share your day', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-            ),
-            const SizedBox(height: 14),
-            Flexible(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: media.size.height * 0.56),
-                child: Semantics(
-                  image: true,
-                  label: 'Picture of your day: the shape of your track, ${formatMetres(widget.stats.verticalDescentM)} metres vertical, '
-                      '${widget.stats.runCount} runs, top speed ${formatKmh(widget.stats.topSpeed)} kilometres per hour',
-                  excludeSemantics: true,
-                  child: FittedBox(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppColors.hairline),
-                        boxShadow: const [BoxShadow(color: Colors.black, blurRadius: 24, offset: Offset(0, 8))],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(17),
-                        // The boundary is inside the rounding: the exported
-                        // picture has square corners and no frame.
-                        child: RepaintBoundary(
-                          key: _cardKey,
-                          child: ShareCard(profile: widget.profile, stats: widget.stats, date: widget.date),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Just the shape of your track and the numbers. No map, no place names.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.textDim),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              height: 56,
-              child: FilledButton.icon(
-                key: _buttonKey,
-                onPressed: _busy ? null : _share,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  foregroundColor: Colors.black,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                icon: _busy
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.black))
-                    : const Icon(Icons.ios_share),
-                label: Text(_busy ? 'Preparing…' : 'Share picture', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PrimaryButton(
+        label: _busy ? 'Preparing…' : 'Share picture',
+        icon: Icons.ios_share,
+        onPressed: _busy ? null : _share,
+      );
 }

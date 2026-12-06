@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
 import '../ski_map.dart';
 import '../theme.dart';
+import '../widgets.dart';
 import 'day_style.dart';
 import 'segment_cards.dart';
 
@@ -64,6 +65,7 @@ class _DayMapScreenState extends State<DayMapScreen> {
   void _step(int by) {
     final order = _order;
     if (order.isEmpty) return;
+    Haptics.tick();
     final at = widget.selected == null ? -1 : order.indexWhere((s) => identical(s, widget.selected));
     final next = at < 0 ? (by > 0 ? 0 : order.length - 1) : at + by;
     if (next < 0 || next >= order.length) return;
@@ -92,7 +94,10 @@ class _DayMapScreenState extends State<DayMapScreen> {
               analyses: widget.sessions,
               initialBounds: boundsOf(widget.sessions),
               highlight: selected,
-              onSegmentTap: (seg) => widget.onSelect(identical(seg, selected) ? null : seg),
+              onSegmentTap: (seg) {
+                Haptics.tick();
+                widget.onSelect(identical(seg, selected) ? null : seg);
+              },
             ),
           ),
           SafeArea(
@@ -103,17 +108,16 @@ class _DayMapScreenState extends State<DayMapScreen> {
                 children: [
                   _RoundButton(icon: Icons.arrow_back, tooltip: 'Back', onPressed: () => Navigator.of(context).maybePop()),
                   const Spacer(),
-                  const Align(alignment: Alignment.centerLeft, child: SpeedLegendCompact()),
-                  const SizedBox(height: 8),
+                  const Align(alignment: Alignment.centerLeft, child: SpeedLegend()),
+                  const SizedBox(height: Space.sm),
                   DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: AppColors.surface.withValues(alpha: 0.94),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: selected == null ? AppColors.hairline : color.withValues(alpha: 0.75)),
-                      boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 12)],
+                    decoration: const BoxDecoration(
+                      borderRadius: BorderRadius.all(Radius.circular(Radii.lg)),
+                      boxShadow: Glow.overlay,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                    child: SurfaceCard(
+                      tint: selected == null ? null : color,
+                      padding: const EdgeInsets.symmetric(horizontal: Space.xxs, vertical: Space.xs),
                       child: Row(
                         children: [
                           IconButton(
@@ -141,17 +145,19 @@ class _DayMapScreenState extends State<DayMapScreen> {
                                           text.title,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                                          style: AppType.heading.copyWith(fontSize: 17),
                                         ),
                                       ),
                                     ],
                                   ),
                                   const SizedBox(height: 2),
                                   selected == null
-                                      ? Text(text.detail,
-                                          textAlign: TextAlign.center,
-                                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textDim))
-                                      : FittedBox(fit: BoxFit.scaleDown, child: Text(text.detail, maxLines: 1, style: monoStyle(size: 12.5))),
+                                      ? Text(text.detail, textAlign: TextAlign.center, style: AppType.caption)
+                                      : FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(text.detail,
+                                              maxLines: 1, style: AppType.caption.copyWith(fontFeatures: AppType.tabular)),
+                                        ),
                                 ],
                               ),
                             ),
@@ -166,7 +172,7 @@ class _DayMapScreenState extends State<DayMapScreen> {
                     ),
                   ),
                   // Keep clear of the map's attribution line.
-                  const SizedBox(height: 14),
+                  const SizedBox(height: Space.lg),
                 ],
               ),
             ),
@@ -187,44 +193,12 @@ class _RoundButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.92),
+        color: AppColors.surface,
         shape: BoxShape.circle,
         border: Border.all(color: AppColors.hairline),
-        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 8)],
+        boxShadow: Glow.overlay,
       ),
       child: IconButton(tooltip: tooltip, icon: Icon(icon), onPressed: onPressed),
-    );
-  }
-}
-
-/// The map's speed colours in one slim line.
-class SpeedLegendCompact extends StatelessWidget {
-  const SpeedLegendCompact({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final style = monoStyle(size: 11, weight: FontWeight.w700, color: AppColors.text);
-    return Semantics(
-      label: 'Runs are coloured by speed, blue for slow to red for 80 kilometres per hour and more. Lifts are dashed.',
-      excludeSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.75), borderRadius: BorderRadius.circular(10)),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('0', style: style),
-            const SizedBox(width: 6),
-            Container(
-              width: 90,
-              height: 6,
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(3), gradient: LinearGradient(colors: speedGradientColors)),
-            ),
-            const SizedBox(width: 6),
-            Text('80+ km/h', style: style),
-          ],
-        ),
-      ),
     );
   }
 }
