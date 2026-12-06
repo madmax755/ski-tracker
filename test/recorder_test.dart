@@ -361,6 +361,23 @@ void main() {
       await r.stop();
     });
 
+    test('a first fix that is rejected (a stale position from elsewhere) does not set the correction', () async {
+      geoid = model;
+      final r = recorder((_) {});
+      await r.start();
+      await feed([
+        // Cached by the OS at the last place the phone had a fix: far away, and too old.
+        RawFix(t: t0 - 600000, lat: 0, lon: 0, alt: 10, speed: 0, heading: 0, accuracy: 5),
+        fix(0, accuracy: 80), // too inaccurate
+        for (int i = 1; i < 5; i++) fix(i),
+      ]);
+      final sid = r.sessionId!;
+      expect(db.altOffsets[sid], here);
+      expect(db.points[sid]!.first.alt, closeTo(2500 - 3 - here, 1e-9));
+      expect(db.logged(DiagKind.altitude), hasLength(1));
+      await r.stop();
+    });
+
     test('a value typed into Settings overrides the model, and clearing it brings the model back', () async {
       geoid = model;
       await settings.setGeoidOffset(40);
