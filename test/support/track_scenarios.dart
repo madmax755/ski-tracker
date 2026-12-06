@@ -3,7 +3,6 @@
 // test/shots/support.dart, adding a controllable live recording.
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skitracker/core/format.dart';
@@ -13,11 +12,13 @@ import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/data/settings.dart';
 import 'package:skitracker/services/app.dart';
 import 'package:skitracker/services/friends_service.dart';
+import 'package:skitracker/services/permissions.dart';
 import 'package:skitracker/services/piste_service.dart';
 import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/services/tracking_service.dart';
 
 import '../shots/support.dart';
+import 'fake_phone.dart';
 import 'synthetic_day.dart';
 import 'weather_fakes.dart';
 
@@ -26,8 +27,17 @@ class LiveTracking extends FakeTracking {
   LiveTracking(super.db, super.settings);
   TrackAnalysis liveAnalysis = TrackAnalysis.empty;
   int stops = 0;
+  int starts = 0;
   @override
   TrackAnalysis get live => liveAnalysis;
+  @override
+  Future<StartFailure?> start() async {
+    starts++;
+    rec = true;
+    act = Activity.idle;
+    poke();
+    return null;
+  }
   @override
   Future<void> stop() async {
     stops++;
@@ -72,21 +82,29 @@ Future<ShotApp> makeTrackApp(WidgetTester tester,
   return out;
 }
 
-/// Answer the location plugin's status calls: service on, permission granted,
-/// precise. Without this the app sees "location is switched off".
-void mockLocationReady(WidgetTester tester, {bool serviceOn = true, bool granted = true, bool precise = true}) {
-  const channel = MethodChannel('flutter.baseflow.com/geolocator');
-  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-    channel,
-    (call) async => switch (call.method) {
-      'isLocationServiceEnabled' => serviceOn,
-      'checkPermission' => granted ? 2 : 0,
-      'getLocationAccuracy' => precise ? 1 : 0,
-      _ => null,
-    },
-  );
-  addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
-}
+/// The phone the Track screen asks about location and background settings:
+/// everything granted unless said otherwise, an Android phone of
+/// [manufacturer] (empty: no by-hand steps beyond the generic ones).
+/// Without this the screen stays at "checking".
+PermissionsFake mockLocationReady(
+  WidgetTester tester, {
+  bool serviceOn = true,
+  bool granted = true,
+  bool precise = true,
+  bool battery = true,
+  bool notifications = true,
+  bool ios = false,
+  String manufacturer = '',
+}) =>
+    usePhone(fakePhone(
+      ios: ios,
+      manufacturer: manufacturer,
+      serviceOn: serviceOn,
+      granted: granted,
+      precise: precise,
+      battery: battery,
+      notifications: notifications,
+    ));
 
 final List<TrackPoint> _dayPoints = SyntheticDayGenerator.fullDay(seed: 3).points;
 final TrackAnalysis _fullDay = const MotionClassifier().analyze(_dayPoints);

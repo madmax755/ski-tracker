@@ -24,6 +24,11 @@ class ConditionsCard extends StatefulWidget {
   final WeatherUnits units;
   final bool initiallyExpanded;
 
+  /// On a short screen: closed, the card is a single line (sky, temperature
+  /// at the top, and fresh snow or wind) so that it does not push the day's
+  /// numbers under the fold. Tapping opens the whole card as usual.
+  final bool brief;
+
   /// Makes the "weather is off" row a way into the settings.
   final VoidCallback? onOpenSettings;
 
@@ -33,6 +38,7 @@ class ConditionsCard extends StatefulWidget {
     this.place,
     this.units = const WeatherUnits.metric(),
     this.initiallyExpanded = false,
+    this.brief = false,
     this.onOpenSettings,
   });
 
@@ -147,6 +153,7 @@ class _ConditionsCardState extends State<ConditionsCard> with WidgetsBindingObse
                   staleFor: service.isStale && !service.busy ? service.age : null,
                   offline: service.problem != null,
                   expanded: _expanded,
+                  brief: widget.brief,
                   onToggle: () => setState(() => _expanded = !_expanded),
                 ),
                 EaseSize(
@@ -161,11 +168,17 @@ class _ConditionsCardState extends State<ConditionsCard> with WidgetsBindingObse
                             _HourStrip(now: now, forecast: forecast, units: widget.units),
                             const Hairline(),
                             _Details(now: now, forecast: forecast, units: widget.units),
+                            if (widget.brief) ...[
+                              const Hairline(),
+                              _Footer(service: service),
+                            ],
                           ],
                         ),
                 ),
-                const Hairline(),
-                _Footer(service: service),
+                if (!widget.brief) ...[
+                  const Hairline(),
+                  _Footer(service: service),
+                ],
               ],
             ),
           );
@@ -195,6 +208,9 @@ class _Summary extends StatelessWidget {
   final Duration? staleFor;
   final bool offline;
   final bool expanded;
+
+  /// One line while closed (see [ConditionsCard.brief]).
+  final bool brief;
   final VoidCallback onToggle;
 
   const _Summary({
@@ -204,6 +220,7 @@ class _Summary extends StatelessWidget {
     required this.staleFor,
     required this.offline,
     required this.expanded,
+    required this.brief,
     required this.onToggle,
   });
 
@@ -230,6 +247,56 @@ class _Summary extends StatelessWidget {
       if (staleFor != null) '${offline ? 'Offline, updated' : 'Updated'} ${formatAgo(staleFor!.inMilliseconds)}',
     ];
     return '${parts.join('. ')}.';
+  }
+
+  /// The closed card on a short screen: sky, temperature at the top, then
+  /// what matters more today: fresh snow if there is any, wind if not (or if
+  /// the wind is strong enough to close lifts).
+  Widget _briefLine(Color windColor) {
+    final u = units;
+    final top = now.top;
+    final fresh = now.freshSnowTopCm;
+    final snowy = (fresh ?? 0) >= 1 && windColor == AppColors.text;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: Sizes.tap + 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        child: Row(
+          children: [
+            _SkyIcon(top.sky.icon, size: Sizes.icon),
+            const SizedBox(width: Space.sm + 2),
+            Expanded(
+              child: Text(top.sky.word,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(fontSize: 16)),
+            ),
+            if (staleFor != null) ...[
+              const SizedBox(width: Space.sm),
+              Icon(offline ? Icons.cloud_off : Icons.history, size: 18, color: AppColors.warning),
+            ],
+            const SizedBox(width: Space.sm),
+            ReadoutScale(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(u.temp(top.tempC), style: AppType.readoutSm),
+                  const SizedBox(width: Space.md),
+                  Text(
+                    snowy ? u.snow(fresh) : u.wind(top.windKmh),
+                    style: AppType.readoutSm.copyWith(color: snowy ? AppColors.accent : windColor),
+                  ),
+                  const SizedBox(width: 3),
+                  Text(snowy ? u.snowUnit : u.windUnit, style: AppType.unit.copyWith(fontSize: 12)),
+                ],
+              ),
+            ),
+            const SizedBox(width: Space.xs),
+            const Icon(Icons.expand_more, size: 22, color: AppColors.textDim),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -275,7 +342,9 @@ class _Summary extends StatelessWidget {
             Haptics.tick();
             onToggle();
           },
-          child: Padding(
+          child: brief && !expanded
+              ? _briefLine(windColor)
+              : Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

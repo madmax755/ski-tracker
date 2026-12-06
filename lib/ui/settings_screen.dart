@@ -250,7 +250,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 }
 
 /// The entry to the background checklist, with its live verdict: a green
-/// "All set", or in amber how many things are left.
+/// "Ready", or in amber how many things are left.
 class _ChecklistRow extends StatelessWidget {
   /// Null while the phone is still being asked.
   final ChecklistSummary? summary;

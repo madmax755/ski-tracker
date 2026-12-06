@@ -133,7 +133,7 @@ void main() {
       await tester.pageBack();
       await settle(tester);
       expect(find.byType(SetupScreen), findsNothing);
-      expect(tester.widget<Text>(status).data, 'All set');
+      expect(tester.widget<Text>(status).data, 'Ready');
 
       // Fixed in the system's settings while the app was in the background.
       phone.status = withStatus(phone.status, granted: false);
@@ -155,7 +155,7 @@ void main() {
         await app.settings.setSetupConfirmed('lock-recents', true);
       });
       await tester.pump();
-      expect(tester.widget<Text>(status).data, 'All set');
+      expect(tester.widget<Text>(status).data, 'Ready');
     });
 
     testWidgets('altitude: explained in a sheet that leads to the fixed value in Advanced', (tester) async {
