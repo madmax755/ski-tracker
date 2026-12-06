@@ -48,9 +48,11 @@ class SectionHeader extends StatelessWidget {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(
-                      padding: EdgeInsets.only(top: MediaQuery.textScalerOf(context).scale(2)),
-                      child: Container(width: 3, height: 14, color: AppColors.accent),
+                    // Level with the first line of the title.
+                    SizedBox(
+                      height: MediaQuery.textScalerOf(context).scale(AppType.overline.fontSize!) *
+                          (AppType.overline.height ?? 1.2),
+                      child: Center(child: Container(width: 3, height: 14, color: AppColors.accent)),
                     ),
                     const SizedBox(width: Space.sm),
                     Expanded(

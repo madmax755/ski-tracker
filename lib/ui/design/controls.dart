@@ -90,6 +90,9 @@ class ChoicePill extends StatelessWidget {
   /// Fully rounded (a filter chip) rather than the squarer choice tile.
   final bool round;
 
+  /// What choosing it does, for screen readers ("Tells the group").
+  final String? semanticsHint;
+
   const ChoicePill({
     super.key,
     required this.label,
@@ -98,6 +101,7 @@ class ChoicePill extends StatelessWidget {
     this.color = AppColors.accent,
     this.onTap,
     this.round = false,
+    this.semanticsHint,
   });
 
   @override
@@ -109,6 +113,7 @@ class ChoicePill extends StatelessWidget {
       button: true,
       selected: selected,
       enabled: enabled,
+      hint: semanticsHint,
       child: AnimatedContainer(
         duration: Motion.of(context, Motion.fast),
         constraints: const BoxConstraints(minHeight: Sizes.tap),
