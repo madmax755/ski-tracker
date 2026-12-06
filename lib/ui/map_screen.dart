@@ -79,9 +79,24 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     if (me == null || !App.instance.tracking.isRecording) return;
     MapPrefs.instance.rememberFix(me);
     if (!_ready || !_followMe || !mounted) return;
+    // On a hidden tab nobody sees the glide: jump, and spare the frames.
+    if (!_visible || Motion.reduced(context)) {
+      _animator.stop();
+      _controller.move(me, _controller.camera.zoom);
+      return;
+    }
     // Glide for about as long as it takes the next fix to arrive: the map
     // moves steadily under a still marker instead of hopping once a second.
     _animator.moveTo(me, duration: const Duration(milliseconds: 950), curve: Curves.linear);
+  }
+
+  /// False while another tab of the shell is showing.
+  bool _visible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = Visibility.of(context);
   }
 
   void _onFocus() {
@@ -142,8 +157,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final top = MediaQuery.paddingOf(context).top;
     _animator.fit(CameraFit.coordinates(
       coordinates: points,
-      // Friend labels sit above their dots: leave them room.
-      padding: EdgeInsets.fromLTRB(70, top + 130, 70, 110),
+      // Friend labels sit above their dots: leave them room, and keep clear
+      // of the legend (taller when open).
+      padding: EdgeInsets.fromLTRB(70, top + 130, 70, MapPrefs.instance.legendOpen ? 230 : 120),
       maxZoom: 16,
     ));
   }
@@ -173,7 +189,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
             : null;
         final safe = MediaQuery.paddingOf(context);
         final hasTopBar = engine.inGroup || others.isNotEmpty;
-        final topBarHeight = hasTopBar ? 48.0 : 0.0;
+        final topBarHeight = hasTopBar ? MapPill.height : 0.0;
         final anyoneToFit = others.any((f) => f.member.position != null);
         return Stack(
           children: [
@@ -209,13 +225,13 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
             ),
             if (hasTopBar)
               Positioned(
-                top: safe.top + 4,
+                top: safe.top,
                 left: 0,
                 right: 0,
-                height: 40,
+                height: MapPill.height,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: Space.sm),
                   children: [
                     if (engine.inGroup) _syncPill(),
                     for (final f in others)
@@ -228,13 +244,13 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               ),
             if (selected != null)
               Positioned(
-                top: safe.top + topBarHeight + 8,
-                left: 8,
-                right: 8,
+                top: safe.top + topBarHeight + Space.xs,
+                left: Space.sm,
+                right: Space.sm,
                 child: _segmentCard(selected),
               ),
             Positioned(
-              right: 8,
+              right: Space.sm,
               bottom: MapAttribution.height + 6,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -245,7 +261,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                     builder: (context, covered, _) => covered || !app.settings.showPisteOverlay
                         ? const SizedBox.shrink()
                         : Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.only(bottom: Space.xs),
                             child: MapPill(
                               icon: Icons.download_for_offline_outlined,
                               iconColor: AppColors.accent,
@@ -323,7 +339,10 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       icon: online ? Icons.cloud_done_outlined : Icons.cloud_off,
       iconColor: online ? AppColors.start : AppColors.warning,
       label: online ? 'Live' : 'Offline',
-      detail: online || last == null ? null : _shortAgo(DateTime.now().difference(last).inMilliseconds),
+      // How stale the friends are, once it is worth saying.
+      detail: online || last == null || DateTime.now().difference(last).inSeconds < 60
+          ? null
+          : _shortAgo(DateTime.now().difference(last).inMilliseconds),
     );
   }
 

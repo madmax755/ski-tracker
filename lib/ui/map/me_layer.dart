@@ -67,8 +67,9 @@ class _MeLayerState extends State<MeLayer> with SingleTickerProviderStateMixin {
     _fromHeading = _headingNow ?? widget.heading;
     _toHeading = widget.heading;
     _to = widget.position;
-    if (jump > 400) {
+    if (jump > 400 || !Visibility.of(context) || Motion.reduced(context)) {
       // Back from a tunnel or a GPS outage: appear there, do not fly across.
+      // Nor is there anything to glide for on a hidden tab.
       _from = widget.position;
       _glide.value = 1;
     } else {

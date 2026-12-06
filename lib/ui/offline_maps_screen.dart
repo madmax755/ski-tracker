@@ -46,7 +46,8 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
   @override
   void initState() {
     super.initState();
-    _regions.load().then((_) => _refreshSizes());
+    // The tile cache may have been cleared since the list was read.
+    _regions.load().then((_) => _regions.verify()).then((_) => _refreshSizes());
   }
 
   @override
@@ -173,11 +174,12 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
         listenable: _regions,
         builder: (context, _) {
           final regions = _regions.regions;
+          final error = _regions.isDownloading ? null : _regions.lastError;
           return ListView(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 28),
+            padding: Space.screen,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(Radii.lg),
                 child: SizedBox(
                   height: mapHeight,
                   child: Stack(
@@ -188,28 +190,21 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
                         child: IgnorePointer(
                           child: DecoratedBox(
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: AppColors.accent.withValues(alpha: 0.9), width: 2),
+                              borderRadius: BorderRadius.circular(Radii.lg),
+                              border: Border.all(color: AppColors.tintEdge(AppColors.accent), width: 2),
                             ),
                           ),
                         ),
                       ),
                       const Positioned(
-                        top: 8,
-                        left: 8,
+                        top: Space.sm,
+                        left: Space.sm,
                         child: IgnorePointer(
-                          child: MapPanel(
-                            radius: 999,
-                            padding: EdgeInsets.fromLTRB(9, 5, 11, 5),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.crop_free, size: 15, color: AppColors.accent),
-                                SizedBox(width: 6),
-                                Text('Frame the area to save',
-                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.text)),
-                              ],
-                            ),
+                          child: MapPill(
+                            icon: Icons.crop_free,
+                            iconColor: AppColors.accent,
+                            label: 'Frame the area to save',
+                            maxLabelWidth: 220,
                           ),
                         ),
                       ),
@@ -217,32 +212,36 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              if (_regions.isDownloading) _progressPanel() else _planPanel(),
-              const SizedBox(height: 10),
+              const SizedBox(height: Space.md),
+              SwapFade(child: _regions.isDownloading ? _progressPanel() : _planPanel()),
+              if (error != null) ...[
+                const SizedBox(height: Space.md),
+                InlineBanner(tone: BannerTone.warning, title: 'The last download did not finish', message: error),
+              ],
+              const SizedBox(height: Space.md),
               _resortFinder(),
-              const SizedBox(height: 18),
-              _header('SAVED AREAS'),
-              const SizedBox(height: 6),
+              const SizedBox(height: Space.xl),
+              SectionHeader('SAVED AREAS', trailing: _totalBytes == null ? null : '${formatBytes(_totalBytes!)} OF TILES'),
               if (regions.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
-                    'Nothing saved yet. Frame a resort above while you have Wi-Fi: the map, the pistes and the '
-                    'lifts then work with no signal on the mountain.',
-                    style: TextStyle(fontSize: 14.5, color: AppColors.textDim, height: 1.35),
+                const SurfaceCard(
+                  child: EmptyState(
+                    compact: true,
+                    icon: Icons.download_for_offline_outlined,
+                    title: 'Nothing saved yet',
+                    message: 'Frame a resort above while you have Wi-Fi. The map, the pistes and the lifts then work '
+                        'with no signal on the mountain.',
                   ),
                 )
               else
-                for (final r in regions) _regionTile(r),
-              const SizedBox(height: 14),
+                for (final r in regions)
+                  Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _regionTile(r)),
+              const SizedBox(height: Space.lg),
               Text(
-                'Map tiles are also kept as you browse'
-                '${_totalBytes == null ? '' : ' (${formatBytes(_totalBytes!)} of tiles on this phone in total)'}. '
+                'Map tiles are also kept as you browse; the total above counts those too. '
                 'Base map © OpenStreetMap contributors (ODbL), served by ${_host(App.instance.settings.baseTileUrl)}. '
                 'Pistes and lifts: OpenStreetMap via ${PisteService.overpassHost}. '
                 'Relief: Mapzen Terrain Tiles on AWS Open Data (SRTM, EU-DEM and others).',
-                style: const TextStyle(fontSize: 12.5, color: AppColors.textDim, height: 1.4),
+                style: AppType.caption.copyWith(fontSize: 13),
               ),
             ],
           );
@@ -256,71 +255,52 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
     return host.isEmpty ? 'the tile server' : host;
   }
 
-  Widget _header(String text) => Text(text,
-      style: const TextStyle(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1.3,
-          fontFamily: monoFamily,
-          fontFamilyFallback: monoFallback,
-          color: AppColors.textDim));
-
-  BoxDecoration get _panel => BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.hairline),
-      );
-
-  static const _mono = TextStyle(fontFamily: monoFamily, fontFamilyFallback: monoFallback);
-
   Widget _planPanel() {
-    return Container(
-      decoration: _panel,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+    return GlassPanel(
+      key: const ValueKey('plan'),
+      padding: const EdgeInsets.all(Space.lg - 2),
       child: ValueListenableBuilder<GeoBounds?>(
         valueListenable: _view,
         builder: (context, bounds, _) {
           final plan = bounds == null ? null : _regions.plan(bounds, _detail);
           final tooLarge = plan?.tooLarge ?? false;
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _header('THIS VIEW'),
-                        const SizedBox(height: 2),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            plan == null
-                                ? '–'
-                                : tooLarge
-                                    ? 'Too large'
-                                    : '≈ ${formatBytes(plan.estimatedBytes)}',
-                            style: TextStyle(
-                              fontSize: 30,
-                              height: 1.15,
-                              fontWeight: FontWeight.w800,
-                              color: tooLarge ? AppColors.warning : AppColors.text,
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                    child: ReadoutScale(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('THIS VIEW', style: AppType.label),
+                          const SizedBox(height: Space.xxs),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              plan == null
+                                  ? '–'
+                                  : tooLarge
+                                      ? 'Too large'
+                                      : '≈ ${formatBytes(plan.estimatedBytes)}',
+                              style: AppType.readoutMd.copyWith(color: tooLarge ? AppColors.warning : AppColors.text),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                   if (bounds != null)
-                    Text('${_km(bounds.widthKm)} × ${_km(bounds.heightKm)} km',
-                        style: _mono.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textDim)),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Space.xs),
+                      child: Text('${_km(bounds.widthKm)} × ${_km(bounds.heightKm)} km', style: AppType.mono),
+                    ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: Space.sm),
               Text(
                 plan == null
                     ? 'Move the map to the resort you want.'
@@ -330,29 +310,24 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
                         : '${plan.baseTiles} base map tiles (zoom ${OfflineRegions.baseMinZoom}–${_detail.maxZoom}), '
                             '${plan.terrainTiles} relief tiles, and every piste and lift in the frame. '
                             'Pistes and lifts stay sharp at any zoom; ${_detail == RegionDetail.standard ? 'the base map gets soft when zoomed right in' : 'the base map is stored down to street level'}.',
-                style: const TextStyle(fontSize: 13.5, color: AppColors.textDim, height: 1.35),
+                style: AppType.caption,
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: SegmentedButton<RegionDetail>(
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                      segments: [
-                        for (final d in RegionDetail.values) ButtonSegment(value: d, label: Text(d.label)),
-                      ],
-                      selected: {_detail},
-                      onSelectionChanged: (s) => setState(() => _detail = s.first),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    onPressed: plan == null || tooLarge ? null : _download,
-                    icon: const Icon(Icons.download, size: 20),
-                    label: const Text('Download'),
-                  ),
+              const SizedBox(height: Space.md),
+              // The design system has no segmented control; Material's is
+              // themed by the app theme.
+              SegmentedButton<RegionDetail>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final d in RegionDetail.values) ButtonSegment(value: d, label: Text(d.label)),
                 ],
+                selected: {_detail},
+                onSelectionChanged: (s) => setState(() => _detail = s.first),
+              ),
+              const SizedBox(height: Space.sm + 2),
+              PrimaryButton(
+                label: 'Download',
+                icon: Icons.download,
+                onPressed: plan == null || tooLarge ? null : _download,
               ),
             ],
           );
@@ -370,54 +345,38 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
     for (final r in _regions.regions) {
       if (r.id == _regions.activeId) region = r;
     }
-    return Container(
-      decoration: _panel,
-      padding: const EdgeInsets.fromLTRB(14, 12, 6, 10),
+    return GlassPanel(
+      key: const ValueKey('progress'),
+      tint: AppColors.accent,
+      glow: true,
+      padding: const EdgeInsets.all(Space.lg - 2),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _header('DOWNLOADING'),
-                    const SizedBox(height: 2),
-                    Text(region?.name ?? 'Offline area',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                  ],
-                ),
-              ),
-              TextButton(onPressed: _regions.cancel, child: const Text('Stop')),
-            ],
+          const Text('DOWNLOADING', style: AppType.label),
+          const SizedBox(height: Space.xxs),
+          Text(region?.name ?? 'Offline area', maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.heading),
+          const SizedBox(height: Space.md),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(value: tiles ? p.fraction : null, minHeight: 6),
           ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(value: tiles ? p.fraction : null, minHeight: 6),
-            ),
-          ),
-          const SizedBox(height: 6),
+          const SizedBox(height: Space.sm),
           Text(
             tiles
                 ? '${p.done} / ${p.total} tiles · ${p.downloaded} new (${formatBytes(p.bytes)}) · ${p.skipped} already stored'
                     '${p.failed > 0 ? ' · ${p.failed} failed' : ''}'
                 : 'Pistes and lifts from OpenStreetMap (one request; it can take a minute)…',
-            style: _mono.copyWith(fontSize: 12, color: AppColors.textDim, height: 1.3),
+            style: AppType.mono.copyWith(fontSize: 13, height: 1.3),
           ),
-          const Padding(
-            padding: EdgeInsets.only(top: 4, right: 8),
-            child: Text(
-              'Two connections with a pause between requests. Stop any time: tiles already fetched are kept and '
-              'Resume carries on.',
-              style: TextStyle(fontSize: 12.5, color: AppColors.textDim, height: 1.35),
-            ),
+          const SizedBox(height: Space.xs),
+          const Text(
+            'Two connections with a pause between requests. Stop any time: tiles already fetched are kept and '
+            'Resume carries on.',
+            style: AppType.caption,
           ),
+          const SizedBox(height: Space.md),
+          SecondaryButton(label: 'Stop', icon: Icons.stop, onPressed: _regions.cancel, size: ButtonSize.compact),
         ],
       ),
     );
@@ -426,34 +385,31 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
   Widget _resortFinder() {
     final resorts = _resorts;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: _searching ? null : _findResorts,
-            icon: _searching
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4))
-                : const Icon(Icons.travel_explore, size: 20),
-            label: Text(_searching ? 'Looking up ski areas…' : 'Find ski areas near this view'),
-          ),
+        SecondaryButton(
+          label: _searching ? 'Looking up ski areas…' : 'Find ski areas near this view',
+          icon: _searching ? Icons.hourglass_top : Icons.travel_explore,
+          onPressed: _searching ? null : _findResorts,
+          size: ButtonSize.compact,
         ),
-        if (resorts != null && resorts.isNotEmpty)
+        if (resorts != null && resorts.isNotEmpty) ...[
+          const SizedBox(height: Space.sm + 2),
           Wrap(
-            spacing: 8,
-            runSpacing: 4,
+            spacing: Space.sm,
+            runSpacing: Space.sm,
             children: [
               for (final r in resorts.take(12))
-                ActionChip(
-                  label: Text(r.name),
-                  avatar: const Icon(Icons.terrain, size: 16),
-                  onPressed: () {
+                _ResortChip(
+                  name: r.name,
+                  onTap: () {
                     _suggestedName = r.name;
                     _show(GeoBounds(south: r.south, west: r.west, north: r.north, east: r.east).expanded(0.06));
                   },
                 ),
             ],
           ),
+        ],
       ],
     );
   }
@@ -468,59 +424,85 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
       'zoom ≤${r.maxZoom}',
       if (r.createdAt > 0) DateFormat('d MMM').format(DateTime.fromMillisecondsSinceEpoch(r.createdAt)),
     ];
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: _panel,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => _show(r.bounds),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
-          child: Row(
-            children: [
-              Icon(r.complete ? Icons.offline_pin_outlined : Icons.downloading,
-                  color: r.complete ? AppColors.start : AppColors.warning, size: 24),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(r.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    Text(
-                      active
-                          ? 'Downloading…'
-                          : r.complete
-                              ? facts.join(' · ')
-                              : 'Incomplete · ${facts.join(' · ')}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: _mono.copyWith(fontSize: 11.5, color: AppColors.textDim, height: 1.35),
-                    ),
-                  ],
-                ),
-              ),
-              if (!r.complete && !active && !_regions.isDownloading)
-                TextButton(onPressed: () => _resume(r), child: const Text('Resume')),
-              PopupMenuButton<String>(
-                enabled: !active,
-                tooltip: 'More',
-                onSelected: (v) => switch (v) {
-                  'show' => _show(r.bounds),
-                  'rename' => _rename(r),
-                  _ => _delete(r),
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'show', child: Text('Show on the map above')),
-                  if (!r.isLegacy) const PopupMenuItem(value: 'rename', child: Text('Rename')),
-                  const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                ],
-              ),
-            ],
+    final canResume = !r.complete && !active && !_regions.isDownloading;
+    final row = ListRow(
+      card: !canResume,
+      leading: Icon(r.complete ? Icons.offline_pin_outlined : Icons.downloading,
+          color: r.complete ? AppColors.start : AppColors.warning),
+      title: r.name,
+      subtitle: active
+          ? 'Downloading…'
+          : r.complete
+              ? facts.join(' · ')
+              : 'Incomplete · ${facts.join(' · ')}',
+      onTap: () => _show(r.bounds),
+      trailing: PopupMenuButton<String>(
+        enabled: !active,
+        tooltip: 'More',
+        onSelected: (v) => switch (v) {
+          'show' => _show(r.bounds),
+          'rename' => _rename(r),
+          _ => _delete(r),
+        },
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: 'show', child: Text('Show on the map above')),
+          if (!r.isLegacy) const PopupMenuItem(value: 'rename', child: Text('Rename')),
+          const PopupMenuItem(value: 'delete', child: Text('Delete')),
+        ],
+      ),
+    );
+    if (!canResume) return row;
+    // An unfinished download says so and offers to carry on.
+    return SurfaceCard(
+      padding: EdgeInsets.zero,
+      tint: AppColors.warning,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.md + 2, 0, Space.md + 2, Space.md + 2),
+            child: SecondaryButton(
+              label: 'Resume download',
+              icon: Icons.download,
+              size: ButtonSize.compact,
+              onPressed: () => _resume(r),
+            ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A ski area found near the view: tap to frame it. (The design system has no
+/// chip; this is its card, pill-shaped.)
+class _ResortChip extends StatelessWidget {
+  final String name;
+  final VoidCallback onTap;
+  const _ResortChip({required this.name, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return SurfaceCard(
+      radius: Radii.pill,
+      padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.lg, 0),
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: Sizes.tap - 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.terrain, size: Sizes.iconSm + 2, color: AppColors.accent),
+            const SizedBox(width: Space.sm),
+            Flexible(
+              child: Text(name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.caption.copyWith(color: AppColors.text, fontWeight: FontWeight.w700)),
+            ),
+          ],
         ),
       ),
     );

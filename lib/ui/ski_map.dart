@@ -139,9 +139,12 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
     final g = geometryOf(widget.analyses, seg);
     if (g == null || g.pointCount < 2) return;
     final pad = widget.overlayPadding;
+    // Clear of what floats over the map: an info card at the top, the legend
+    // (taller when open) at the bottom.
+    final legend = !widget.showLegend ? 44.0 : (MapPrefs.instance.legendOpen ? 200.0 : 104.0);
     _animator.fit(CameraFit.bounds(
       bounds: g.bounds,
-      padding: EdgeInsets.fromLTRB(36 + pad.left, 44 + pad.top, 36 + pad.right, 76 + pad.bottom),
+      padding: EdgeInsets.fromLTRB(36 + pad.left, 84 + pad.top, 36 + pad.right, legend + pad.bottom),
       maxZoom: 16.5,
     ));
   }
@@ -334,7 +337,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
                     darkMap: palette.dark,
                   ),
                 Positioned(
-                  left: 8 + pad.left,
+                  left: Space.sm + pad.left,
                   right: 6 + pad.right,
                   bottom: 1 + pad.bottom,
                   child: _Attribution(darkMap: palette.dark, pistesShown: settings.showPisteOverlay),
@@ -343,8 +346,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
             ),
             if (widget.showLegend)
               Positioned(
-                left: 8 + pad.left,
-                bottom: MapAttribution.height + 4 + pad.bottom,
+                left: Space.sm + pad.left,
+                bottom: MapAttribution.height + Space.xs + pad.bottom,
                 child: MapLegend(
                   palette: palette,
                   showSpeed: hasRuns,
@@ -355,9 +358,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin {
               ),
             if (_tapped != null)
               Positioned(
-                left: 8 + pad.left,
-                right: 8 + pad.right,
-                top: 8 + pad.top,
+                left: Space.sm + pad.left,
+                right: Space.sm + pad.right,
+                top: Space.xs + pad.top,
                 child: _wayCard(_tapped!, palette),
               ),
           ],
