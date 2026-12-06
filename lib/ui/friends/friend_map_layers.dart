@@ -162,7 +162,7 @@ MarkerLayer meetupMarkerLayer(MeetPoint meetup, {VoidCallback? onTap}) {
 /// "Masse 1 top · 12:30", "Meet-up · 12:30", "Meet-up".
 String meetupCaption(MeetPoint m) {
   final t = m.timeLocal;
-  return [m.label ?? 'Meet-up', if (t != null) formatClock(t)].join(' · ');
+  return [m.label ?? 'Meet-up', if (t != null) formatTimeOfDay(t)].join(' · ');
 }
 
 class MeetupPin extends StatelessWidget {

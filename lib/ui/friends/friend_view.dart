@@ -231,7 +231,7 @@ String formatTimeLeft(int ms) {
 }
 
 /// "14:05" in the phone's local time.
-String formatClock(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+String formatTimeOfDay(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
 /// How far off a meeting time is: "in 25 min", "now", "10 min ago".
 String formatUntil(DateTime time, DateTime now) {

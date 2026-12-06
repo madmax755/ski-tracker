@@ -45,10 +45,10 @@ class MeetupPanel extends StatelessWidget {
     final now = serverNowMs;
     final setAgo = now == null || m.setAt == 0 ? null : formatAgo(now - m.setAt);
     final by = 'Set by ${setByMe ? 'you' : m.setByName}${setAgo == null ? '' : ' · $setAgo'}';
-    final timeText = time == null ? null : '${formatClock(time)} · ${formatUntil(time, DateTime.now())}';
+    final timeText = time == null ? null : '${formatTimeOfDay(time)} · ${formatUntil(time, DateTime.now())}';
     final spoken = [
       'Meet-up point: $title',
-      if (time != null) 'at ${formatClock(time)}, ${formatUntil(time, DateTime.now())}',
+      if (time != null) 'at ${formatTimeOfDay(time)}, ${formatUntil(time, DateTime.now())}',
       if (relative != null) relative!.summary,
       by,
     ].join('. ');

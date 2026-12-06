@@ -3,8 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/friends/models.dart';
 import '../../core/friends/whereabouts.dart';
+import '../../core/pistes.dart' show liftTypeName;
 import '../../services/app.dart';
-import '../ski_map.dart' show defaultMapCenter;
+import '../ski_map.dart' show fallbackMapCenter;
 import '../theme.dart';
 import '../widgets.dart';
 import 'friend_view.dart';
@@ -136,7 +137,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
         ? LatLng(p.lat, p.lon)
         : me != null
             ? LatLng(me.lat, me.lon)
-            : defaultMapCenter;
+            : fallbackMapCenter;
     final point = await _pickOnMap(start);
     if (point == null || !mounted) return;
     setState(() => _setPlace(MeetupPlace(lat: point.lat, lon: point.lon, name: point.where?.name, how: 'Picked on the map')));
@@ -317,7 +318,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
                     decoration: const InputDecoration(hintText: 'For example: Chalet 2000, bottom of Masse 1'),
                   ),
                   const SizedBox(height: Space.md),
-                  SectionHeader('WHEN', trailing: time == null ? 'OPTIONAL' : 'AT ${formatClock(time)}'),
+                  SectionHeader('WHEN', trailing: time == null ? 'OPTIONAL' : 'AT ${formatTimeOfDay(time)}'),
                   Wrap(
                     spacing: Space.sm,
                     runSpacing: Space.sm,
@@ -338,7 +339,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
                           }),
                         ),
                       ChoiceTile(
-                        label: _when == _When.at && _at != null ? 'At ${formatClock(_time(now)!)}' : 'Pick a time',
+                        label: _when == _When.at && _at != null ? 'At ${formatTimeOfDay(_time(now)!)}' : 'Pick a time',
                         icon: Icons.schedule,
                         color: meetupColor,
                         selected: _when == _When.at,

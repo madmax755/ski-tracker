@@ -36,19 +36,6 @@ class NamedPlace {
   bool get isLift => kind == MapWayKind.lift;
 }
 
-/// "Chairlift", "Gondola", "Drag lift", ... for an OSM `aerialway` value.
-String liftTypeName(String aerialway) => switch (aerialway) {
-      'chair_lift' => 'Chairlift',
-      'gondola' => 'Gondola',
-      'cable_car' => 'Cable car',
-      'mixed_lift' => 'Chairlift and gondola',
-      'drag_lift' || 't-bar' || 'j-bar' || 'platter' => 'Drag lift',
-      'rope_tow' => 'Rope tow',
-      'magic_carpet' => 'Magic carpet',
-      'funicular' => 'Funicular',
-      _ => 'Lift',
-    };
-
 /// Every named lift and piste of [index], nearest to [me] first
 /// (alphabetical when my position is unknown).
 List<NamedPlace> namedPlaces(PisteIndex index, {MyPosition? me}) {

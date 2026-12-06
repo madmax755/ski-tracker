@@ -99,7 +99,7 @@ void main() {
 
     test('how far off a meeting time is', () {
       final t = DateTime(2026, 2, 3, 12, 30);
-      expect(formatClock(t), '12:30');
+      expect(formatTimeOfDay(t), '12:30');
       expect(formatUntil(t, t.subtract(const Duration(minutes: 25))), 'in 25 min');
       expect(formatUntil(t, t.add(const Duration(seconds: 10))), 'now');
       expect(formatUntil(t, t.add(const Duration(minutes: 10))), '10 min ago');
