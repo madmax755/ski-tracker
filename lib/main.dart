@@ -7,6 +7,7 @@ import 'ui/friends_screen.dart';
 import 'ui/history_screen.dart';
 import 'ui/live_strip.dart';
 import 'ui/map_screen.dart';
+import 'ui/onboarding/onboarding_gate.dart';
 import 'ui/settings_screen.dart';
 import 'ui/theme.dart';
 import 'ui/track_screen.dart';
@@ -57,7 +58,9 @@ class _SkiTrackerAppState extends State<SkiTrackerApp> {
           if (!snap.hasData) {
             return const Scaffold(body: Center(child: CircularProgressIndicator()));
           }
-          return const HomeShell();
+          // A brand-new install sees the introduction first; everyone else
+          // goes straight to the shell.
+          return const OnboardingGate(child: HomeShell());
         },
       ),
     );
