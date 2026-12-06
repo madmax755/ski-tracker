@@ -11,6 +11,7 @@ import '../data/settings.dart';
 import 'diagnostics.dart';
 import 'friends_service.dart';
 import 'piste_service.dart';
+import 'ratings.dart';
 import 'recorder_link.dart';
 import 'tile_cache.dart';
 import 'tracking_service.dart';
@@ -29,17 +30,19 @@ class App {
   final Diagnostics diagnostics;
   final WeatherService weather;
   final SlopeStatusService slopeStatus;
+  final RatingsService ratings;
 
   App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics,
-      this.weather, this.slopeStatus);
+      this.weather, this.slopeStatus, this.ratings);
 
   /// Assemble an app from parts without touching any plugin (widget tests).
   @visibleForTesting
   App.forTesting(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes,
-      {WeatherService? weather, SlopeStatusService? slopeStatus})
+      {WeatherService? weather, SlopeStatusService? slopeStatus, RatingsService? ratings})
       : diagnostics = Diagnostics(db, source: 'app'),
         weather = weather ?? WeatherService(Directory.systemTemp, enabled: false),
-        slopeStatus = slopeStatus ?? SlopeStatusService(Directory.systemTemp, enabled: false) {
+        slopeStatus = slopeStatus ?? SlopeStatusService(Directory.systemTemp, enabled: false),
+        ratings = ratings ?? RatingsService(Directory.systemTemp.createTempSync('ratings')) {
     instance = this;
   }
 
@@ -71,8 +74,10 @@ class App {
     final slopeStatus = SlopeStatusService(support, enabled: settings.slopeStatusEnabled);
     settings.addListener(() => slopeStatus.enabled = settings.slopeStatusEnabled);
     unawaited(slopeStatus.load());
+    final ratings = RatingsService(support);
+    unawaited(ratings.load());
     final app =
-        App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus);
+        App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus, ratings);
     instance = app;
     // The forecast kept from last time, if any: no network here.
     unawaited(weather.load());

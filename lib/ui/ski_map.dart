@@ -348,7 +348,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
   Widget build(BuildContext context) {
     final app = App.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([MapPrefs.instance, app.pistes, app.settings, app.slopeStatus]),
+      listenable: Listenable.merge([MapPrefs.instance, app.pistes, app.settings, app.slopeStatus, app.ratings]),
       builder: (context, _) {
         final prefs = MapPrefs.instance;
         final palette = prefs.style.palette;
@@ -451,7 +451,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                   highlight: widget.highlight,
                   current: widget.live ? currentSegment(widget.analyses) : null,
                 ),
-                if (scene != null && !widget.preview) PisteLabelLayer(scene: scene, palette: palette),
+                if (scene != null && !widget.preview) PisteLabelLayer(scene: scene, palette: palette, stars: index == null ? const {} : _starredWays(index)),
                 MarkerLayer(
                   markers: [
                     if (marks.start != null)
@@ -582,6 +582,27 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     return _closed = out;
   }
 
+  // My ratings by way id, worked out once per edit and map.
+  PisteIndex? _starIndex;
+  int _starRevision = -1;
+  Map<int, int> _stars = const {};
+
+  Map<int, int> _starredWays(PisteIndex index) {
+    final ratings = App.instance.ratings;
+    if (identical(index, _starIndex) && ratings.revision == _starRevision) return _stars;
+    _starIndex = index;
+    _starRevision = ratings.revision;
+    if (ratings.isEmpty) return _stars = const {};
+    final out = <int, int>{};
+    for (final w in index.ways) {
+      if (w.kind != MapWayKind.piste || w.name.isEmpty) continue;
+      final mid = (w.pointCount ~/ 2) * 2;
+      final s = ratings.starsFor(w.name, w.coords[mid], w.coords[mid + 1]);
+      if (s != null) out[w.id] = s;
+    }
+    return _stars = out;
+  }
+
   /// Ask for fresh lift and piste status while someone is looking at a map of
   /// the area it covers. The service itself decides whether it is due.
   void _refreshStatus() {
@@ -595,6 +616,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
   Widget _wayCard(MapWay way, MapPalette palette) {
     final lift = way.kind == MapWayKind.lift;
     final status = App.instance.slopeStatus.board.forWay(way);
+    final ratings = App.instance.ratings;
+    final mid = (way.pointCount ~/ 2) * 2;
+    final lat = way.coords[mid], lon = way.coords[mid + 1];
     final colour = difficultyName(way.detail);
     // "Red piste", "Chairlift": the title of a way without a name, the
     // detail line of one with.
@@ -616,6 +640,14 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
               SlopeState.scheduled => AppColors.warning,
               _ => AppColors.stop,
             },
+      // My own stars, for a piste with a name to remember it by.
+      footer: lift || way.name.isEmpty
+          ? null
+          : StarRating(
+              size: 26,
+              stars: ratings.starsFor(way.name, lat, lon),
+              onRate: (s) => ratings.rate(way.name, lat, lon, s),
+            ),
       onClose: () => setState(() => _tapped = null),
     );
   }

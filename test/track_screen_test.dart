@@ -10,6 +10,8 @@ import 'package:skitracker/ui/live_strip.dart';
 import 'package:skitracker/ui/setup/checklist.dart';
 import 'package:skitracker/ui/setup_screen.dart';
 import 'package:skitracker/ui/theme.dart';
+import 'package:skitracker/ui/day/run_chart.dart';
+import 'package:skitracker/ui/day/segment_cards.dart';
 import 'package:skitracker/ui/track_screen.dart';
 import 'package:skitracker/ui/widgets.dart';
 
@@ -246,6 +248,23 @@ void main() {
     expect(find.text('THIS LIFT'), findsOneWidget);
     expect(find.text('Bruyères'), findsOneWidget);
     expect(find.text('THIS RUN'), findsNothing);
+    // On the lift the run just skied is there in full, and can be rated.
+    final lastRun = lift.runs.last..name = 'Jerusalem';
+    setRecording(app, lift, activity: Activity.lift, speed: 3);
+    await settle(tester);
+    expect(find.text('LAST RUN'), findsOneWidget);
+    expect(find.byType(RunChart), findsOneWidget);
+    expect(find.byType(RunStats), findsOneWidget);
+    final mid = lift.points[(lastRun.startIndex + lastRun.endIndex) ~/ 2];
+    expect(app.app.ratings.starsFor('Jerusalem', mid.lat, mid.lon), isNull);
+    await tester.ensureVisible(find.byType(StarRating));
+    // Clear of the STOP dock that floats over the end of the list.
+    await tester.drag(find.byType(ListView).first, const Offset(0, -160));
+    await tester.pump();
+    await tester.tap(find.descendant(of: find.byType(StarRating), matching: find.byType(InkResponse)).at(3));
+    await tester.pump();
+    expect(app.app.ratings.starsFor('Jerusalem', mid.lat, mid.lon), 4);
+    expect(tester.takeException(), isNull);
     // Let the transition's second haptic beat fire.
     await tester.pump(const Duration(milliseconds: 200));
   });

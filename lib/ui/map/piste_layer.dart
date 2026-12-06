@@ -44,7 +44,10 @@ class PisteLayer extends StatelessWidget {
 class PisteLabelLayer extends StatelessWidget {
   final PisteScene scene;
   final MapPalette palette;
-  const PisteLabelLayer({super.key, required this.scene, required this.palette});
+
+  /// My ratings, by way id: drawn as small gold stars after the name.
+  final Map<int, int> stars;
+  const PisteLabelLayer({super.key, required this.scene, required this.palette, this.stars = const {}});
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +59,7 @@ class PisteLabelLayer extends StatelessWidget {
           size: camera.size,
           painter: PisteLabelPainter(scene, palette, camera.zoom, camera.pixelOrigin, camera.size,
               rotationRad: camera.rotationRad,
+              stars: stars,
               fontFamily: DefaultTextStyle.of(context).style.fontFamily),
         ),
       ),
@@ -432,7 +436,9 @@ class PisteLabelPainter extends CustomPainter {
 
   /// The app's text font (the engine default when null).
   final String? fontFamily;
-  PisteLabelPainter(this.scene, this.palette, this.zoom, this.origin, this.size, {this.fontFamily, this.rotationRad = 0});
+  PisteLabelPainter(this.scene, this.palette, this.zoom, this.origin, this.size, {this.fontFamily, this.rotationRad = 0, this.stars = const {}});
+
+  final Map<int, int> stars;
 
   /// How far the map is turned: a name that would read upside down is flipped.
   final double rotationRad;
@@ -470,8 +476,30 @@ class PisteLabelPainter extends CustomPainter {
       final o = Offset(-text.fill.width / 2, -text.fill.height / 2);
       text.halo.paint(canvas, o);
       text.fill.paint(canvas, o);
+      final given = stars.isEmpty ? null : stars[l.way.way.id];
+      if (given != null) {
+        for (int i = 0; i < given; i++) {
+          final c = Offset(text.fill.width / 2 + 8 + i * 9.0, 0);
+          canvas.drawPath(_star(c, 5.6), _starHalo..color = palette.labelHalo);
+          canvas.drawPath(_star(c, 4.2), _starFill);
+        }
+      }
       canvas.restore();
     }
+  }
+
+  static final Paint _starFill = Paint()..color = const Color(0xFFFFC53D);
+  static final Paint _starHalo = Paint();
+
+  static Path _star(Offset c, double r) {
+    final path = Path();
+    for (int i = 0; i < 10; i++) {
+      final a = -math.pi / 2 + i * math.pi / 5;
+      final d = i.isEven ? r : r * 0.45;
+      final x = c.dx + math.cos(a) * d, y = c.dy + math.sin(a) * d;
+      i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+    }
+    return path..close();
   }
 
   static Float64List _rotation(double cos, double sin) => Float64List(16)
@@ -487,6 +515,7 @@ class PisteLabelPainter extends CustomPainter {
       old.zoom != zoom ||
       old.origin != origin ||
       old.rotationRad != rotationRad ||
+      !identical(old.stars, stars) ||
       old.size != size ||
       !identical(old.scene, scene) ||
       !identical(old.palette, palette);

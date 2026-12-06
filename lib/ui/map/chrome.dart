@@ -489,6 +489,9 @@ class MapInfoCard extends StatelessWidget {
   /// Open or closed, and the hours: a line of its own in [statusColor].
   final String? status;
   final Color? statusColor;
+
+  /// Something under the text, the full width of it (the star rating).
+  final Widget? footer;
   final VoidCallback onClose;
   const MapInfoCard({
     super.key,
@@ -499,6 +502,7 @@ class MapInfoCard extends StatelessWidget {
     required this.onClose,
     this.status,
     this.statusColor,
+    this.footer,
   });
 
   @override
@@ -544,6 +548,7 @@ class MapInfoCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                ?footer,
               ],
             ),
           ),

@@ -17,6 +17,7 @@ import 'package:skitracker/ui/map/track_layer.dart';
 import 'package:skitracker/ui/map_screen.dart';
 import 'package:skitracker/ui/offline_maps_screen.dart';
 import 'package:skitracker/ui/ski_map.dart';
+import 'package:skitracker/ui/widgets.dart';
 import 'package:skitracker/ui/theme.dart';
 
 import 'shots/support.dart';
@@ -258,6 +259,36 @@ void main() {
       expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(lift!.name)), findsOneWidget);
       expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(liftTypeName(lift.detail))), findsOneWidget);
       expect(mapTaps, 1);
+      // Lifts are not rated.
+      expect(find.byType(StarRating), findsNothing);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+
+      // A named piste can be: four stars, kept by name and place.
+      MapWay? piste;
+      for (final w in s.app.pistes.index!.ways.where((w) => w.kind == MapWayKind.piste && w.name.isNotEmpty && !w.isArea)) {
+        final mid = (w.pointCount ~/ 2) * 2;
+        final lat = (w.coords[mid] + w.coords[mid - 2]) / 2, lon = (w.coords[mid + 1] + w.coords[mid - 1]) / 2;
+        final p = camera.latLngToScreenOffset(LatLng(lat, lon));
+        if (p.dx < 40 || p.dy < 120 || p.dx > 370 || p.dy > 700) continue;
+        if (s.app.pistes.index!.nearest(lat, lon, MapWayKind.lift, maxDistanceM: 60) != null) continue;
+        if (!identical(s.app.pistes.index!.nearest(lat, lon, MapWayKind.piste, maxDistanceM: 5, namedOnly: false), w)) continue;
+        piste = w;
+        where = p + mapTopLeft;
+        break;
+      }
+      expect(piste, isNotNull);
+      await tester.tapAt(where!);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(piste!.name)), findsOneWidget);
+      final mid = (piste.pointCount ~/ 2) * 2;
+      await tester.tap(find.descendant(of: find.byType(StarRating), matching: find.byType(InkResponse)).at(3));
+      await tester.pump();
+      expect(s.app.ratings.starsFor(piste.name, piste.coords[mid], piste.coords[mid + 1]), 4);
+      // The same star again takes it away.
+      await tester.tap(find.descendant(of: find.byType(StarRating), matching: find.byType(InkResponse)).at(3));
+      await tester.pump();
+      expect(s.app.ratings.isEmpty, isTrue);
       await tester.tap(find.byTooltip('Close'));
       await tester.pump();
       expect(find.byType(MapInfoCard), findsNothing);

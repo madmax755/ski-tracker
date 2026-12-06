@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/day_profile.dart';
 import '../core/format.dart';
 import '../core/geo.dart';
 import '../core/motion_classifier.dart';
@@ -13,6 +14,8 @@ import '../services/recorder.dart';
 import '../services/tracking_service.dart';
 import 'conditions_card.dart';
 import 'map/map_style.dart';
+import 'day/day_style.dart';
+import 'day/segment_cards.dart';
 import 'day_screen.dart';
 import 'setup/checklist.dart';
 import 'setup_screen.dart';
@@ -311,6 +314,12 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   if (recording && !(now.kind == NowKind.waiting && day.stats.isEmpty)) ...[
                     const SizedBox(height: Space.sm + 2),
                     _NowCard(now: now, today: day.stats),
+                  ],
+                  // On the lift (or stopped after it): the run just skied, in
+                  // full, while it is still fresh.
+                  if ((recording ? _lastRunOf(tracking.live, now) : null) case final run?) ...[
+                    const SizedBox(height: Space.sm + 2),
+                    _LastRunCard(analysis: tracking.live, run: run, number: day.stats.runCount),
                   ],
                   // Before the first lift the forecast is what you want to
                   // know; once skiing it gives way to the day's numbers.
@@ -755,6 +764,129 @@ class NowState {
         final stoppedMs = nowMs - last.endTime;
         return stoppedMs < pauseLimitMs ? NowState(NowKind.run, last, true) : NowState(NowKind.lastRun, last);
     }
+  }
+}
+
+/// The run to show in full: the last one finished, once the skier is on a
+/// lift or standing after it. Null while a run is being skied.
+Segment? _lastRunOf(TrackAnalysis live, NowState now) {
+  switch (now.kind) {
+    case NowKind.lift || NowKind.liftStarting || NowKind.lastLift || NowKind.lastRun:
+      break;
+    default:
+      return null;
+  }
+  for (int i = live.segments.length - 1; i >= 0; i--) {
+    final s = live.segments[i];
+    if (s.type == SegmentType.run && s.endIndex > s.startIndex) return s;
+  }
+  return null;
+}
+
+/// The run just skied, as the Day screen will show it: numbers, the speed and
+/// altitude along it, and the skier's own rating of the piste.
+class _LastRunCard extends StatefulWidget {
+  final TrackAnalysis analysis;
+  final Segment run;
+  final int number;
+  const _LastRunCard({required this.analysis, required this.run, required this.number});
+
+  @override
+  State<_LastRunCard> createState() => _LastRunCardState();
+}
+
+class _LastRunCardState extends State<_LastRunCard> {
+  final ValueNotifier<int?> _scrub = ValueNotifier(null);
+  SegmentProfile? _profile;
+  int _profileStart = -1, _profileEnd = -1;
+
+  @override
+  void dispose() {
+    _scrub.dispose();
+    super.dispose();
+  }
+
+  SegmentProfile _profileOf(Segment run) {
+    final p = _profile;
+    // The live analysis is redone as fixes arrive; the run itself stays put.
+    if (p != null && identical(p.analysis, widget.analysis) && _profileStart == run.startIndex && _profileEnd == run.endIndex) {
+      return p;
+    }
+    _profileStart = run.startIndex;
+    _profileEnd = run.endIndex;
+    _scrub.value = null;
+    return _profile = SegmentProfile.of(widget.analysis, run);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final run = widget.run;
+    final name = run.name;
+    final named = name != null && name.isNotEmpty;
+    final mid = widget.analysis.points[(run.startIndex + run.endIndex) ~/ 2];
+    final ratings = App.instance.ratings;
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ReadoutScale(
+            child: Row(
+              children: [
+                Container(width: 3, height: 14, color: AppColors.skiing),
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: Text('LAST RUN',
+                      maxLines: 1,
+                      style: AppType.overline.copyWith(fontSize: 13, letterSpacing: 1.8, color: AppColors.skiing)),
+                ),
+                if (widget.number > 0)
+                  Text('RUN ${widget.number}', maxLines: 1, style: AppType.monoLabel.copyWith(letterSpacing: 1.5)),
+              ],
+            ),
+          ),
+          if (named) ...[
+            const SizedBox(height: Space.sm),
+            Row(
+              children: [
+                if (difficultyName(run.difficulty).isNotEmpty) ...[
+                  DifficultyDot(run.difficulty),
+                  const SizedBox(width: Space.sm),
+                ],
+                Expanded(child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.heading)),
+              ],
+            ),
+          ],
+          const SizedBox(height: Space.md),
+          RunStats(run),
+          const SizedBox(height: Space.md),
+          RunDetail(
+            run: run,
+            profile: _profileOf(run),
+            scrub: _scrub,
+            flatStart: 0,
+            padding: EdgeInsets.zero,
+          ),
+          if (named) ...[
+            const SizedBox(height: Space.sm),
+            const Hairline(),
+            ListenableBuilder(
+              listenable: ratings,
+              builder: (context, _) => Row(
+                children: [
+                  Expanded(child: Text('How was it?', style: AppType.caption)),
+                  StarRating(
+                    stars: ratings.starsFor(name, mid.lat, mid.lon),
+                    onRate: (s) => ratings.rate(name, mid.lat, mid.lon, s),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

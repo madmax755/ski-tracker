@@ -118,7 +118,7 @@ class RunCard extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: Space.md),
-                        _stats(context),
+                        RunStats(run),
                         if (bestOf.isNotEmpty) ...[
                           const SizedBox(height: Space.md),
                           Wrap(
@@ -135,17 +135,26 @@ class RunCard extends StatelessWidget {
             ),
             EaseSize(
               onEnd: selected ? onOpened : null,
-              child: selected ? _detail(context) : const SizedBox(width: double.infinity),
+              child: selected
+                  ? RunDetail(run: run, profile: profile(), scrub: scrub, flatStart: flatStart, onShowOnMap: onShowOnMap)
+                  : const SizedBox(width: double.infinity),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+/// The numbers of a run. Also on the Track screen, for the run just skied.
+class RunStats extends StatelessWidget {
+  final Segment run;
+  const RunStats(this.run, {super.key});
 
   /// The numbers of the run, three to a row (two when the card is narrow
   /// or the text large).
-  Widget _stats(BuildContext context) {
+  @override
+  Widget build(BuildContext context) {
     const size = StatSize.compact;
     final cells = <Widget>[
       InlineStat(label: 'Vertical', value: formatMetres(run.verticalDropM), unit: 'm', size: size),
@@ -177,9 +186,31 @@ class RunCard extends StatelessWidget {
       },
     );
   }
+}
 
-  Widget _detail(BuildContext context) {
-    final p = profile();
+/// The chart and the finer facts of a run.
+class RunDetail extends StatelessWidget {
+  final Segment run;
+  final SegmentProfile profile;
+  final ValueNotifier<int?> scrub;
+  final int flatStart;
+  final VoidCallback? onShowOnMap;
+
+  /// Space around it; the Day card's own by default.
+  final EdgeInsets padding;
+  const RunDetail({
+    super.key,
+    required this.run,
+    required this.profile,
+    required this.scrub,
+    required this.flatStart,
+    this.onShowOnMap,
+    this.padding = const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.md),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = profile;
     final stopped = run.durationMs - run.movingMs;
     final facts = [
       (label: 'From', value: '${formatMetres(run.startAlt)} m to ${formatMetres(run.endAlt)} m'),
@@ -188,7 +219,7 @@ class RunCard extends StatelessWidget {
       if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.md),
+      padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

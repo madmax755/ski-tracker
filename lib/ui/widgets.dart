@@ -7,6 +7,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
+import 'design/haptics.dart';
 import 'theme.dart';
 
 export 'design/animated_number.dart';
@@ -122,4 +123,47 @@ Future<String?> promptText(BuildContext context,
       ],
     ),
   );
+}
+
+/// Five stars to tap: the skier's own rating of a piste. A tap on the star
+/// already given takes the rating away.
+class StarRating extends StatelessWidget {
+  final int? stars;
+  final ValueChanged<int> onRate;
+  final double size;
+  const StarRating({super.key, required this.stars, required this.onRate, this.size = 30});
+
+  static const Color gold = Color(0xFFFFC53D);
+
+  @override
+  Widget build(BuildContext context) {
+    final given = stars ?? 0;
+    return Semantics(
+      label: given == 0 ? 'Not rated' : 'Rated $given of 5 stars',
+      container: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 1; i <= 5; i++)
+            Semantics(
+              button: true,
+              label: i == given ? 'Remove rating' : 'Rate $i ${i == 1 ? 'star' : 'stars'}',
+              excludeSemantics: true,
+              child: InkResponse(
+                radius: size * 0.7,
+                onTap: () {
+                  Haptics.tick();
+                  onRate(i == given ? 0 : i);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
+                  child: Icon(i <= given ? Icons.star_rounded : Icons.star_outline_rounded,
+                      size: size, color: i <= given ? gold : AppColors.textFaint),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
