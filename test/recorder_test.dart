@@ -647,9 +647,9 @@ void main() {
     late List<MapWay> ways;
 
     setUp(() {
-      // Around noon of today, whenever the test runs.
-      final now = DateTime.now();
-      final k = TrackSketch(seed: 5, start: DateTime(now.year, now.month, now.day, 12));
+      // Ending just before now: the recorder drops fixes over two minutes old,
+      // so a day fixed at noon failed whenever the tests ran in the afternoon.
+      final k = TrackSketch(seed: 5, start: DateTime.now().subtract(const Duration(minutes: 13)));
       k.stand(60);
       k.ski(dropM: 300, speed: 13, bearing: 240);
       k.stand(90);

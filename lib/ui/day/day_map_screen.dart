@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
+import '../map/chrome.dart';
 import '../ski_map.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -104,6 +105,7 @@ class _DayMapScreenState extends State<DayMapScreen> {
           Positioned.fill(
             child: SkiMap(
               controller: _map,
+              rotatable: true,
               analyses: widget.sessions,
               initialBounds: boundsOf(widget.sessions),
               highlight: selected,
@@ -125,7 +127,14 @@ class _DayMapScreenState extends State<DayMapScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _RoundButton(icon: Icons.arrow_back, tooltip: 'Back', onPressed: () => Navigator.of(context).maybePop()),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _RoundButton(icon: Icons.arrow_back, tooltip: 'Back', onPressed: () => Navigator.of(context).maybePop()),
+                      const Spacer(),
+                      MapCompass(controller: _map),
+                    ],
+                  ),
                   const Spacer(),
                   DecoratedBox(
                     key: _barKey,

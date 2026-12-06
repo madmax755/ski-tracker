@@ -28,7 +28,7 @@ import 'friend_view.dart';
 /// host's own controls take at the map's edges (a bar at the top, buttons on
 /// the right): the selected friend's label stays out of it.
 ///
-/// The discs do not counter-rotate: meant for a north-up map.
+/// The discs are laid out on the screen, so they stay upright on a turned map.
 List<Widget> friendMapLayers({
   required List<GroupMember> members,
   required Map<String, int?> ages,
@@ -154,6 +154,7 @@ MarkerLayer meetupMarkerLayer(MeetPoint meetup, {VoidCallback? onTap}) {
         width: MeetupPin.width,
         height: MeetupPin.height,
         alignment: Alignment.topCenter,
+        rotate: true,
         child: MeetupPin(meetup: meetup, onTap: onTap),
       ),
     ],
@@ -346,13 +347,14 @@ class FriendMarkersLayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final camera = MapCamera.of(context);
-    final size = camera.size;
+    // In screen space, so discs and callouts stay upright on a turned map.
+    final size = camera.nonRotatedSize;
     final shown = <FriendView>[];
     final at = <Offset>[];
     for (final f in friends) {
       final p = f.member.position;
       if (p == null || !p.lat.isFinite || !p.lon.isFinite) continue;
-      final o = camera.getOffsetFromOrigin(LatLng(p.lat, p.lon));
+      final o = camera.latLngToScreenOffset(LatLng(p.lat, p.lon));
       // Off screen (with room for a label): nothing to draw.
       if (o.dx < -120 || o.dy < -120 || o.dx > size.width + 120 || o.dy > size.height + 120) continue;
       shown.add(f);
@@ -453,7 +455,8 @@ class FriendMarkersLayer extends StatelessWidget {
       }
     }
 
-    return MobileLayerTransformer(
+    return SizedBox.fromSize(
+      size: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [

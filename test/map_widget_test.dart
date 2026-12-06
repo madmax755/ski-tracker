@@ -173,6 +173,59 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a turned map: taps still find the run, and the compass puts north back up', (tester) async {
+      await makeApp(tester, const Size(412, 892));
+      final controller = MapController();
+      addTearDown(controller.dispose);
+      final tapped = <Segment>[];
+      await show(
+        tester,
+        Scaffold(
+          body: Stack(
+            children: [
+              SkiMap(
+                controller: controller,
+                rotatable: true,
+                analyses: day.sessions,
+                initialBounds: boundsOf(day.sessions),
+                onSegmentTap: tapped.add,
+              ),
+              Positioned(right: 8, top: 40, child: MapCompass(controller: controller)),
+            ],
+          ),
+        ),
+      );
+      expect(find.byTooltip('North up'), findsNothing);
+      controller.rotate(130);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('North up'), findsOneWidget);
+
+      final camera = controller.camera;
+      final mapTopLeft = tester.getTopLeft(find.byType(SkiMap));
+      Segment? expected;
+      late Offset at;
+      for (final run in analysis.runs) {
+        final g = SegmentGeometry.of(analysis, run);
+        final where = g.latLng(g.pointCount ~/ 2);
+        final p = camera.latLngToScreenOffset(where);
+        if (p.dx < 30 || p.dy < 120 || p.dx > 340 || p.dy > 860) continue;
+        expected = hitTestTrack(day.sessions, camera.zoom, camera.pixelOrigin, camera.getOffsetFromOrigin(where));
+        at = p + mapTopLeft;
+        if (expected != null) break;
+      }
+      expect(expected, isNotNull);
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tapped, [expected]);
+
+      await tester.tap(find.byTooltip('North up'));
+      await tester.pump();
+      expect(controller.camera.rotation, 0);
+      expect(find.byTooltip('North up'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a tap on a piste or lift of the map says what it is', (tester) async {
       final s = await makeApp(tester, const Size(412, 892));
       final controller = MapController();

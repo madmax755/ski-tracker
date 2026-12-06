@@ -407,6 +407,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
           children: [
             SkiMap(
               controller: _controller,
+              rotatable: true,
               analyses: sessions,
               layers: friendMapLayers(
                 members: engine.members,
@@ -517,6 +518,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  MapCompass(controller: _controller),
                   MapButtonColumn(
                     children: [
                       MapButton(

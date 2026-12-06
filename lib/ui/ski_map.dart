@@ -79,6 +79,10 @@ class SkiMap extends StatefulWidget {
   /// a small ringed dot above the track and under my own position.
   final LatLng? marker;
 
+  /// Whether two fingers can turn the map. Names, badges and friends stay
+  /// upright; [MapCompass] puts north back up.
+  final bool rotatable;
+
   /// A still, small picture of the track (a card in a page): the relief and
   /// the names of pistes and lifts are left out, which saves their tiles and
   /// text layout where nobody can zoom in to read them.
@@ -111,6 +115,7 @@ class SkiMap extends StatefulWidget {
     this.rememberCamera = false,
     this.overlayPadding = EdgeInsets.zero,
     this.marker,
+    this.rotatable = false,
     this.preview = false,
     this.onMapReady,
     this.onCoverageChanged,
@@ -289,7 +294,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     final camera = widget.controller.camera;
     final where = position.relative;
     if (where != null && widget.onSegmentTap != null) {
-      final seg = hitTestTrack(widget.analyses, camera.zoom, camera.pixelOrigin, where);
+      // From the place, not the screen point: right however the map is turned.
+      final seg = hitTestTrack(widget.analyses, camera.zoom, camera.pixelOrigin, camera.getOffsetFromOrigin(at));
       if (seg != null) {
         if (_tapped != null) setState(() => _tapped = null);
         widget.onSegmentTap!(seg);
@@ -402,7 +408,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 // Where no tile is stored the relief and the pistes carry the map;
                 // flutter_map's placeholder grid would only look like a fault.
                 backgroundGridOptions: null,
-                interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+                interactionOptions: InteractionOptions(
+                  flags: widget.rotatable ? InteractiveFlag.all : InteractiveFlag.all & ~InteractiveFlag.rotate,
+                ),
                 onMapReady: () {
                   _ready = true;
                   _reportCoverage(widget.controller.camera);
@@ -445,6 +453,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                         point: marks.start!,
                         width: 22,
                         height: 22,
+                        rotate: true,
                         child: const TrackBadge(icon: Icons.play_arrow, color: AppColors.start),
                       ),
                     if (marks.end != null)
@@ -452,6 +461,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                         point: marks.end!,
                         width: 22,
                         height: 22,
+                        rotate: true,
                         child: const TrackBadge(icon: Icons.sports_score, color: AppColors.text),
                       ),
                     if (marks.fastest != null)
@@ -459,6 +469,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                         point: marks.fastest!,
                         width: 70,
                         height: 30,
+                        rotate: true,
                         alignment: Alignment.topCenter,
                         child: IgnorePointer(child: TopSpeedBadge(kmh: msToKmh(marks.topSpeed).round().toString())),
                       ),
@@ -472,6 +483,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                         point: widget.marker!,
                         width: TrackMarker.size,
                         height: TrackMarker.size,
+                        rotate: true,
                         child: const IgnorePointer(child: TrackMarker()),
                       ),
                     ],

@@ -52,6 +52,7 @@ class PisteLabelLayer extends StatelessWidget {
         child: CustomPaint(
           size: camera.size,
           painter: PisteLabelPainter(scene, palette, camera.zoom, camera.pixelOrigin, camera.size,
+              rotationRad: camera.rotationRad,
               fontFamily: DefaultTextStyle.of(context).style.fontFamily),
         ),
       ),
@@ -398,7 +399,10 @@ class PisteLabelPainter extends CustomPainter {
 
   /// The app's text font (the engine default when null).
   final String? fontFamily;
-  PisteLabelPainter(this.scene, this.palette, this.zoom, this.origin, this.size, {this.fontFamily});
+  PisteLabelPainter(this.scene, this.palette, this.zoom, this.origin, this.size, {this.fontFamily, this.rotationRad = 0});
+
+  /// How far the map is turned: a name that would read upside down is flipped.
+  final double rotationRad;
 
   static const double textHeight = 13.5;
   int drawn = 0;
@@ -411,6 +415,7 @@ class PisteLabelPainter extends CustomPainter {
     if (labels.isEmpty) return;
     final scale = worldScale(zoom);
     final side = pisteLineWidth(zoom) / 2 + textHeight / 2 + 1.5;
+    final turnCos = math.cos(rotationRad), turnSin = math.sin(rotationRad);
     for (final l in labels) {
       final x = l.x * scale - origin.dx + l.nx * side;
       final y = l.y * scale - origin.dy + l.ny * side;
@@ -427,7 +432,8 @@ class PisteLabelPainter extends CustomPainter {
       drawn++;
       canvas.save();
       canvas.translate(x, y);
-      canvas.transform(_rotation(l.cos, l.sin));
+      final flip = l.cos * turnCos - l.sin * turnSin < -1e-6;
+      canvas.transform(flip ? _rotation(-l.cos, -l.sin) : _rotation(l.cos, l.sin));
       final o = Offset(-text.fill.width / 2, -text.fill.height / 2);
       text.halo.paint(canvas, o);
       text.fill.paint(canvas, o);
@@ -447,6 +453,7 @@ class PisteLabelPainter extends CustomPainter {
   bool shouldRepaint(PisteLabelPainter old) =>
       old.zoom != zoom ||
       old.origin != origin ||
+      old.rotationRad != rotationRad ||
       old.size != size ||
       !identical(old.scene, scene) ||
       !identical(old.palette, palette);

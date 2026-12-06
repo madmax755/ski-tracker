@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter_map/flutter_map.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/app.dart';
@@ -74,6 +77,47 @@ class MapButton extends StatelessWidget {
           child: Icon(icon, size: Sizes.icon + 2, color: active ? AppColors.accent : AppColors.text),
         ),
       ),
+    );
+  }
+}
+
+/// North, on a map that has been turned: a needle that points to it, and a
+/// tap puts north back up. Nothing at all while the map is north-up.
+class MapCompass extends StatelessWidget {
+  final MapController controller;
+  const MapCompass({super.key, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<MapEvent>(
+      stream: controller.mapEventStream,
+      builder: (context, _) {
+        final double turn;
+        try {
+          turn = controller.camera.rotation;
+        } catch (_) {
+          return const SizedBox.shrink(); // Not on a map yet.
+        }
+        if (turn.abs() % 360 < 0.5) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: Space.sm),
+          child: Tooltip(
+            message: 'North up',
+            child: MapPanel(
+              padding: EdgeInsets.zero,
+              onTap: () => controller.rotate(0),
+              semanticLabel: 'North up',
+              child: SizedBox.square(
+                dimension: MapButton.size - 3,
+                child: Transform.rotate(
+                  angle: turn * math.pi / 180,
+                  child: const Icon(Icons.navigation, size: Sizes.icon + 2, color: AppColors.accent),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
