@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -486,13 +487,35 @@ class TrackingService extends ChangeNotifier {
     final sessions = <TrackAnalysis>[];
     int raw = 0;
     for (final t in tracks) {
-      sessions.add(_named(classifier.analyze(t.points, lines: _liftLines)));
+      sessions.add(_named(await _classifyStored(t.points)));
       raw += t.points.length;
     }
     final stats = DayStats.combine(sessions.map((s) => s.stats));
     if (raw > 0) await db.saveDaySummary(day, raw, stats);
     return DayAnalysis(day, sessions, stats, raw);
   }
+
+  /// Classify stored days on a helper isolate, so opening a day or History
+  /// recomputing a season does not freeze the screen. Off in tests, which
+  /// run on one isolate; the app switches it on.
+  bool analyseInBackground = false;
+
+  Future<TrackAnalysis> _classifyStored(List<TrackPoint> points) async {
+    // Short tracks are quicker done here than copied there and back.
+    if (analyseInBackground && points.length >= 3000) {
+      try {
+        return await classifyOffUi(classifier, points, _liftLines);
+      } catch (_) {
+        // No helper isolate to be had: do it here, as before.
+      }
+    }
+    return classifier.analyze(points, lines: _liftLines);
+  }
+
+  /// [MotionClassifier.analyze] on a helper isolate. Static so that nothing
+  /// but its arguments is sent across.
+  static Future<TrackAnalysis> classifyOffUi(MotionClassifier classifier, List<TrackPoint> points, LiftLines? lines) =>
+      Isolate.run(() => classifier.analyze(points, lines: lines));
 
   /// Called when a day was deleted from history.
   Future<void> reloadToday() async {

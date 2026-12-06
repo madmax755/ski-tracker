@@ -21,6 +21,10 @@ class ConditionsCard extends StatefulWidget {
 
   /// The ski area to keep a forecast for; null just shows what the service has.
   final WeatherPlace? place;
+
+  /// What the place is called ("Les 3 Vallées"), shown in the title so a
+  /// forecast is never mistaken for another mountain's.
+  final String? placeName;
   final WeatherUnits units;
   final bool initiallyExpanded;
 
@@ -36,6 +40,7 @@ class ConditionsCard extends StatefulWidget {
     super.key,
     required this.service,
     this.place,
+    this.placeName,
     this.units = const WeatherUnits.metric(),
     this.initiallyExpanded = false,
     this.brief = false,
@@ -154,6 +159,7 @@ class _ConditionsCardState extends State<ConditionsCard> with WidgetsBindingObse
                   offline: service.problem != null,
                   expanded: _expanded,
                   brief: widget.brief,
+                  placeName: widget.placeName,
                   onToggle: () => setState(() => _expanded = !_expanded),
                 ),
                 EaseSize(
@@ -211,6 +217,7 @@ class _Summary extends StatelessWidget {
 
   /// One line while closed (see [ConditionsCard.brief]).
   final bool brief;
+  final String? placeName;
   final VoidCallback onToggle;
 
   const _Summary({
@@ -221,6 +228,7 @@ class _Summary extends StatelessWidget {
     required this.offline,
     required this.expanded,
     required this.brief,
+    this.placeName,
     required this.onToggle,
   });
 
@@ -352,6 +360,7 @@ class _Summary extends StatelessWidget {
               children: [
                 _Header(
                   range: range,
+                  placeName: placeName,
                   pill: staleFor == null
                       ? null
                       : Pill(
@@ -433,7 +442,10 @@ class _Header extends StatelessWidget {
   /// Takes the place of [range] when there is something to flag.
   final Widget? pill;
   final bool expanded;
-  const _Header({required this.range, required this.pill, required this.expanded});
+
+  /// Where the forecast is for, when known.
+  final String? placeName;
+  const _Header({required this.range, required this.pill, required this.expanded, this.placeName});
 
   @override
   Widget build(BuildContext context) {
@@ -442,7 +454,10 @@ class _Header extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           // The title is never cut short for the sake of the range.
-          final showRange = pill == null && box.maxWidth >= (156 + range.length * 9) * ReadoutScale.of(context);
+          final name = placeName;
+          final title = name == null || name.isEmpty ? 'CONDITIONS' : name.toUpperCase();
+          final showRange =
+              pill == null && box.maxWidth >= (56 + title.length * 11 + range.length * 9) * ReadoutScale.of(context);
           return Row(
             children: [
               Container(width: 3, height: 14, color: AppColors.accent),
@@ -451,7 +466,7 @@ class _Header extends StatelessWidget {
                 child: Row(
                   children: [
                     Flexible(
-                      child: Text('CONDITIONS',
+                      child: Text(title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppType.overline.copyWith(fontSize: 13, letterSpacing: 1.8)),

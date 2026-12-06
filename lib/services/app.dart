@@ -58,6 +58,7 @@ class App {
         ? AndroidServiceLink()
         : LocalRecorderLink(db: db, settings: settings, supportDir: support, diagnostics: diagnostics);
     final tracking = TrackingService(db, settings, link: link, diagnostics: diagnostics);
+    tracking.analyseInBackground = true;
     final friends = FriendsService(settings, tracking);
     final weather = WeatherService(support, enabled: settings.weatherEnabled);
     settings.addListener(() => weather.enabled = settings.weatherEnabled);

@@ -1,7 +1,9 @@
 import 'package:intl/intl.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
+import '../core/geo.dart';
 import '../core/motion_classifier.dart';
 import '../core/weather.dart';
 import '../data/database.dart';
@@ -10,6 +12,7 @@ import '../services/permissions.dart';
 import '../services/recorder.dart';
 import '../services/tracking_service.dart';
 import 'conditions_card.dart';
+import 'map/map_style.dart';
 import 'day_screen.dart';
 import 'setup/checklist.dart';
 import 'setup_screen.dart';
@@ -216,8 +219,26 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
   // One key, so the card keeps its state as it moves when recording starts.
   final _conditionsKey = GlobalKey();
 
-  Widget _conditions(App app, {required bool brief}) =>
-      ConditionsCard(key: _conditionsKey, service: app.weather, place: WeatherPlace.threeValleys, brief: brief);
+  Widget _conditions(App app, {required bool brief}) => ConditionsCard(
+        key: _conditionsKey,
+        service: app.weather,
+        place: WeatherPlace.threeValleys,
+        placeName: 'Les 3 Vallées',
+        brief: brief,
+      );
+
+  /// The forecast is for the Three Valleys only so far. It is shown there, and
+  /// to someone whose whereabouts are not known yet (the card names the
+  /// place); a skier known to be elsewhere gets no card rather than another
+  /// mountain's weather.
+  bool _showConditions(App app) {
+    if (!app.weather.enabled) return false;
+    final fix = app.tracking.lastFix;
+    final at = fix != null ? LatLng(fix.lat, fix.lon) : MapPrefs.instance.lastFix;
+    if (at == null) return true;
+    const home = WeatherPlace.threeValleys;
+    return haversine(at.latitude, at.longitude, home.lat, home.lon) <= 40000;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -241,6 +262,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
         // say less, so that the state, the forecast and the last day are
         // all in sight above START without scrolling.
         final short = MediaQuery.sizeOf(context).height / ReadoutScale.of(context) < 700;
+        final showConditions = _showConditions(app);
         // The dock floats over the end of the list; leave room for it.
         final dockHeight = recording ? _Dock.stopHeight : _Dock.startHeight;
         return SafeArea(
@@ -292,7 +314,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   ],
                   // Before the first lift the forecast is what you want to
                   // know; once skiing it gives way to the day's numbers.
-                  if (!recording && app.weather.enabled) ...[
+                  if (!recording && showConditions) ...[
                     const SizedBox(height: Space.sm + 2),
                     _conditions(app, brief: short),
                   ],
@@ -301,7 +323,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                     _LastDay(day: _lastDay!, onOpen: () => _openDay(_lastDay!.day))
                   else
                     _Today(stats: day.stats, recording: recording),
-                  if (recording && app.weather.enabled) ...[
+                  if (recording && showConditions) ...[
                     const SizedBox(height: Space.sm),
                     _conditions(app, brief: short),
                   ],

@@ -2,8 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
+import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/main.dart';
 import 'package:skitracker/services/permissions.dart';
+import 'package:skitracker/ui/conditions_card.dart';
 import 'package:skitracker/ui/live_strip.dart';
 import 'package:skitracker/ui/setup/checklist.dart';
 import 'package:skitracker/ui/setup_screen.dart';
@@ -13,6 +15,7 @@ import 'package:skitracker/ui/widgets.dart';
 
 import 'shots/support.dart' show ShotApp;
 import 'support/track_scenarios.dart';
+import 'support/weather_answers.dart';
 
 /// The Track screen and the shell around it, driven through the states of a
 /// synthetic ski day (no plugins, no GPS).
@@ -102,6 +105,36 @@ void main() {
     expect(find.text('TODAY'), findsOneWidget);
     expect(find.text('RUNS'), findsNothing);
     expect(find.textContaining('km/h'), findsNothing);
+  });
+
+  testWidgets('the forecast names its mountain, and is not shown to someone known to be elsewhere', (tester) async {
+    tester.view.physicalSize = const Size(412, 892);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    mockLocationReady(tester);
+    final app = await makeTrackApp(tester,
+        fonts: false, forecast: powderMorningAnswer(), forecastNow: DateTime.utc(2026, 12, 5, 6, 40));
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const HomeShell()));
+    await settle(tester);
+    // Whereabouts unknown: shown, and it says where it is for.
+    expect(find.byType(ConditionsCard), findsOneWidget);
+    expect(find.text('LES 3 VALLÉES'), findsOneWidget);
+
+    // A fix in the Dolomites: no card rather than another mountain's weather.
+    final tracking = app.tracking as LiveTracking;
+    tracking
+      ..lastFix = const TrackPoint(t: 0, lat: 46.54, lon: 11.77, alt: 2000, speed: 0, accuracy: 5)
+      ..poke();
+    await settle(tester);
+    expect(find.byType(ConditionsCard), findsNothing);
+
+    // Back in the valley.
+    tracking
+      ..lastFix = const TrackPoint(t: 0, lat: 45.32, lon: 6.54, alt: 1850, speed: 0, accuracy: 5)
+      ..poke();
+    await settle(tester);
+    expect(find.byType(ConditionsCard), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the ready panel says what the checklist says, in its words', (tester) async {
