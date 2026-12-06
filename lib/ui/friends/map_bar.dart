@@ -1,3 +1,4 @@
+import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/friends/models.dart';
@@ -219,7 +220,7 @@ class _FriendChip extends StatelessWidget {
     // old, as in the Friends tab. Never shared: nothing to add.
     final rel = f.relative;
     final String? detail = switch (f.freshness) {
-      Freshness.live => rel == null ? null : (rel.distanceM < 15 ? 'here' : rel.distanceText),
+      Freshness.live => rel == null ? null : (rel.distanceM < 15 ? 'here' : rel.away),
       Freshness.stale => _short(f.ageMs ?? 0),
       Freshness.never => null,
     };

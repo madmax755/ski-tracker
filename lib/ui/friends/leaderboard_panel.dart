@@ -125,6 +125,7 @@ class LeaderboardPanel extends StatelessWidget {
               isMe: e.member.id == myId,
               initials: initials[e.member.id] ?? '?',
               share: best <= 0 ? 0 : (e.value / best).clamp(0.0, 1.0),
+              behind: best - e.value,
             ),
           if (without.isNotEmpty && entries.isNotEmpty) ...[
             const SizedBox(height: Space.xs),
@@ -142,60 +143,80 @@ class _Row extends StatelessWidget {
   final bool isMe;
   final String initials;
   final double share;
-  const _Row({required this.entry, required this.metric, required this.isMe, required this.initials, required this.share});
+
+  /// How far behind the leader, in the metric's own measure; 0 for the leader.
+  final double behind;
+  const _Row({
+    required this.entry,
+    required this.metric,
+    required this.isMe,
+    required this.initials,
+    required this.share,
+    required this.behind,
+  });
 
   @override
   Widget build(BuildContext context) {
     final color = isMe ? AppColors.accent : AppColors.text;
     final name = isMe ? '${entry.member.name} (you)' : entry.member.name;
+    // The gap as shown: nothing when it rounds away ("0" behind is a tie).
+    final shownGap = behind > 0 && metric.format(behind) != metric.format(0) ? metric.format(behind) : null;
     return Semantics(
       container: true,
-      label: '${entry.rank}. $name, ${metric.spoken(entry.value)}',
+      label: '${entry.rank}. $name, ${metric.spoken(entry.value)}${shownGap == null ? '' : ', $shownGap behind'}',
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: ReadoutScale(
-          child: Row(
-            children: [
-              SizedBox(
-                width: 22,
-                child: Text('${entry.rank}', style: monoValue(size: 15, color: AppColors.textDim)),
-              ),
-              FriendAvatar(initials: initials, color: isMe ? AppColors.accent : AppColors.textDim, size: 30, solid: isMe),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Expanded(
-                          child: Text(name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppType.body.copyWith(fontSize: 15, height: 1.2, fontWeight: FontWeight.w700)),
-                        ),
-                        const SizedBox(width: Space.sm),
-                        AnimatedNumber(
-                          value: entry.value,
-                          format: metric.format,
-                          style: AppType.readoutSm.copyWith(fontSize: 18, color: color),
-                        ),
-                        if (metric.unit.isNotEmpty) ...[
-                          const SizedBox(width: 3),
-                          Text(metric.unit, style: AppType.unit.copyWith(fontSize: 12)),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 5),
-                    _Bar(share: share, color: isMe ? AppColors.accent : AppColors.textDim),
-                  ],
+          child: LayoutBuilder(builder: (context, box) {
+            // On a narrow phone or with large text the name needs the room.
+            final gap = box.maxWidth >= 250 * MediaQuery.textScalerOf(context).scale(1) ? shownGap : null;
+            return Row(
+              children: [
+                SizedBox(
+                  width: 22,
+                  child: Text('${entry.rank}', style: monoValue(size: 15, color: AppColors.textDim)),
                 ),
-              ),
-            ],
-          ),
+                FriendAvatar(initials: initials, color: isMe ? AppColors.accent : AppColors.textDim, size: 30, solid: isMe),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Expanded(
+                            child: Text(name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppType.body.copyWith(fontSize: 15, height: 1.2, fontWeight: FontWeight.w700)),
+                          ),
+                          if (gap != null) ...[
+                            const SizedBox(width: Space.sm),
+                            Text('\u2212$gap', style: monoValue(size: 12.5, color: AppColors.textFaint, weight: FontWeight.w600)),
+                          ],
+                          const SizedBox(width: Space.sm),
+                          AnimatedNumber(
+                            value: entry.value,
+                            format: metric.format,
+                            style: AppType.readoutSm.copyWith(fontSize: 18, color: color),
+                          ),
+                          if (metric.unit.isNotEmpty) ...[
+                            const SizedBox(width: 3),
+                            Text(metric.unit, style: AppType.unit.copyWith(fontSize: 12)),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      _Bar(share: share, color: isMe ? AppColors.accent : AppColors.textDim),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }),
         ),
       ),
     );

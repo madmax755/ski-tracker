@@ -1,3 +1,4 @@
+import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/friends/whereabouts.dart';
@@ -119,7 +120,7 @@ class _PlaceRow extends StatelessWidget {
       ),
       title: p.name,
       subtitle: kind,
-      value: p.distanceM == null ? null : formatDistance(p.distanceM!),
+      value: p.distanceM == null ? null : friendDistance(p.distanceM!),
       chevron: false,
       onTap: onTap,
     );

@@ -1,3 +1,4 @@
+import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -128,7 +129,7 @@ class FriendRow extends StatelessWidget {
           );
         case Freshness.stale:
           headline = Text(
-            'Last seen ${formatAgo(age ?? 0)}',
+            'Last seen ${keepTogether(formatAgo(age ?? 0))}',
             style: AppType.caption.copyWith(fontSize: 15, height: 1.25, fontWeight: FontWeight.w600),
           );
         case Freshness.never:
@@ -138,8 +139,8 @@ class FriendRow extends StatelessWidget {
       final alt = f.member.position?.alt;
       final meta = <String>[
         if (!live && f.where != null) 'near ${f.where!.text}',
-        if (!wide && rel != null) rel.distanceM < 15 ? 'right here' : '${rel.distanceText} ${rel.compass}',
-        if (live && age != null) formatAgo(age),
+        if (!wide && rel != null) rel.distanceM < 15 ? 'right here' : keepTogether('${rel.away} ${rel.compass}'),
+        if (live && age != null) keepTogether(formatAgo(age)),
         if (live && f.where == null && alt != null) '${formatMetres(alt)} m',
       ];
 
@@ -245,7 +246,7 @@ class _DistanceReadout extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        FigureWithUnit(here ? 'here' : rel.distanceText, color: main),
+        FigureWithUnit(here ? 'here' : rel.away, color: main),
         if (!here) Text(rel.compass, style: monoValue(size: 12.5, color: dim ? AppColors.textDim : AppColors.accent)),
         if (showDz)
           Row(

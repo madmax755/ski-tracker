@@ -52,6 +52,13 @@ void main() {
     expect(find.text('Offline'), findsNothing);
     expect(find.text('Top of Roc 1'), findsOneWidget);
     expect(find.textContaining('Set by Samantha'), findsOneWidget);
+    // When and how far as read-outs, then how far each of the others is:
+    // Jo waits at the lift top, the rest are on their way.
+    expect(find.text('in\u00A025\u00A0min'), findsOneWidget);
+    expect(find.text('north-east'), findsOneWidget);
+    expect(find.text('THE GROUP'), findsOneWidget);
+    expect(find.text('1 THERE'), findsOneWidget);
+    expect(find.text('there'), findsOneWidget);
     expect(find.text('Max (you)'), findsWidgets);
     expect(find.text('3 OF 5 LIVE'), findsOneWidget);
 
@@ -69,7 +76,7 @@ void main() {
     expect(find.text('Skiing Jerusalem (red)'), findsOneWidget);
     expect(find.text('On Masse 1'), findsOneWidget);
     expect(find.text('Lunch at Chalet 2000'), findsOneWidget);
-    expect(find.text('Last seen 12 min ago'), findsOneWidget);
+    expect(find.text('Last seen 12\u00A0min\u00A0ago'), findsOneWidget);
     expect(find.text('No position shared yet'), findsOneWidget);
     expect(find.text('15%'), findsOneWidget, reason: 'only the low battery is shown');
     expect(find.text('71%'), findsNothing);
@@ -83,6 +90,10 @@ void main() {
     // Today's board, switchable.
     expect(top(tester, 'TODAY'), greaterThan(rowTop('Alex')));
     expect(find.text('3,480'), findsOneWidget);
+    // Everyone below the leader with how far behind they are; a tie with
+    // me shows the same gap.
+    expect(find.text('\u2212360'), findsNWidgets(2));
+    expect(find.text('\u2212830'), findsOneWidget);
     await tester.ensureVisible(find.text('Top speed'));
     await tester.tap(find.text('Top speed'));
     await frames(tester);
@@ -227,7 +238,10 @@ void main() {
     expect(find.text('Offline'), findsOneWidget);
     expect(find.textContaining('Your last 3 positions will go out'), findsOneWidget);
     expect(find.textContaining('Last update'), findsOneWidget);
+    final list = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Priya'), 100, scrollable: list);
     expect(find.text('Priya'), findsOneWidget, reason: 'the last picture stays');
+    await tester.scrollUntilVisible(find.text('Menuires crew'), -100, scrollable: list);
 
     a.server.offline = false;
     await tester.tap(find.text('Retry'));

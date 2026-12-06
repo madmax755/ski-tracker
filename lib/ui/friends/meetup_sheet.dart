@@ -1,3 +1,4 @@
+import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -8,6 +9,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'friend_view.dart';
 import 'kit.dart';
+import 'meetup_arrivals.dart';
 import 'meetup_editor.dart';
 
 /// Open the editor for the group's meet-up point: the current one, or a new
@@ -115,6 +117,12 @@ class _MeetupDetails extends StatelessWidget {
     final rel = me == null ? null : relativeToMeetup(myLat: me!.lat, myLon: me!.lon, meetup: m);
     final byMe = m.setById == engine.credentials?.memberId;
     final setAgo = now == null || m.setAt == 0 ? null : formatAgo(now - m.setAt);
+    final views = buildFriendViews(
+      members: engine.members,
+      ageOf: engine.lastSeenAgeMs,
+      myId: engine.credentials?.memberId,
+    );
+    final arrivals = arrivalsAt(m, views, myPosition: me);
     final headline = time == null ? 'No time set' : '${formatTimeOfDay(time)} · ${formatUntil(time, DateTime.now())}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -148,7 +156,7 @@ class _MeetupDetails extends StatelessWidget {
             FactRow(
               icon: Icons.near_me_outlined,
               label: 'From you',
-              value: rel.distanceM < 15 ? 'Right here' : '${rel.distanceText} ${rel.compassWord}',
+              value: rel.awayWord,
             ),
           if (where != null)
             FactRow(
@@ -167,6 +175,10 @@ class _MeetupDetails extends StatelessWidget {
             padding: const EdgeInsets.only(top: Space.sm),
             child: Text('Start recording to see how far away it is.', style: AppType.caption.copyWith(fontSize: 13)),
           ),
+        if (arrivals.any((a) => !a.isMe)) ...[
+          const SizedBox(height: Space.lg),
+          MeetupArrivals(arrivals: arrivals),
+        ],
       ],
     );
   }

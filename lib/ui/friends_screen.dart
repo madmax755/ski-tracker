@@ -16,6 +16,7 @@ import 'friends/kit.dart';
 import 'friends/leaderboard_panel.dart';
 import 'friends/map_point_picker.dart';
 import 'friends/me_panel.dart';
+import 'friends/meetup_arrivals.dart';
 import 'friends/meetup_editor.dart';
 import 'friends/meetup_panel.dart';
 import 'friends/meetup_sheet.dart';
@@ -102,6 +103,13 @@ class _FriendsScreenState extends State<FriendsScreen> {
       if (v.id == id) return v;
     }
     return null;
+  }
+
+  /// Everyone's distance to the meet-up point; empty when nobody but me has
+  /// a position, as my own is in the panel already.
+  List<Arrival> _arrivals(MeetPoint meetup, List<FriendView> views, MyPosition? me) {
+    final list = arrivalsAt(meetup, views, myPosition: me);
+    return list.any((a) => !a.isMe) ? list : const [];
   }
 
   // ---- actions ----
@@ -304,6 +312,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
               where: index == null
                   ? null
                   : describeWhereabouts(index, lat: meetup.lat, lon: meetup.lon, state: 'idle', pisteRangeM: 80),
+              arrivals: _arrivals(meetup, views, myPos),
               serverNowMs: engine.serverNowMs,
               setByMe: meetup.setById == creds.memberId,
               busy: _busy || !canMeet,
@@ -384,14 +393,22 @@ class _FriendsScreenState extends State<FriendsScreen> {
           ],
           const SizedBox(height: Space.xl),
           const SectionHeader('GROUP'),
-          ListRow(
-            card: true,
-            leading: const Icon(Icons.person_add_alt_1, color: AppColors.accent),
-            title: 'Invite friends',
-            subtitle: app.friends.canShareInviteLink ? 'Share a link, show a QR code' : 'Share the join code',
-            value: creds.code,
-            chevron: false,
-            onTap: () => showInviteSheet(context),
+          // On a narrow phone the code keeps its place and the hint goes:
+          // squeezed beside it, the words stack a few letters wide.
+          LayoutBuilder(
+            builder: (context, box) => ListRow(
+              card: true,
+              leading: const Icon(Icons.person_add_alt_1, color: AppColors.accent),
+              title: 'Invite friends',
+              subtitle: box.maxWidth < 340 * MediaQuery.textScalerOf(context).scale(1)
+                  ? null
+                  : app.friends.canShareInviteLink
+                      ? 'Share a link, show a QR code'
+                      : 'Share the join code',
+              value: creds.code,
+              chevron: false,
+              onTap: () => showInviteSheet(context),
+            ),
           ),
           const SizedBox(height: Space.md),
           SecondaryButton(

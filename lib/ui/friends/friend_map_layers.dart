@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'distance.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:material_ui/material_ui.dart';
@@ -680,7 +681,7 @@ class _Callout extends StatelessWidget {
       where,
       [
         if (age != null) formatAgo(age),
-        if (f.relative != null) f.relative!.summary,
+        if (f.relative != null) f.relative!.sentence,
       ].join(' · '),
       if (f.status != null) '“${f.status!.text}”',
     ].where((s) => s.isNotEmpty).toList();

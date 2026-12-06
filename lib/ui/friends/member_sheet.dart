@@ -1,3 +1,4 @@
+import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -75,7 +76,7 @@ class _MemberDetails extends StatelessWidget {
     };
 
     final facts = <(IconData, String, String)>[
-      if (rel != null) (Icons.near_me_outlined, 'From you', rel.distanceM < 15 ? 'Right here' : '${rel.distanceText} ${rel.compassWord}'),
+      if (rel != null) (Icons.near_me_outlined, 'From you', rel.awayWord),
       if (rel?.altitudeText != null) (Icons.height, 'Height', _capital(rel!.altitudeText!)),
       if (f.ageMs != null && pos != null) (Icons.schedule, 'Position from', formatAgo(f.ageMs!)),
       if (pos?.alt != null) (Icons.terrain, 'Altitude', '${formatMetres(pos!.alt!)} m'),

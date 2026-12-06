@@ -1,3 +1,4 @@
+import 'distance.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -258,7 +259,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
                                           Text(
                                             [
                                               if (p.name != null) p.how,
-                                              if (rel != null && rel.distanceM >= 15) '${rel.distanceText} ${rel.compassWord} of you',
+                                              if (rel != null && rel.distanceM >= 15) '${rel.away} ${rel.compassWord} of you',
                                             ].join(' · '),
                                             style: AppType.caption,
                                           ),
