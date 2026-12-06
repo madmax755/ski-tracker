@@ -150,7 +150,13 @@ class PistePainter extends CustomPainter {
         final path = lines[w.rank] ??= Path();
         // Ski routes (marked, not groomed) are dotted: round caps turn the
         // tiny dashes into dots.
-        w.freeride ? _dashed(path, pts, n, 0.5, width * 2.1) : _polyline(path, pts, n);
+        // They get no casing and no arrows either: they are the quietest
+        // lines on the map, not the loudest.
+        if (w.freeride) {
+          _dashed(path, pts, n, 0.5, width * 1.9);
+          continue;
+        }
+        _polyline(path, pts, n);
         _polyline(w.rank == 4 ? advancedCasing : casing, pts, n);
         if (showArrows) {
           final a = width * 0.5 + 1.2;
@@ -192,8 +198,8 @@ class PistePainter extends CustomPainter {
       canvas.drawPath(
           path,
           stroke
-            ..strokeWidth = width
-            ..color = f(_rankColor(rank)));
+            ..strokeWidth = rank == 5 ? width * 0.8 : width
+            ..color = f(_rankColor(rank), rank == 5 ? 0.9 : 1));
     }
     if (lines[4] != null) {
       canvas.drawPath(
@@ -347,8 +353,20 @@ class _LabelText {
   static TextPainter _layout(String text, TextStyle style) =>
       TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr, maxLines: 1)..layout();
 
-  static double measure(String text, bool lift, [String? family]) =>
-      _layout(text, (lift ? _liftBase : _base).copyWith(fontFamily: family)).width;
+  // Names repeat (a piste is many ways) and are measured again at every zoom
+  // level labels are placed for.
+  static final Map<String, double> _widths = {};
+
+  static double measure(String text, bool lift, [String? family]) {
+    final key = '$lift|$family|$text';
+    final hit = _widths[key];
+    if (hit != null) return hit;
+    if (_widths.length > 4000) _widths.clear();
+    final painter = _layout(text, (lift ? _liftBase : _base).copyWith(fontFamily: family));
+    final width = painter.width;
+    painter.dispose();
+    return _widths[key] = width;
+  }
 
   static _LabelText of(String text, bool lift, Color color, Color halo, String? family) {
     final key = '$lift|${color.toARGB32()}|${halo.toARGB32()}|$family|$text';

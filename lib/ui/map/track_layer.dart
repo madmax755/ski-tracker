@@ -221,9 +221,9 @@ class TrackPainter extends CustomPainter {
         final n = idx.length;
         if (n < 2) continue;
         any = true;
-        drawnPoints += n;
         final xy = g.xy;
         if (seg.type == SegmentType.lift) {
+          drawnPoints += n;
           final path = liftPaths[look.index];
           if (look == _Look.bold) {
             path.moveTo(xy[idx[0] * 2] * scale - ox, xy[idx[0] * 2 + 1] * scale - oy);
@@ -237,20 +237,38 @@ class TrackPainter extends CustomPainter {
         }
         final casing = runCasing[look.index];
         final levels = runLevels[look.index];
+        // Zoomed in, most of a run is off screen: a stretch whose two ends
+        // are beyond the same edge of the view is not sent to the canvas.
+        int side(double x, double y) =>
+            (x < -margin ? 1 : (x > size.width + margin ? 2 : 0)) | (y < -margin ? 4 : (y > size.height + margin ? 8 : 0));
         double px = xy[idx[0] * 2] * scale - ox, py = xy[idx[0] * 2 + 1] * scale - oy;
-        casing.moveTo(px, py);
+        int pSide = side(px, py);
+        bool penDown = false;
         int lastLevel = -1;
         for (int k = 1; k < n; k++) {
           final x = xy[idx[k] * 2] * scale - ox, y = xy[idx[k] * 2 + 1] * scale - oy;
-          casing.lineTo(x, y);
-          final level = g.level(idx[k - 1], idx[k]);
-          final path = levels[level] ??= Path();
-          // Consecutive stretches of one colour continue the same sub-path.
-          if (level != lastLevel) path.moveTo(px, py);
-          path.lineTo(x, y);
-          lastLevel = level;
+          final s = side(x, y);
+          if (pSide & s != 0) {
+            penDown = false;
+            lastLevel = -1;
+          } else {
+            if (!penDown) {
+              casing.moveTo(px, py);
+              penDown = true;
+              drawnPoints++;
+            }
+            casing.lineTo(x, y);
+            drawnPoints++;
+            final level = g.level(idx[k - 1], idx[k]);
+            final path = levels[level] ??= Path();
+            // Consecutive stretches of one colour continue the same sub-path.
+            if (level != lastLevel) path.moveTo(px, py);
+            path.lineTo(x, y);
+            lastLevel = level;
+          }
           px = x;
           py = y;
+          pSide = s;
         }
       }
     }

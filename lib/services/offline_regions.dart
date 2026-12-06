@@ -224,6 +224,28 @@ class OfflineRegions extends ChangeNotifier {
       // A damaged list loses the entries, not the tiles: they stay usable.
     }
     await _detectLegacyTiles();
+    await verify();
+    notifyListeners();
+  }
+
+  /// A region marked complete whose tiles are gone is shown as incomplete, so
+  /// it can be resumed. That happens when the tile cache is cleared in
+  /// Settings, and after a restore from a backup (which leaves tiles out).
+  /// Two sampled tiles per region, not a full count.
+  Future<void> verify() async {
+    bool changed = false;
+    for (int i = 0; i < _saved.length; i++) {
+      final r = _saved[i];
+      if (!r.complete || r.id == activeId) continue;
+      final b = r.bounds;
+      final centre = GeoBounds(south: b.centerLat, west: b.centerLon, north: b.centerLat, east: b.centerLon);
+      final sample = [...tilesForBounds(centre, r.minZoom, r.minZoom), ...tilesForBounds(centre, r.maxZoom, r.maxZoom)];
+      if ((await store.usageOf(baseLayerName, sample)).files == sample.length) continue;
+      _saved[i] = r.copyWith(complete: false);
+      changed = true;
+    }
+    if (!changed) return;
+    await _save();
     notifyListeners();
   }
 
@@ -398,7 +420,8 @@ class OfflineRegions extends ChangeNotifier {
 
 /// "12.4 MB" / "640 kB".
 String formatBytes(int bytes) {
-  if (bytes >= 1048576) return '${(bytes / 1048576).toStringAsFixed(bytes >= 104857600 ? 0 : 1)} MB';
+  // From 0.95 MB up: "1000 kB" reads worse than "1.0 MB".
+  if (bytes >= 996147) return '${(bytes / 1048576).toStringAsFixed(bytes >= 104857600 ? 0 : 1)} MB';
   if (bytes >= 1024) return '${(bytes / 1024).round()} kB';
   return '$bytes B';
 }
