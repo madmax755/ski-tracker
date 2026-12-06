@@ -231,6 +231,67 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ],
               ),
               SettingsGroup(
+                title: 'DIRECTIONS',
+                footnote: 'Worked out on this phone from the saved piste map; nothing is sent. Times are estimates, '
+                    'and lift hours are unofficial.',
+                children: [
+                  SwitchRow(
+                    icon: Icons.spa_outlined,
+                    title: 'Prefer the easiest way',
+                    subtitle: 'Greens and blues over reds and blacks, when the easier way is worth it. '
+                        'The meet-up\'s "leave by" goes the same way.',
+                    value: s.routeEasy,
+                    onChanged: s.setRouteEasy,
+                  ),
+                  SwitchRow(
+                    icon: Icons.block_rounded,
+                    title: 'Avoid blacks',
+                    subtitle: 'No black or expert runs, unless there is no other way (then it says so)',
+                    value: s.routeAvoidBlack,
+                    onChanged: s.setRouteAvoidBlack,
+                  ),
+                  SwitchRow(
+                    icon: Icons.vibration,
+                    title: 'Tick at each step',
+                    subtitle: 'A short buzz when guidance moves on to the next piste or lift',
+                    value: s.routeStepHaptics,
+                    onChanged: s.setRouteStepHaptics,
+                  ),
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.home_outlined),
+                    title: 'Home',
+                    subtitle: s.home == null
+                        ? 'Not set. Press and hold your chalet on the map, then "Save as home".'
+                        : 'Saved: one tap in Where to?, and a warning while recording when the last lift home closes soon',
+                    trailing: s.home == null
+                        ? null
+                        : IconButton(
+                            tooltip: 'Forget home',
+                            constraints: const BoxConstraints(minWidth: Sizes.tap, minHeight: Sizes.tap),
+                            icon: const Icon(Icons.close, color: AppColors.textDim),
+                            onPressed: () async {
+                              final ok = await confirm(context,
+                                  title: 'Forget home?',
+                                  message: 'Directions home and the warning before the last lift go with it.',
+                                  action: 'Forget');
+                              if (ok) await s.setHome(null);
+                            },
+                          ),
+                    chevron: false,
+                  ),
+                  if (s.routeRecents.isNotEmpty)
+                    ListRow(
+                      subtitleLines: 6,
+                      leading: const Icon(Icons.history_rounded),
+                      title: 'Recent places',
+                      subtitle: '${s.routeRecents.length} kept on this phone for Where to?',
+                      trailing: TextButton(onPressed: s.clearRouteRecents, child: const Text('Clear')),
+                      chevron: false,
+                    ),
+                ],
+              ),
+              SettingsGroup(
                 title: 'FRIENDS',
                 children: [
                   ListRow(

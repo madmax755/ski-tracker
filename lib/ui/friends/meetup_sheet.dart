@@ -52,7 +52,7 @@ bool canChangeMeetup() {
 /// The meet-up point as a skier on the map wants it: when, how far and which
 /// way from here, who set it, and the two things to do about it. [me] is
 /// asked on every sync so the distance keeps up while the sheet is open.
-Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Function() me}) {
+Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Function() me, VoidCallback? onDirections}) {
   final app = App.instance;
   final first = app.friends.engine.meetup;
   if (first == null) return Future.value();
@@ -70,6 +70,18 @@ Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Functio
       },
     ),
     actions: [
+      if (onDirections != null)
+        PrimaryButton(
+          label: 'Directions',
+          icon: Icons.directions_rounded,
+          size: ButtonSize.glove,
+          color: meetupColor,
+          semanticLabel: 'Directions to the meet-up point',
+          onPressed: () {
+            navigator.pop();
+            onDirections();
+          },
+        ),
       if (change)
         Row(
           children: [
@@ -124,14 +136,13 @@ class _MeetupDetails extends StatelessWidget {
       ageOf: engine.lastSeenAgeMs,
       myId: engine.credentials?.memberId,
     );
-    final scale = mySpeedScale();
     final arrivals = arrivalsAt(
       m,
       views,
       myPosition: me,
       meOnLift: app.tracking.isRecording && app.tracking.activity == Activity.lift,
       etaOf: (lat, lon, {required isMe, required onLift}) =>
-          meetupEta(m, lat: lat, lon: lon, onLift: onLift, scale: isMe ? scale : 1),
+          meetupEta(m, lat: lat, lon: lon, onLift: onLift, me: isMe),
     );
     final eta = arrivals.where((a) => a.isMe).firstOrNull?.eta;
     final headline = time == null ? 'No time set' : '${formatTimeOfDay(time)} · ${formatUntil(time, DateTime.now())}';

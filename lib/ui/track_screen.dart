@@ -14,7 +14,9 @@ import '../services/permissions.dart';
 import '../services/recorder.dart';
 import '../services/tracking_service.dart';
 import 'conditions_card.dart';
+import 'map/directions.dart';
 import 'map/map_style.dart';
+import 'map/route_strips.dart';
 import 'day/day_style.dart';
 import 'day/segment_cards.dart';
 import 'day_screen.dart';
@@ -31,7 +33,12 @@ import 'widgets.dart';
 /// current run or lift, then today's numbers in order of importance, with
 /// STOP (press and hold) docked at the bottom.
 class TrackScreen extends StatefulWidget {
-  const TrackScreen({super.key});
+  /// Directions being followed, if any: their next step shows here.
+  final DirectionsController? directions;
+
+  /// Shows the map (a guided way, or the way home).
+  final VoidCallback? onOpenMap;
+  const TrackScreen({super.key, this.directions, this.onOpenMap});
 
   @override
   State<TrackScreen> createState() => _TrackScreenState();
@@ -254,9 +261,23 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     final app = App.instance;
     final tracking = app.tracking;
     return ListenableBuilder(
-      listenable: Listenable.merge([tracking, app.friends, app.settings]),
+      listenable: Listenable.merge([tracking, app.friends, app.settings, ?widget.directions]),
       builder: (context, _) {
         final recording = tracking.isRecording;
+        final dir = widget.directions;
+        final openMap = widget.onOpenMap ?? () {};
+        final directions = <Widget>[
+          if (dir != null && dir.guiding) GuidanceStrip(controller: dir, onTap: openMap),
+          if (dir != null && !dir.guiding && dir.resumeOffer != null) ResumeDirections(controller: dir, onResumed: openMap),
+          if (dir != null && recording && dir.homeLeaveBy != null)
+            HomeLeaveByBanner(
+              controller: dir,
+              onTap: () {
+                if (!(dir.guiding && dir.destination?.kind == DestinationKind.home)) dir.directionsHome();
+                openMap();
+              },
+            ),
+        ];
         final day = tracking.todayAnalysis;
         final activity = tracking.activity;
         final checklist = _checklist;
@@ -280,6 +301,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
               ListView(
                 padding: EdgeInsets.fromLTRB(Space.gutter, Space.sm, Space.gutter, dockHeight + Space.sm),
                 children: [
+                  for (final w in directions) ...[w, const SizedBox(height: Space.sm + 2)],
                   if (tracking.gpsProblem != null) ...[
                     InlineBanner(tone: BannerTone.error, icon: Icons.gps_off, title: tracking.gpsProblem!),
                     const SizedBox(height: Space.sm + 2),

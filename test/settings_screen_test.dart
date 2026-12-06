@@ -75,6 +75,7 @@ void main() {
         'LIFTS AND WEATHER', 'Open lifts and pistes', 'Mountain weather',
         'HEALTH', 'Health Connect',
         'MAP', 'Offline maps',
+        'DIRECTIONS', 'Prefer the easiest way', 'Avoid blacks', 'Tick at each step', 'Home',
         'FRIENDS', 'Name', 'Share my position', 'No group yet',
         'YOUR DATA', 'Export all days', 'Share diagnostics',
         'ABOUT', 'Ski Tracker', 'How it works', 'What leaves this phone', 'Map and data credits', 'Open-source licences',
@@ -97,6 +98,46 @@ void main() {
       for (final gone in ['Download Three Valleys for offline', 'Piste and lift names', 'Delete offline map', 'Piste overlay']) {
         expect(find.text(gone, skipOffstage: false), findsNothing, reason: gone);
       }
+    });
+
+    testWidgets('directions: the way preferred, home and recent places', (tester) async {
+      final app = await open(tester, prefs: {
+        'route.home': '{"lat":45.3,"lon":6.5,"name":"Home"}',
+        'route.recents': '[{"lat":45.31,"lon":6.53,"name":"Chalet du Bois"}]',
+      });
+      await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      for (final (title, read) in [
+        ('Prefer the easiest way', () => app.settings.routeEasy),
+        ('Avoid blacks', () => app.settings.routeAvoidBlack),
+      ]) {
+        expect(read(), isFalse);
+        await reveal(tester, switchOf(title));
+        await tester.tap(switchOf(title));
+        await settle(tester);
+        expect(read(), isTrue, reason: title);
+      }
+      expect(app.settings.routeStepHaptics, isTrue);
+      await reveal(tester, switchOf('Tick at each step'));
+      await tester.tap(switchOf('Tick at each step'));
+      await settle(tester);
+      expect(app.settings.routeStepHaptics, isFalse);
+
+      await reveal(tester, find.text('Recent places'));
+      expect(find.text('1 kept on this phone for Where to?'), findsOneWidget);
+      await tester.tap(find.text('Clear'));
+      await settle(tester);
+      expect(app.settings.routeRecents, isEmpty);
+      expect(find.text('Recent places'), findsNothing);
+
+      await reveal(tester, find.byTooltip('Forget home'));
+      await tester.tap(find.byTooltip('Forget home'));
+      await settle(tester);
+      expect(find.text('Forget home?'), findsOneWidget);
+      await tester.tap(find.text('Forget'));
+      await settle(tester);
+      expect(app.settings.home, isNull);
+      expect(find.textContaining('Save as home'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('name: shown, and changing it renames you for friends too', (tester) async {
@@ -349,7 +390,9 @@ void main() {
       expect(find.text('TO API.OPEN-METEO.COM'), findsOneWidget);
       expect(find.text('TO TILE.OPENSTREETMAP.ORG'), findsOneWidget);
       expect(find.text('You are not in a group: nothing is sent.'), findsOneWidget);
-      expect(find.text('STAYS ON THIS PHONE'), findsOneWidget);
+      // Health data, and the way worked out for directions.
+      expect(find.text('STAYS ON THIS PHONE'), findsNWidgets(2));
+      expect(find.text('Directions'), findsOneWidget);
       await tester.tapAt(const Offset(200, 20));
       await settle(tester);
 

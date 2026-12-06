@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../core/pistes.dart';
+import '../core/route_places.dart';
 import '../core/tile_math.dart';
 import 'tile_cache.dart';
 
@@ -53,6 +54,28 @@ class PisteService extends ChangeNotifier {
   final Map<String, List<MapWay>> _regions = {};
   final Map<String, GeoBounds> _coverage = {};
 
+  /// Villages, restaurants and huts by region; a region missing here was
+  /// saved before places were fetched with the pistes.
+  final Map<String, List<MapPlace>> _places = {};
+
+  /// Every place of every region (one per name and kind within 150 m).
+  List<MapPlace> get places {
+    if (_places.length <= 1) return _places.values.firstOrNull ?? const [];
+    final out = <MapPlace>[];
+    for (final list in _places.values) {
+      for (final p in list) {
+        final dup = out.any((q) => q.kind == p.kind && q.name == p.name && (q.lat - p.lat).abs() < 0.0014 && (q.lon - p.lon).abs() < 0.002);
+        if (!dup) out.add(p);
+      }
+    }
+    return out;
+  }
+
+  /// Regions whose places have not been fetched yet.
+  Iterable<String> get regionsWithoutPlaces => _regions.keys.where((id) => !_places.containsKey(id));
+
+  bool placesBusy = false;
+
   File get _file => File(p.join(dir.path, 'pistes_three_valleys.json'));
   Directory get _regionDir => Directory(p.join(dir.path, 'piste_regions'));
   File _regionFile(String id) => File(p.join(_regionDir.path, '$id.json'));
@@ -96,8 +119,9 @@ class PisteService extends ChangeNotifier {
     try {
       if (await _file.exists()) {
         final body = await _file.readAsString();
-        final ways = await Isolate.run(() => decodeWays(body));
+        final (ways, places) = await _legacyOffThread(body);
         _regions[legacyRegionId] = ways;
+        if (places != null) _places[legacyRegionId] = places;
         _coverage[legacyRegionId] = _boundsOfWays(ways) ?? threeValleysBounds;
         downloadedAt = await _file.lastModified();
       }
@@ -110,12 +134,13 @@ class PisteService extends ChangeNotifier {
           if (e is! File || !e.path.endsWith('.json')) continue;
           try {
             final body = await e.readAsString();
-            final parsed = await Isolate.run(() => _decodeRegion(body));
+            final parsed = await _regionOffThread(body);
             final id = p.basenameWithoutExtension(e.path);
             // An empty file is a request that went wrong, not "no pistes
             // here": it must not hide the offer to fetch them.
             if (parsed.ways.isEmpty) continue;
             _regions[id] = parsed.ways;
+            if (parsed.places != null) _places[id] = parsed.places!;
             final b = parsed.bounds ?? _boundsOfWays(parsed.ways);
             if (b != null) _coverage[id] = b;
           } catch (_) {
@@ -141,6 +166,7 @@ class PisteService extends ChangeNotifier {
       if (ways.isEmpty) throw const FormatException('Overpass returned no pistes');
       await _write(_file, encoded);
       _regions[legacyRegionId] = ways;
+      _places[legacyRegionId] = decodePlaces(encoded) ?? const [];
       _coverage[legacyRegionId] = bounds;
       downloadedAt = DateTime.now();
       _rebuild(notify: false);
@@ -161,9 +187,11 @@ class PisteService extends ChangeNotifier {
       final encoded = await _fetch(bounds);
       final ways = decodeWays(encoded);
       if (ways.isEmpty) throw const NoPistesFound();
-      final body = jsonEncode({'v': 1, 'bounds': bounds.toJson(), 'ways': (jsonDecode(encoded) as Map)['ways']});
+      final j = jsonDecode(encoded) as Map;
+      final body = jsonEncode({'v': 1, 'bounds': bounds.toJson(), 'ways': j['ways'], 'places': j['places'] ?? const []});
       await _write(_regionFile(id), body);
       _regions[id] = ways;
+      _places[id] = decodePlaces(body) ?? const [];
       _coverage[id] = bounds;
       _rebuild(notify: false);
       final c = countsOf(id);
@@ -184,14 +212,50 @@ class PisteService extends ChangeNotifier {
     if (id == legacyRegionId) downloadedAt = null;
     _regions.remove(id);
     _coverage.remove(id);
+    _places.remove(id);
     _rebuild();
+  }
+
+  /// Fetch the places of regions saved before places came with the pistes,
+  /// and add them to their files (the ways in them are left as they are).
+  /// True when every region has its places now.
+  Future<bool> fetchMissingPlaces() async {
+    if (placesBusy) return false;
+    final ids = regionsWithoutPlaces.toList();
+    if (ids.isEmpty) return true;
+    placesBusy = true;
+    notifyListeners();
+    var ok = true;
+    try {
+      for (final id in ids) {
+        final b = _coverage[id];
+        if (b == null) continue;
+        try {
+          final body = await _overpass(
+              placesQuery(south: b.south, west: b.west, north: b.north, east: b.east), const Duration(seconds: 60));
+          final found = await _placesOffThread(body);
+          final file = id == legacyRegionId ? _file : _regionFile(id);
+          final stored = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+          stored['places'] = [for (final p in found) p.toJson()];
+          await _write(file, jsonEncode(stored));
+          _places[id] = found;
+        } catch (_) {
+          ok = false;
+        }
+      }
+    } finally {
+      placesBusy = false;
+      notifyListeners();
+    }
+    return ok;
   }
 
   /// Put a region's ways in place without touching disk or network.
   @visibleForTesting
-  void setRegionForTesting(String id, List<MapWay> ways, GeoBounds bounds) {
+  void setRegionForTesting(String id, List<MapWay> ways, GeoBounds bounds, {List<MapPlace>? places}) {
     _regions[id] = ways;
     _coverage[id] = bounds;
+    if (places != null) _places[id] = places;
     _rebuild();
   }
 
@@ -207,7 +271,7 @@ class PisteService extends ChangeNotifier {
   Future<String> _fetch(GeoBounds bounds) async {
     final query = overpassQuery(south: bounds.south, west: bounds.west, north: bounds.north, east: bounds.east);
     final body = await _overpass(query, const Duration(seconds: 120));
-    return Isolate.run(() => encodeWays(parseOverpass(body)));
+    return _encodeOffThread(body);
   }
 
   Future<String> _overpass(String query, Duration timeout) async {
@@ -268,9 +332,9 @@ class PisteService extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
-  static ({List<MapWay> ways, GeoBounds? bounds}) _decodeRegion(String body) {
+  static ({List<MapWay> ways, GeoBounds? bounds, List<MapPlace>? places}) _decodeRegion(String body) {
     final j = jsonDecode(body) as Map<String, dynamic>;
-    return (ways: decodeWays(body), bounds: GeoBounds.fromJson(j['bounds']));
+    return (ways: decodeWays(body), bounds: GeoBounds.fromJson(j['bounds']), places: decodePlaces(body));
   }
 
   static GeoBounds? _boundsOfWays(List<MapWay> ways) {
@@ -287,3 +351,16 @@ class PisteService extends ChangeNotifier {
     return s < n && w < e ? GeoBounds(south: s, west: w, north: n, east: e) : null;
   }
 }
+
+// The work sent to another isolate: top-level functions given only the text,
+// so that nothing of the service (or whoever listens to it) goes along.
+Future<(List<MapWay>, List<MapPlace>?)> _legacyOffThread(String body) =>
+    Isolate.run(() => (decodeWays(body), decodePlaces(body)));
+
+Future<({List<MapWay> ways, GeoBounds? bounds, List<MapPlace>? places})> _regionOffThread(String body) =>
+    Isolate.run(() => PisteService._decodeRegion(body));
+
+Future<List<MapPlace>> _placesOffThread(String body) => Isolate.run(() => parsePlaces(body));
+
+Future<String> _encodeOffThread(String body) =>
+    Isolate.run(() => encodeWays(parseOverpass(body), places: parsePlaces(body)));

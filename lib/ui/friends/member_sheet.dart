@@ -17,6 +17,7 @@ Future<void> showMemberSheet(
   required FriendView? Function() view,
   VoidCallback? onShowOnMap,
   VoidCallback? onMeetHere,
+  VoidCallback? onDirections,
 }) {
   final first = view();
   if (first == null) return Future.value();
@@ -37,13 +38,26 @@ Future<void> showMemberSheet(
     // Below the scrolling part, so they are in reach however long the facts
     // are; they follow the syncs like the rest of the sheet.
     actions: [
-      if (onShowOnMap != null)
+      if (onDirections != null)
         live((v) => PrimaryButton(
-              label: 'Show on map',
-              icon: Icons.map_outlined,
+              label: 'Directions to ${_firstName(first.name)}',
+              icon: Icons.directions_rounded,
               size: ButtonSize.glove,
-              onPressed: v != null && v.hasPosition ? closeThen(onShowOnMap) : null,
+              onPressed: v != null && v.hasPosition ? closeThen(onDirections) : null,
             )),
+      if (onShowOnMap != null)
+        live((v) => onDirections == null
+            ? PrimaryButton(
+                label: 'Show on map',
+                icon: Icons.map_outlined,
+                size: ButtonSize.glove,
+                onPressed: v != null && v.hasPosition ? closeThen(onShowOnMap) : null,
+              )
+            : SecondaryButton(
+                label: 'Show on map',
+                icon: Icons.map_outlined,
+                onPressed: v != null && v.hasPosition ? closeThen(onShowOnMap) : null,
+              )),
       if (onMeetHere != null)
         live((v) => SecondaryButton(
               label: 'Meet where ${_firstName(first.name)} is',

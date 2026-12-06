@@ -25,6 +25,7 @@ import 'map/chrome.dart';
 import 'map/directions.dart';
 import 'map/route_layer.dart';
 import 'map/route_panel.dart';
+import 'map/route_strips.dart';
 import 'map/where_to.dart';
 import 'map/map_style.dart';
 import 'map/slope_view.dart';
@@ -404,7 +405,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       builder: (_) => WhereToScreen(index: index, me: f == null ? null : MyPosition(f.lat, f.lon), covers: app.pistes.covers),
     ));
     if (dest == null || !mounted) return;
-    _directions.directionsTo(dest.point, name: dest.name);
+    _directions.goTo(dest);
   }
 
   void _showRated(PisteRating r) {
@@ -489,7 +490,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       _selectedFriend = null;
       _meetupSelected = true;
     });
-    showMeetupSheet(context, me: () => _myPosition);
+    showMeetupSheet(context, me: () => _myPosition, onDirections: _directions.directionsToMeetup);
   }
 
   /// Where I am for "how far and which way": the recorder's fix while it is
@@ -615,7 +616,15 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
             selected == null &&
             !guiding &&
             !ValleyBoard.of(app.slopeStatus.board, valley, SlopeClock.minutes()).isEmpty;
-        final topChrome = (offerPistes ? MapPill.height : 0) + (showValley ? ValleyStatusChip.height : 0);
+        // A friend picked on the map: the way to them is one tap.
+        final picked = _selectedFriend == null || dir.active
+            ? null
+            : engine.members.where((m) => m.id == _selectedFriend && m.position != null).firstOrNull;
+        final resume = !dir.active && dir.resumeOffer != null;
+        final topChrome = (offerPistes ? MapPill.height : 0) +
+            (showValley ? ValleyStatusChip.height : 0) +
+            (picked != null ? MapPill.height : 0) +
+            (resume ? Sizes.tap + 2 * Space.xs + Space.xs : 0);
         final safe = MediaQuery.paddingOf(context);
         // The same views, in the same order, as the Friends tab.
         final friends = orderFriends(buildFriendViews(
@@ -663,7 +672,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                   right: MapButton.size + 2 * Space.sm,
                 ),
               )],
-              myPosition: recording ? _me : null,
+              // Not recording, directions find the position by themselves.
+              myPosition: recording ? _me : dir.ownFix,
               // A course is only meaningful while actually moving.
               myHeading: fix != null && fix.heading >= 0 && app.tracking.currentSpeed > 1.0 ? fix.heading : null,
               myAccuracyM: app.tracking.lastFixAccuracy,
@@ -751,7 +761,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 right: Space.sm,
                 child: _segmentCard(selected, sessions),
               ),
-            if (offerPistes || showValley)
+            if (offerPistes || showValley || picked != null || resume)
               Positioned(
                 top: safe.top + topBarHeight,
                 left: Space.sm,
@@ -759,6 +769,23 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (resume)
+                      Padding(
+                        padding: const EdgeInsets.only(top: Space.xs, bottom: Space.xs),
+                        child: ResumeDirections(controller: dir),
+                      ),
+                    if (picked != null)
+                      MapPill(
+                        icon: Icons.directions_rounded,
+                        iconColor: routeColor(palette),
+                        label: 'Directions to ${picked.name}',
+                        detail: engine.lastSeenAgeMs(picked) == null ? null : formatAgo(engine.lastSeenAgeMs(picked)!),
+                        maxLabelWidth: 190,
+                        onTap: () {
+                          dir.directionsToFriend(picked);
+                          setState(() => _selectedFriend = null);
+                        },
+                      ),
                     if (offerPistes)
                       MapPill(
                         icon: Icons.download_for_offline_outlined,

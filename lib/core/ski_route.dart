@@ -83,6 +83,35 @@ double speedScaleFrom({required double skiDistanceM, required int skiMs, require
   return (v / typicalRunSpeed).clamp(0.6, 1.6);
 }
 
+/// How fast this skier skis each colour against an ordinary skier: a factor
+/// on piste speed (above 1: quicker). Lifts and walks are the same for all.
+class Pace {
+  /// For a colour nothing particular is known of.
+  final double base;
+
+  /// By [difficultyRank].
+  final Map<int, double> byRank;
+
+  /// Worked out from this skier's own runs (not the ordinary skier's).
+  final bool personal;
+  const Pace(this.base, {this.byRank = const {}, this.personal = false});
+
+  static const ordinary = Pace(1);
+
+  double of(String difficulty) => byRank[difficultyRank(difficulty)] ?? base;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Pace &&
+      other.base == base &&
+      other.personal == personal &&
+      other.byRank.length == byRank.length &&
+      byRank.entries.every((e) => other.byRank[e.key] == e.value);
+
+  @override
+  int get hashCode => Object.hash(base, personal, Object.hashAllUnordered(byRank.entries.map((e) => Object.hash(e.key, e.value))));
+}
+
 /// How a route is chosen among the ways there are: the quickest, or the one
 /// kindest to legs and nerves.
 class RouteProfile {
@@ -140,7 +169,22 @@ class SkiRoute {
   /// Lifts on the way that will have closed by the time they are reached:
   /// empty unless no route without them was found.
   final List<LateLift> lateLifts;
-  const SkiRoute(this.seconds, this.legs, {this.lateLifts = const []});
+
+  /// Lifts and pistes on the way said to be closed today: empty unless there
+  /// is no way without them.
+  final List<MapWay> closedWays;
+  const SkiRoute(this.seconds, this.legs, {this.lateLifts = const [], this.closedWays = const []});
+
+  SkiRoute withClosed(List<MapWay> closed) => SkiRoute(seconds, legs, lateLifts: lateLifts, closedWays: closed);
+
+  /// The lifts ridden, in order (each once).
+  List<MapWay> get lifts {
+    final out = <MapWay>[];
+    for (final l in legs) {
+      if ((l.kind == 'lift' || l.kind == 'liftDown') && l.way != null && (out.isEmpty || out.last != l.way)) out.add(l.way!);
+    }
+    return out;
+  }
 
   /// The named lines that make up most of the way, in order: "Jerusalem",
   /// "Roc 1 chairlift", "Biolley". Long routes keep the first two and the
@@ -458,14 +502,16 @@ class SkiGraph {
     required double toLat,
     required double toLon,
     double scale = 1,
+    Pace? pace,
     StatusOf? statusOf,
     int? nowMinutes,
     bool onLift = false,
     RouteProfile profile = RouteProfile.fastest,
   }) {
-    final strict = _route(fromLat, fromLon, toLat, toLon, scale, statusOf, nowMinutes, onLift, true, profile);
+    final p = pace ?? Pace(scale);
+    final strict = _route(fromLat, fromLon, toLat, toLon, p, statusOf, nowMinutes, onLift, true, profile);
     if (strict != null || nowMinutes == null || statusOf == null) return strict;
-    final loose = _route(fromLat, fromLon, toLat, toLon, scale, statusOf, nowMinutes, onLift, false, profile);
+    final loose = _route(fromLat, fromLon, toLat, toLon, p, statusOf, nowMinutes, onLift, false, profile);
     if (loose == null) return null;
     // Which lifts on it close before they are reached.
     final late = <LateLift>[];
@@ -481,7 +527,7 @@ class SkiGraph {
     return SkiRoute(loose.seconds, loose.legs, lateLifts: late);
   }
 
-  SkiRoute? _route(double fromLat, double fromLon, double toLat, double toLon, double scale, StatusOf? statusOf,
+  SkiRoute? _route(double fromLat, double fromLon, double toLat, double toLon, Pace pace, StatusOf? statusOf,
       int? nowMinutes, bool onLift, bool keepHours, RouteProfile profile) {
     final n = nodeCount;
     if (n == 0) return null;
@@ -594,7 +640,7 @@ class SkiGraph {
             final pw = profile.pisteWeight(ways[w].detail);
             if (pw == null) continue;
             weight = pw;
-            s = m / (pisteSpeed(ways[w].detail) * scale);
+            s = m / (pisteSpeed(ways[w].detail) * pace.of(ways[w].detail));
           case _lift:
           case _liftDown:
             if (!open(w) || !inHours(w, time[u])) continue;
@@ -682,6 +728,45 @@ class SkiGraph {
     return SkiRoute(bestTime, legs);
   }
 
+}
+
+/// The latest time of day (resort minutes) [route] can be set off on and
+/// still board each lift on it before it closes, and the lift that decides
+/// it; null when no lift on it has a closing time known.
+({double minutes, MapWay lift, String closes})? latestDeparture(SkiRoute route, StatusOf statusOf) {
+  ({double minutes, MapWay lift, String closes})? best;
+  var t = 0.0;
+  for (final l in route.legs) {
+    final w = l.way;
+    if ((l.kind == 'lift' || l.kind == 'liftDown') && w != null) {
+      final closes = statusOf(w)?.closes;
+      final c = _minutes(closes);
+      if (c != null) {
+        // Boarded after the queue: the ride itself may run past closing.
+        final wait = (l.seconds - l.lengthM / liftSpeed(w.detail)).clamp(0.0, liftBoardS(w.detail) + rideDownExtraS);
+        final latest = c - (t + wait) / 60;
+        if (best == null || latest < best.minutes) best = (minutes: latest, lift: w, closes: closes!);
+      }
+    }
+    t += l.seconds;
+  }
+  return best;
+}
+
+/// The lifts on [route] nothing is known of (no status, or no closing time).
+int liftsWithoutHours(SkiRoute route, StatusOf statusOf) =>
+    route.lifts.where((w) => _minutes(statusOf(w)?.closes) == null).length;
+
+/// Lifts and pistes on [route] that [statusOf] says are shut today.
+List<MapWay> closedOn(SkiRoute route, StatusOf statusOf) {
+  final out = <MapWay>[];
+  for (final l in route.legs) {
+    final w = l.way;
+    if (w == null || out.contains(w)) continue;
+    final s = statusOf(w);
+    if (s != null && (s.state == SlopeState.closed || s.state == SlopeState.offSeason)) out.add(w);
+  }
+  return out;
 }
 
 double _metres(double lat1, double lon1, double lat2, double lon2) {

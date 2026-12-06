@@ -13,6 +13,7 @@ import 'friends_service.dart';
 import 'health_service.dart';
 import 'piste_service.dart';
 import 'ratings.dart';
+import 'ski_router.dart';
 import 'recorder_link.dart';
 import 'tile_cache.dart';
 import 'tracking_service.dart';
@@ -91,6 +92,8 @@ class App {
       if (wasRecording && !now && health.enabled) {
         unawaited(health.writeWorkouts(workoutsOf(tracking.todayAnalysis.sessions)));
       }
+      // The day's runs, for the pace directions reckon with.
+      if (wasRecording && !now) unawaited(rememberPace());
       wasRecording = now;
     });
     // The forecast kept from last time, if any: no network here.

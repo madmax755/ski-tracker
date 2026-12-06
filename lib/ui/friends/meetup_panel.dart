@@ -33,6 +33,9 @@ class MeetupPanel extends StatelessWidget {
   final bool setByMe;
   final bool busy;
   final VoidCallback onShowOnMap;
+
+  /// The way there by piste and lift, on the map; null offers none.
+  final VoidCallback? onDirections;
   final VoidCallback onChange;
   final VoidCallback onClear;
 
@@ -42,6 +45,7 @@ class MeetupPanel extends StatelessWidget {
     required this.onShowOnMap,
     required this.onChange,
     required this.onClear,
+    this.onDirections,
     this.relative,
     this.where,
     this.arrivals = const [],
@@ -159,9 +163,26 @@ class MeetupPanel extends StatelessWidget {
           const SizedBox(height: Space.sm),
           Row(
             children: [
-              Expanded(
-                child: PrimaryButton(label: 'Show on map', icon: Icons.map_outlined, color: meetupColor, onPressed: onShowOnMap),
-              ),
+              if (onDirections != null) ...[
+                Expanded(
+                  child: PrimaryButton(
+                    label: 'Directions',
+                    icon: Icons.directions_rounded,
+                    color: meetupColor,
+                    semanticLabel: 'Directions to the meet-up point',
+                    onPressed: onDirections,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Show on map',
+                  constraints: const BoxConstraints(minWidth: Sizes.tap, minHeight: Sizes.tap),
+                  icon: const Icon(Icons.map_outlined, color: AppColors.text),
+                  onPressed: onShowOnMap,
+                ),
+              ] else
+                Expanded(
+                  child: PrimaryButton(label: 'Show on map', icon: Icons.map_outlined, color: meetupColor, onPressed: onShowOnMap),
+                ),
               const SizedBox(width: Space.xs),
               IconButton(
                 tooltip: 'Change the meet-up point',

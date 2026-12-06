@@ -25,6 +25,7 @@ import 'friends/meetup_sheet.dart';
 import 'friends/member_row.dart';
 import 'friends/member_sheet.dart';
 import 'friends/welcome.dart';
+import 'map/directions.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -37,7 +38,12 @@ class FriendsScreen extends StatefulWidget {
   /// opens a map view of its own instead.
   final VoidCallback? onShowMeetupOnMap;
 
-  const FriendsScreen({super.key, required this.onShowOnMap, this.onShowMeetupOnMap});
+  /// Directions to a friend or the meet-up point go here, then [onDirections]
+  /// shows them (on the Map tab). Without them no directions are offered.
+  final DirectionsController? directions;
+  final VoidCallback? onDirections;
+
+  const FriendsScreen({super.key, required this.onShowOnMap, this.onShowMeetupOnMap, this.directions, this.onDirections});
 
   @override
   State<FriendsScreen> createState() => _FriendsScreenState();
@@ -111,14 +117,13 @@ class _FriendsScreenState extends State<FriendsScreen> {
   /// lift where the piste map knows a way.
   List<Arrival> _arrivals(MeetPoint meetup, List<FriendView> views, MyPosition? me) {
     final tracking = App.instance.tracking;
-    final scale = mySpeedScale();
     return arrivalsAt(
       meetup,
       views,
       myPosition: me,
       meOnLift: tracking.isRecording && tracking.activity == Activity.lift,
       etaOf: (lat, lon, {required isMe, required onLift}) =>
-          meetupEta(meetup, lat: lat, lon: lon, onLift: onLift, scale: isMe ? scale : 1),
+          meetupEta(meetup, lat: lat, lon: lon, onLift: onLift, me: isMe),
     );
   }
 
@@ -211,6 +216,20 @@ class _FriendsScreenState extends State<FriendsScreen> {
     ));
   }
 
+  /// The way to a friend, on the map.
+  void _directionsTo(String id) {
+    final v = _viewOf(id);
+    final dir = widget.directions;
+    if (v == null || dir == null || !dir.directionsToFriend(v.member)) return;
+    widget.onDirections?.call();
+  }
+
+  void _directionsToMeetup() {
+    final dir = widget.directions;
+    if (dir == null || !dir.directionsToMeetup()) return;
+    widget.onDirections?.call();
+  }
+
   void _details(String id) {
     final app = App.instance;
     final first = _viewOf(id);
@@ -219,6 +238,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
       context,
       view: () => _viewOf(id),
       onShowOnMap: first.isMe ? null : () => widget.onShowOnMap(id),
+      onDirections: first.isMe || widget.directions == null ? null : () => _directionsTo(id),
       onMeetHere: first.isMe || !app.friends.engine.supports(ServerFeature.meetup)
           ? null
           : () {
@@ -330,6 +350,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
               setByMe: meetup.setById == creds.memberId,
               busy: _busy || !canMeet,
               onShowOnMap: () => _showMeetupOnMap(meetup),
+              onDirections: widget.directions == null ? null : _directionsToMeetup,
               onChange: _editMeetup,
               onClear: _clearMeetup,
             ),

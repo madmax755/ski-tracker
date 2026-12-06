@@ -616,4 +616,51 @@ void main() {
     expect(MapStyle.night.palette.dark, isTrue);
     expect(MapStyle.snow.palette.dark, isFalse);
   });
+
+  test('places come with a region; one saved before them keeps its pistes and gets them later', () async {
+    final withPlaces = jsonEncode({
+      'elements': [
+        ...(jsonDecode(overpassBody()) as Map)['elements'] as List,
+        {'type': 'node', 'id': 9, 'lat': 45.3215, 'lon': 6.5375, 'tags': {'place': 'village', 'name': 'La Croisette'}},
+      ],
+    });
+    pistes.client = MockClient((_) async => http.Response.bytes(utf8.encode(withPlaces), 200));
+    await pistes.downloadRegion('r1', _menuires);
+    expect(pistes.places.single.name, 'La Croisette');
+    expect(pistes.regionsWithoutPlaces, isEmpty);
+
+    // As an older version saved it: the same file, no places in it.
+    final file = File('${dir.path}/piste_regions/r1.json');
+    final old = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    final ways = old['ways'];
+    old.remove('places');
+    file.writeAsStringSync(jsonEncode(old));
+    final again = PisteService(dir, client: MockClient((_) async => http.Response('', 500)));
+    await again.load();
+    expect(again.index!.ways.length, 3);
+    expect(again.places, isEmpty);
+    expect(again.regionsWithoutPlaces, ['r1']);
+    // The server is down: nothing lost, asked again next time.
+    expect(await again.fetchMissingPlaces(), isFalse);
+    expect(again.regionsWithoutPlaces, ['r1']);
+    expect(again.index!.ways.length, 3);
+
+    final calls = <String>[];
+    again.client = MockClient((req) async {
+      calls.add(req.body.isNotEmpty ? Uri.decodeQueryComponent(req.body) : req.url.query);
+      return http.Response.bytes(utf8.encode(withPlaces), 200);
+    });
+    expect(await again.fetchMissingPlaces(), isTrue);
+    expect(calls.single, contains('place'));
+    expect(again.places.single.name, 'La Croisette');
+    // The pistes in the file are as they were; the places added beside them.
+    final now = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    expect(jsonEncode(now['ways']), jsonEncode(ways));
+    expect((now['places'] as List).length, 1);
+    final third = PisteService(dir, client: MockClient((_) async => http.Response('', 500)));
+    await third.load();
+    expect(third.places.single.name, 'La Croisette');
+    expect(third.regionsWithoutPlaces, isEmpty);
+    expect(decodeWays(file.readAsStringSync()).length, 3);
+  });
 }

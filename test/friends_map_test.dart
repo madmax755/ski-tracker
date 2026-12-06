@@ -185,8 +185,10 @@ void main() {
 
     // Back on the Friends tab the point leads the list; from there to the map.
     expect(find.byType(MeetupEditorScreen), findsNothing);
-    await reveal(tester, find.text('Show on map'), up: true);
-    await tester.tap(find.text('Show on map'));
+    // Directions there lead the card; the map is the button beside them.
+    await reveal(tester, find.byTooltip('Show on map'), up: true);
+    expect(find.text('Directions'), findsOneWidget);
+    await tester.tap(find.byTooltip('Show on map'));
     await frames(tester);
     expect(find.byType(MapFriendsBar), findsOneWidget);
     expect(bar(tester).meetup, isNotNull);
@@ -215,8 +217,8 @@ void main() {
 
   testWidgets('a meet-up point set by someone else: from its card to the map', (tester) async {
     await open(tester, meetup: crewMeetup());
-    await reveal(tester, find.text('Show on map'));
-    await tester.tap(find.text('Show on map'));
+    await reveal(tester, find.byTooltip('Show on map'));
+    await tester.tap(find.byTooltip('Show on map'));
     await frames(tester);
     final m = crewMeetup();
     expect(bar(tester).meetupSelected, isTrue);
@@ -242,7 +244,8 @@ void main() {
     await frames(tester);
     expect(find.byType(MapFriendsBar), findsNothing);
     expect(find.text('Has not shared a position yet'), findsOneWidget);
-    expect(tester.widget<PrimaryButton>(find.widgetWithText(PrimaryButton, 'Show on map')).onPressed, isNull);
+    expect(tester.widget<PrimaryButton>(find.widgetWithText(PrimaryButton, 'Directions to Alex')).onPressed, isNull);
+    expect(tester.widget<SecondaryButton>(find.widgetWithText(SecondaryButton, 'Show on map')).onPressed, isNull);
     expect(tester.widget<SecondaryButton>(find.widgetWithText(SecondaryButton, 'Meet where Alex is')).onPressed, isNull);
     Navigator.of(tester.element(find.text('Has not shared a position yet'))).pop();
     await frames(tester);

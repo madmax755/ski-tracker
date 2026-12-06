@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../core/pistes.dart';
 import '../../core/slope_status.dart';
-import '../../services/app.dart';
+import '../../services/ski_router.dart' show resortClockOverride, resortNow;
 import '../theme.dart';
 
 /// How the map words and counts the open/closed board: per lift or piste at
@@ -13,10 +13,13 @@ import '../theme.dart';
 
 /// The time the map judges opening hours by. Tests set [override].
 class SlopeClock {
+  /// The router keeps the same clock ([resortNow]).
   @visibleForTesting
-  static DateTime Function()? override;
+  static DateTime Function()? get override => resortClockOverride;
+  @visibleForTesting
+  static set override(DateTime Function()? f) => resortClockOverride = f;
 
-  static DateTime now() => override?.call() ?? App.instance.slopeStatus.now;
+  static DateTime now() => resortNow();
 
   /// Minutes past midnight at the resort.
   static int minutes() => resortMinutesNow(now());

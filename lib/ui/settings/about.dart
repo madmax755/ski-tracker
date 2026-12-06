@@ -139,8 +139,8 @@ List<DataFlow> dataFlows(AppSettings s) => [
         icon: Icons.signpost_outlined,
         purpose: 'Pistes and lifts',
         hosts: [for (final url in PisteService.overpassEndpoints) _host(url), _host(pisteTileUrl)],
-        tells: 'The corners of an area when you save it in Offline maps, and the middle of the map when you look '
-            'for resorts there. With "Piste maps as you go" on, the map does both by itself for a ski area that '
+        tells: 'The corners of an area when you save it in Offline maps (for its pistes, lifts, villages, '
+            'restaurants and huts), and the middle of the map when you look for resorts there. With "Piste maps as you go" on, the map does both by itself for a ski area that '
             'is not saved yet, naming the spot rounded to about 5 km. Where no area is saved, the piste overlay is fetched square by square from '
             'OpenSnowMap, like the map.',
       ),
@@ -173,6 +173,14 @@ List<DataFlow> dataFlows(AppSettings s) => [
             : s.sharingEnabled
                 ? 'Switch off "Share my position" in Settings, or leave the group.'
                 : 'Sharing is switched off: your position is not sent.',
+      ),
+      const DataFlow(
+        icon: Icons.directions_outlined,
+        purpose: 'Directions',
+        hosts: [],
+        tells: 'Worked out on this phone from the saved piste map, the lift status already fetched and your own '
+            'recorded pace. Where you are and where you go are not sent anywhere. While directions are on screen '
+            'and nothing records, the app reads your position itself, in the foreground only.',
       ),
       DataFlow(
         icon: Icons.favorite_border,

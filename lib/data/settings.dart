@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/friends/models.dart';
 import '../core/heart_zones.dart';
+import '../core/pace.dart';
+import '../core/route_places.dart';
 
 const defaultServerUrl = 'https://ski-tracker.maxkendall.com';
 const defaultBaseTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -79,6 +81,30 @@ class AppSettings extends ChangeNotifier {
   /// loaded: it has been used before, so it is not a first run.
   bool hadStoredValues = false;
 
+  /// Directions: the easiest way rather than the quickest, when there is
+  /// one worth taking (`route.easy`).
+  bool routeEasy = false;
+
+  /// Directions leave out blacks and expert runs (`route.avoidBlack`).
+  bool routeAvoidBlack = false;
+
+  /// A tick at each new step while guided (`route.stepHaptics`).
+  bool routeStepHaptics = true;
+
+  /// The skier's home or chalet, for one-tap directions (`route.home`).
+  SavedPlace? home;
+
+  /// The last places directions were asked for, newest first
+  /// (`route.recents`).
+  List<SavedPlace> routeRecents = const [];
+
+  /// Directions being followed when the app last stopped, as JSON
+  /// (`route.resume`); see the directions controller.
+  String? routeResume;
+
+  /// This skier's runs by colour, day by day (`pace.days`).
+  PaceLog paceLog = const PaceLog({});
+
   /// Steps of the background checklist that the app cannot read from the
   /// phone and the user ticked off by hand (ids from `device_guidance.dart`).
   Set<String> setupConfirmed = const {};
@@ -118,6 +144,13 @@ class AppSettings extends ChangeNotifier {
     hapticsEnabled = _prefs.getBool('hapticsEnabled') ?? true;
     onboardingSeen = _prefs.getBool('onboardingSeen');
     setupConfirmed = {...?_prefs.getStringList('setupConfirmed')};
+    routeEasy = _prefs.getBool('route.easy') ?? false;
+    routeAvoidBlack = _prefs.getBool('route.avoidBlack') ?? false;
+    routeStepHaptics = _prefs.getBool('route.stepHaptics') ?? true;
+    home = SavedPlace.decode(_prefs.getString('route.home'));
+    routeRecents = SavedPlace.decodeList(_prefs.getString('route.recents'));
+    routeResume = _prefs.getString('route.resume');
+    paceLog = PaceLog.decode(_prefs.getString('pace.days'));
     final g = _prefs.getString('group');
     if (g != null) {
       try {
@@ -245,6 +278,66 @@ class AppSettings extends ChangeNotifier {
   Future<void> setOnboardingSeen(bool v) async {
     onboardingSeen = v;
     await _prefs.setBool('onboardingSeen', v);
+  }
+
+  Future<void> setRouteEasy(bool v) async {
+    if (v == routeEasy) return;
+    routeEasy = v;
+    await _prefs.setBool('route.easy', v);
+    notifyListeners();
+  }
+
+  Future<void> setRouteAvoidBlack(bool v) async {
+    if (v == routeAvoidBlack) return;
+    routeAvoidBlack = v;
+    await _prefs.setBool('route.avoidBlack', v);
+    notifyListeners();
+  }
+
+  Future<void> setRouteStepHaptics(bool v) async {
+    routeStepHaptics = v;
+    await _prefs.setBool('route.stepHaptics', v);
+    notifyListeners();
+  }
+
+  /// Home, or null to forget it.
+  Future<void> setHome(SavedPlace? place) async {
+    home = place;
+    if (place == null) {
+      await _prefs.remove('route.home');
+    } else {
+      await _prefs.setString('route.home', jsonEncode(place.toJson()));
+    }
+    notifyListeners();
+  }
+
+  /// [place] as the newest of the recent destinations.
+  Future<void> addRouteRecent(SavedPlace place) async {
+    routeRecents = withRecent(routeRecents, place);
+    await _prefs.setString('route.recents', jsonEncode([for (final p in routeRecents) p.toJson()]));
+    notifyListeners();
+  }
+
+  Future<void> clearRouteRecents() async {
+    routeRecents = const [];
+    await _prefs.remove('route.recents');
+    notifyListeners();
+  }
+
+  /// What to offer to resume after a restart, or null for nothing.
+  Future<void> setRouteResume(String? json) async {
+    if (json == routeResume) return;
+    routeResume = json;
+    if (json == null) {
+      await _prefs.remove('route.resume');
+    } else {
+      await _prefs.setString('route.resume', json);
+    }
+  }
+
+  Future<void> setPaceLog(PaceLog log) async {
+    paceLog = log;
+    await _prefs.setString('pace.days', log.encode());
   }
 
   /// Tick a by-hand step of the background checklist off, or un-tick it.

@@ -64,11 +64,59 @@ double _roundWalk(double m) => m < 100 ? (m / 10).round() * 10.0 : (m / 50).roun
 String _cap(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
 IconData stepIcon(RouteStep s) => switch (s.kind) {
-  StepKind.lift => Icons.north_east_rounded,
-  StepKind.liftDown => Icons.south_east_rounded,
+  StepKind.lift || StepKind.liftDown => liftIcon(s.detail),
   StepKind.ski => Icons.downhill_skiing,
   StepKind.walk => Icons.directions_walk_rounded,
 };
+
+/// A lift by how it carries people: a cabin, a chair, a drag; a funicular.
+IconData liftIcon(String aerialway) => aerialway == 'funicular'
+    ? Icons.tram_rounded
+    : switch (liftClass(aerialway)) {
+        LiftClass.cabin => Icons.cable,
+        LiftClass.chair => Icons.chair_alt_rounded,
+        LiftClass.surface => Icons.drag_indicator_rounded,
+      };
+
+/// What the guidance banner says now and next.
+class GuidanceWords {
+  final RouteStep step;
+  final RouteStep? next;
+
+  /// "Take Roc 1 gondola", "Stay on Roc 1 gondola".
+  final String now;
+
+  /// "then ski Biolley (blue)", "Get off at the top, then ...",
+  /// "In 150 m: ski Biolley (blue)".
+  final String then;
+
+  /// The next step is close: show it early (its colour, its name).
+  final bool nextSoon;
+  const GuidanceWords(this.step, this.next, this.now, this.then, {this.nextSoon = false});
+}
+
+/// The words for following [r] at [p]; [destination] names the end.
+GuidanceWords guidanceWords(PlannedRoute r, RouteProgress p, String destination) {
+  final i = p.step.clamp(0, r.steps.length - 1);
+  final step = r.steps[i];
+  final next = i + 1 < r.steps.length ? r.steps[i + 1] : null;
+  final len = r.stepEndM(i) - r.stepStartM[i];
+  final riding = step.isLift && len > 0 && (p.alongM - r.stepStartM[i]) / len > 0.05;
+  final left = (r.stepEndM(i) - p.alongM).clamp(0.0, double.infinity);
+  if (riding) {
+    final off = step.kind == StepKind.liftDown ? 'Get off at the bottom' : 'Get off at the top';
+    final after = next == null ? 'you are at $destination' : _lower(instruction(next));
+    return GuidanceWords(step, next, 'Stay on ${_lift(step)}', '$off, then $after');
+  }
+  // Coming up to the next piste or lift: say which, early.
+  if (next != null && !step.isLift && left < 250 && left > 15) {
+    return GuidanceWords(step, next, instruction(step), 'In ${friendDistance(_roundWalk(left))}: ${_lower(instruction(next))}',
+        nextSoon: true);
+  }
+  return GuidanceWords(step, next, instruction(step), thenText(next, destination));
+}
+
+String _lower(String s) => s.isEmpty ? s : '${s[0].toLowerCase()}${s.substring(1)}';
 
 Color stepColor(RouteStep s) => switch (s.kind) {
   StepKind.lift || StepKind.liftDown => AppColors.lift,
@@ -98,6 +146,16 @@ List<String> routeWarnings(PlannedRoute r, {bool blackUnavoidable = false}) {
   }
   if (r.hasExpert) out.add('Includes an expert run or ungroomed ski route');
   return out;
+}
+
+/// "2 lifts · ↑ 640 m · ↓ 820 m": what the way asks of legs and lifts.
+String routeEffort(PlannedRoute r, {double? climbM, double? descentM}) {
+  final lifts = r.steps.where((s) => s.isLift).length;
+  return [
+    lifts == 0 ? 'no lift' : (lifts == 1 ? '1 lift' : '$lifts lifts'),
+    if (climbM != null && climbM >= 20) '↑ ${(climbM / 10).round() * 10} m',
+    if (descentM != null && descentM >= 20) '↓ ${(descentM / 10).round() * 10} m',
+  ].join(' · ');
 }
 
 /// "3.4 km" in the user's unit.

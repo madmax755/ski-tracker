@@ -3,9 +3,11 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'services/app.dart';
+import 'services/location_sources.dart';
 import 'ui/friends_screen.dart';
 import 'ui/history_screen.dart';
 import 'ui/live_strip.dart';
+import 'ui/map/directions.dart';
 import 'ui/map_screen.dart';
 import 'ui/onboarding/onboarding_gate.dart';
 import 'ui/settings_screen.dart';
@@ -87,6 +89,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final _focusMember = ValueNotifier<String?>(null);
   final _historyReload = ValueNotifier<int>(0);
 
+  /// Directions, above the tabs: asked for on one, shown on the map, and
+  /// followed whichever is in front. With a recorder to hand (not in widget
+  /// tests), they find the position by themselves when nothing records.
+  late final DirectionsController _directions =
+      DirectionsController(positions: App.instance.tracking.link == null ? null : foregroundLocationSource);
+
   @override
   void initState() {
     super.initState();
@@ -98,8 +106,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _focusMember.dispose();
     _historyReload.dispose();
+    _directions.dispose();
     super.dispose();
   }
+
+  /// A way asked for elsewhere: shown on the map.
+  void _showDirections() => _select(_mapTab);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -163,8 +175,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           child: IndexedStack(
             index: _index,
             children: [
-              const TrackScreen(),
-              MapScreen(focusMember: _focusMember),
+              TrackScreen(directions: _directions, onOpenMap: _showDirections),
+              MapScreen(focusMember: _focusMember, directions: _directions),
               HistoryScreen(reload: _historyReload),
               FriendsScreen(
                 onShowOnMap: (id) {
@@ -176,6 +188,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   _select(_mapTab);
                   WidgetsBinding.instance.addPostFrameCallback((_) => _focusMember.value = MapScreen.meetupFocus);
                 },
+                directions: _directions,
+                onDirections: _showDirections,
               ),
               SettingsScreen(onOpenFriends: () => _select(_friendsTab)),
             ],
