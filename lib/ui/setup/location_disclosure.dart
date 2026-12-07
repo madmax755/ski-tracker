@@ -8,7 +8,7 @@ import '../../services/permissions.dart';
 /// (App stores require this to be shown in the app, ahead of the prompt.)
 const locationDisclosureTitle = 'Your location';
 const locationDisclosureBody =
-    'Ski Tracker collects location data to record your ski day (speed, distance, runs and lifts) '
+    'Fall Line: Ski Tracker collects location data to record your ski day (speed, distance, runs and lifts) '
     'even when the app is closed or not in use, for as long as a recording is running.\n\n'
     'Recorded days are stored on this phone. Your position is sent to others only if you join a friend '
     'group and leave sharing on: then the group sees where you are while you record.\n\n'

@@ -20,7 +20,7 @@ purpose strings are in `ios/Runner/Info.plist`; read them once on a device for s
 
 ## Review notes (paste into "Notes")
 
-Ski Tracker records a ski day by GPS and tells runs from lifts.
+Fall Line: Ski Tracker records a ski day by GPS and tells runs from lifts.
 
 - No account or login is needed.
 - Background location: recording continues with the screen off for the whole day; this is the core
@@ -28,7 +28,7 @@ Ski Tracker records a ski day by GPS and tells runs from lifts.
   before the system prompt.
 - HealthKit: heart rate is read to show it along recorded runs; each ski day is written as a workout.
   Health data never leaves the device. Switch: Settings → Health.
-- Friends (optional): Friends tab → Join with a code → `[GROUP CODE]` shows a demo group.
+- Friends (optional): Friends tab → Join with a code → `4XXD-1VFT` shows a demo group.
 - Away from a ski area the map shows no pistes; to see them, open Map and move to Val Thorens,
   France (45.297, 6.580), or use Settings → Map → Offline maps.
 - Live lift status covers the Three Valleys (France) only and is labelled unofficial.

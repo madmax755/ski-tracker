@@ -32,7 +32,7 @@ void main() {
       expect(oppo.steps.map((s) => s.id), onePlus.steps.map((s) => s.id));
       expect(realme.steps.map((s) => s.id), onePlus.steps.map((s) => s.id));
       expect(onePlus.steps.map((s) => s.id), ['background-activity', 'lock-recents']);
-      expect(onePlus.steps.first.path, ['Settings', 'Apps', 'App management', 'Ski Tracker', 'Battery usage']);
+      expect(onePlus.steps.first.path, ['Settings', 'Apps', 'App management', 'Fall Line', 'Battery usage']);
       expect(onePlus.batteryByHand, contains("Don't optimise"));
     });
 

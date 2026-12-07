@@ -129,7 +129,7 @@ void main() {
         EventRow(t0 + 86400000, 'service', DiagKind.gap, 'No stored fix for 4 min 12 s, moved 1840 m'),
       ],
     );
-    expect(text, startsWith('Ski Tracker diagnostics\nWritten 2026-12-05 18:30:00 (phone time, UTC'));
+    expect(text, startsWith('Fall Line: Ski Tracker diagnostics\nWritten 2026-12-05 18:30:00 (phone time, UTC'));
     expect(text, contains('Phone: OnePlus CPH2449'));
     expect(text, contains('  #2  2026-12-05 09:02:11 to STILL OPEN  0 points\n'));
     expect(

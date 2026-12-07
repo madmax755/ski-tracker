@@ -1,4 +1,4 @@
-# Ski Tracker ("Piste")
+# Fall Line: Ski Tracker
 
 A free, private ski-day tracker for Android and iOS, built with Flutter. It records your day by GPS
 with the screen off, works out by itself which parts were lifts and which were runs, shows the track
@@ -51,16 +51,17 @@ Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-lo
 ## Install
 
 The easy way to get a build is the latest **GitHub Release** of this repo (also reachable from the
-GitHub mobile app: repo → *Releases*). Each release has three files:
+GitHub mobile app: repo → *Releases*). Each release has four files:
 
 | File | For |
 | --- | --- |
 | `ski-tracker-X.Y.Z-arm64.apk` | **Your Android phone (OnePlus 15 and any other 64-bit ARM phone).** Use this one. |
 | `ski-tracker-X.Y.Z-universal.apk` | Any Android device, including old 32-bit or x86 ones. Larger. |
 | `ski-tracker-X.Y.Z-ios-unsigned.ipa` | iPhone, after re-signing (below). |
+| `ski-tracker-X.Y.Z.aab` | Google Play only (an app bundle; it cannot be installed directly). See [Google Play internal testing](#google-play-internal-testing). |
 
-Both APKs are signed with the release key. Every build on `main` also leaves the same files as
-workflow artifacts (*Actions* → the run → *Artifacts*).
+Both APKs and the AAB are signed with the release key. Every build on `main` also leaves the same
+files as workflow artifacts (*Actions* → the run → *Artifacts*).
 
 ### Android (OnePlus and others)
 
@@ -72,7 +73,7 @@ workflow artifacts (*Actions* → the run → *Artifacts*).
    than the arm64 one already installed and refuses it. If Android refuses the update for another reason the APK was signed with a different
    key; **do not uninstall** (that deletes the recorded days), use an APK signed with the original
    key instead.
-2. Open Ski Tracker. A new install walks through a short introduction; an existing one goes
+2. Open Fall Line. A new install walks through a short introduction; an existing one goes
    straight to the Track screen.
 3. Open **Settings → Background recording** and work through the checklist until it says
    **Ready**. It checks what it can (location, precise location, notification, battery
@@ -110,15 +111,15 @@ your Apple ID, and on iOS 16+ turn on *Settings → Privacy & Security → Devel
 
 **Add the source once:** in SideStore, add
 `https://ski-tracker.maxkendall.com/ios/source.json` (or open the `sidestore://` link above while
-SideStore is already installed). Install Ski Tracker from that source.
+SideStore is already installed). Install Fall Line: Ski Tracker from that source.
 
 **Updates:** after a Release is published (automatically from `main`, or from a version tag), SideStore shows an Update button. One tap, no PC.
 SideStore also re-signs the app every 7 days on the phone. Do not delete the app to update — that
 wipes recorded days. A free Apple ID allows at most three sideloaded apps (SideStore counts as one).
 
-**Permissions, or recording stops when the phone is locked:** open Ski Tracker, press START, choose
+**Permissions, or recording stops when the phone is locked:** open Fall Line, press START, choose
 **Allow While Using App** and keep **Precise** on. When iOS asks about background use, choose
-**Change to Always Allow** (or *Settings → Ski Tracker → Location → Always*, Precise on). Always
+**Change to Always Allow** (or *Settings → Fall Line → Location → Always*, Precise on). Always
 is required for recording in a pocket and for sharing your position with a ski group.
 
 ## How lift / run detection works
@@ -192,22 +193,26 @@ flutter analyze
 flutter test
 flutter build apk --release --split-per-abi   # build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 flutter build apk --release                   # build/app/outputs/flutter-apk/app-release.apk (universal)
+# Play AAB: versionCode must be 2000 + (X×10000+Y×100+Z), e.g. v1.0.4 → 12004
+flutter build appbundle --release --build-name=1.0.4 --build-number=12004
 node --test server/test/*.test.js
 ```
 
 `.github/workflows/ios.yml` does all of this on every push to `main` or a `claude/**` branch, on pull requests and on
 demand (*Run workflow*, any branch): the unsigned IPA, the tests, the signed arm64 and universal
-APKs (using the repo signing secrets), and the server tests. A manual run on any branch, even with
-the tag left blank, still signs and uploads those APKs as artifacts.
+APKs and the signed Play AAB (using the repo signing secrets), and the server tests. A manual run
+on any branch, even with the tag left blank, still signs and uploads those APKs and the AAB as
+artifacts (`ski-tracker-android-apks`, `ski-tracker-android-aab`).
 
 CI: Android tests and APKs, and the server tests, run on self-hosted runners on the `action-runner` box (`ski-tracker-linux`). The iOS IPA still builds on GitHub's macOS runners. Server deploys and the SideStore source publish stay on server1. See [server/README-infra.md](server/README-infra.md).
 
 **Automatic releases.** A push to `main` that changes the app (anything under `lib/`,
 `android/`, `ios/`, `assets/`, or `pubspec.yaml` / `pubspec.lock`) and passes the Build is
 published as the next patch tag (`v1.0.3` → `v1.0.4`) with the signed arm64 APK, the signed
-universal APK and the unsigned IPA, and the SideStore source at
-`https://ski-tracker.maxkendall.com/ios/source.json` is updated. Docs-only and server-only
-pushes, pull requests, and *Run workflow* with the tag left blank only build.
+universal APK, the signed AAB and the unsigned IPA, and the SideStore source at
+`https://ski-tracker.maxkendall.com/ios/source.json` is updated. Once
+`PLAY_SERVICE_ACCOUNT_JSON` is set, that same AAB is also uploaded to the Google Play internal track. Docs-only and
+server-only pushes, pull requests, and *Run workflow* with the tag left blank only build.
 
 Claude Code web sessions can only push to a `claude/**` branch. After that branch's Build
 goes green, GitHub merges it into `main` (fast-forward when it can, otherwise a merge
@@ -227,7 +232,8 @@ it does not exist).
 **Version numbers.** CI builds `vX.Y.Z` as build name `X.Y.Z` and build number
 `X×10000 + Y×100 + Z` (v1.0.4 → 10004). Flutter then sets the arm64 versionCode to
 `2 × 1000 + build number` (12004) and the universal APK to the build number alone (10004).
-Automatic releases stamp this at build time from the next tag; they do not bump
+The Play AAB is built with `--build-number=2000 + build number`, so its versionCode matches the
+arm64 APK's (12004) and is never lower than any APK of the same release. Automatic releases stamp this at build time from the next tag; they do not bump
 `pubspec.yaml`. `tool/ci_version.sh` still accepts a `vX.Y.Z` tag or, for local builds, the
 `version:` line in `pubspec.yaml` (which may lag the latest Release). Minor
 and patch must stay below 100 and each release must be a higher version than the last, or
@@ -257,6 +263,56 @@ instead.
 
 An APK signed with a different key cannot be installed over an existing one: uninstalling first
 deletes recorded days, so export GPX files before switching keys.
+
+### Google Play internal testing
+
+CI builds a signed Play app bundle (`ski-tracker-X.Y.Z.aab`, versionCode `2000 + build number`,
+so v1.0.4 → 12004) on every run, attaches it to each GitHub Release, and on a release run (the same
+conditions as the GitHub Release and SideStore publish) uploads it to the **internal** track of
+`com.maxkendall.skitracker` with status *completed*, using
+[r0adkll/upload-google-play](https://github.com/r0adkll/upload-google-play) (the job *Google Play
+internal track*). If the repo secret `PLAY_SERVICE_ACCOUNT_JSON` is missing or empty that job
+skips the upload with a notice and stays green; if the secret is set and the upload fails, the job
+fails.
+
+**Signing key.** The AAB is signed with the same release key as the APKs (the four
+`ANDROID_KEY*` secrets above). That key is the Play **upload key**; do not rotate it or create a
+second one, or sideloaded installs and Play builds stop matching. Its certificate SHA-256 is
+
+```
+AE:24:C3:6A:3C:02:D3:E3:64:E3:0A:1A:C5:EE:B5:92:5C:FB:C2:C6:C0:6A:7E:05:E3:48:A9:5D:F2:37:0C:63
+```
+
+which must equal the *Upload key certificate* SHA-256 in Play Console → the app → *Test and
+release → App integrity → App signing*. Check a keystore with
+`keytool -list -v -keystore release.jks -alias skitracker` (it asks for the password). With Play App
+Signing, Google re-signs what it delivers with its own app-signing key, so installs from Play
+cannot update a sideloaded APK (or the other way round) without uninstalling, which deletes
+recorded days; export them first.
+
+**One-time setup:**
+
+1. **Upload the first AAB by hand.** The Play API cannot create an app or its first release. Create
+   the app in Play Console, take `ski-tracker-X.Y.Z.aab` from a GitHub Release (or the
+   `ski-tracker-android-aab` artifact), and upload it under *Test and release → Testing → Internal
+   testing → Create new release*. Accept Play App Signing, check the upload-key fingerprint above,
+   add testers and roll the release out. Later releases can be uploaded by CI; each needs a higher
+   versionCode, which every new tag gives.
+2. **Create a service account.** In [Google Cloud Console](https://console.cloud.google.com/)
+   pick or create a project, enable the **Google Play Android Developer API** (*APIs & Services →
+   Library*), then *IAM & Admin → Service accounts → Create service account* (no Cloud roles are
+   needed). On the new account, *Keys → Add key → Create new key → JSON* downloads the key file.
+   Keep it out of this repo.
+3. **Invite it in Play Console.** *Users and permissions → Invite new users*, enter the service
+   account's email (`…@….iam.gserviceaccount.com`), add **app permissions** for Fall Line: Ski Tracker only,
+   and grant *Release apps to testing tracks* (plus *View app information*). Send the invite; it
+   is accepted at once. New permissions can take a while to work.
+4. **Store the key as a secret.** In GitHub: *Settings → Secrets and variables → Actions → New
+   repository secret*, name `PLAY_SERVICE_ACCOUNT_JSON`, value the whole JSON file. Or
+   `gh secret set PLAY_SERVICE_ACCOUNT_JSON < key.json`. Then delete the local copy of the file.
+
+The next release run uploads to the internal track. To see it working sooner, *Actions → Build →
+Run workflow* with a new `vX.Y.Z` tag.
 
 On a low-memory machine keep `android/gradle.properties` as is (2 GB heap, no parallel workers) and
 run `./gradlew --stop` in `android/` after building.

@@ -1,6 +1,6 @@
-# Ski Tracker friend server
+# Fall Line: Ski Tracker friend server
 
-Tiny location-sharing backend for the Ski Tracker app. One file (`server.js`), **zero npm
+Tiny location-sharing backend for the Fall Line: Ski Tracker app. One file (`server.js`), **zero npm
 dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`), Node 20+.
 
 - No accounts. A group is identified by a join code; anyone with the code can join.
@@ -293,7 +293,7 @@ DATA_DIR=/var/lib/ski-tracker
 `/etc/systemd/system/ski-tracker.service`
 ```ini
 [Unit]
-Description=Ski Tracker friend server
+Description=Fall Line: Ski Tracker friend server
 After=network.target
 
 [Service]

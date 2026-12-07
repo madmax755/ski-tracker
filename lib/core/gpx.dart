@@ -2,7 +2,7 @@ import 'track_point.dart';
 
 /// `creator` attribute of files written by [buildGpx]; the importer uses it to
 /// recognise our own exports.
-const String gpxCreator = 'Ski Tracker';
+const String gpxCreator = 'Fall Line: Ski Tracker';
 
 /// Namespace of the two per-fix values no common GPX extension carries:
 /// `<skt:accuracy>` (horizontal accuracy, m) and `<skt:pressure>` (barometer,

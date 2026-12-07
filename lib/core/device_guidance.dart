@@ -9,7 +9,7 @@
 library;
 
 /// The name the app has in the phone's settings.
-const guidanceAppName = 'Ski Tracker';
+const guidanceAppName = 'Fall Line';
 
 /// A recording left open is picked up again within this many hours (kept in
 /// step with `TrackingService.resumeWindow`).
@@ -85,7 +85,7 @@ class DeviceGuidance {
   String get name => system == null ? maker : '$maker ($system)';
 }
 
-/// Join a menu path for display: "Settings › Apps › Ski Tracker".
+/// Join a menu path for display: "Settings › Apps › Fall Line".
 String formatGuidancePath(List<String> path) => path.join(' › ');
 
 // ---------------------------------------------------------------------------

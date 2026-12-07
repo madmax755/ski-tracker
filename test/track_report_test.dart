@@ -59,7 +59,7 @@ void main() {
 
       final text = report.format(title: 'day.gpx');
       final lines = text.trimRight().split('\n');
-      expect(lines[0], 'day.gpx  Ski Tracker  GPX 1.1');
+      expect(lines[0], 'day.gpx  Fall Line: Ski Tracker  GPX 1.1');
       expect(lines[1], contains('${day.points.length} fixes: ${direct.points.length} used, 0 without time'));
       expect(lines[1], contains('speed from receiver, accuracy known'));
       expect(lines[2], '2026-12-07 09:00 to ${report.clock(report.stats.lastTime).substring(0, 5)} (UTC+01:00)');

@@ -496,7 +496,7 @@ class _DataSectionState extends State<_DataSection> {
         showSnack(context, 'No recorded days yet.');
         return;
       }
-      await _share(f, mimeType: 'application/zip', subject: 'Ski Tracker: ${f.days} recorded ${f.days == 1 ? 'day' : 'days'}');
+      await _share(f, mimeType: 'application/zip', subject: 'Fall Line: Ski Tracker: ${f.days} recorded ${f.days == 1 ? 'day' : 'days'}');
     } catch (e) {
       if (mounted) showSnack(context, 'Could not export: $e');
     } finally {
@@ -516,7 +516,7 @@ class _DataSectionState extends State<_DataSection> {
     try {
       final f = await writeDiagnosticsFile(await getTemporaryDirectory(), await appDiagnosticsText(app));
       if (!mounted) return;
-      await _share(f, mimeType: 'text/plain', subject: 'Ski Tracker diagnostics');
+      await _share(f, mimeType: 'text/plain', subject: 'Fall Line: Ski Tracker diagnostics');
     } catch (e) {
       if (mounted) showSnack(context, 'Could not share diagnostics: $e');
     } finally {

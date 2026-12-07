@@ -44,7 +44,7 @@ class _SkiTrackerAppState extends State<SkiTrackerApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Ski Tracker',
+      title: 'Fall Line: Ski Tracker',
       navigatorKey: _navigator,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),

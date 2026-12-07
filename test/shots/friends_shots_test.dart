@@ -194,7 +194,7 @@ void main() {
     await tester.tap(find.text('Join with a code'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(find.byType(TextField).last,
-        'Join my ski group "Menuires crew" on Ski Tracker: https://ski-tracker.maxkendall.com/j/7KQ2-M4XD');
+        'Join my ski group "Menuires crew" on Fall Line: Ski Tracker: https://ski-tracker.maxkendall.com/j/7KQ2-M4XD');
     await shot(tester, 'friends_join');
     await tester.tapAt(const Offset(200, 20));
     await tester.pump(const Duration(milliseconds: 500));

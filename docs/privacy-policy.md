@@ -1,11 +1,11 @@
-# Ski Tracker privacy policy
+# Fall Line: Ski Tracker privacy policy
 
 _Last updated: 7 December 2026_
 
-Ski Tracker records your ski days on your phone. There are no accounts, no advertising and no
+Fall Line: Ski Tracker records your ski days on your phone. There are no accounts, no advertising and no
 analytics. This page says what the app collects, where it is kept, and what leaves the phone.
 
-**Contact:** [YOUR CONTACT EMAIL]
+**Contact:** [kendallmdk2005@gmail.com](mailto:kendallmdk2005@gmail.com)
 
 ## What stays on your phone
 
