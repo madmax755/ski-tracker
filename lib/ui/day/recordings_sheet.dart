@@ -90,6 +90,7 @@ class _RecordingsState extends State<_Recordings> {
   Future<void> _delete(StoredSpan span) async {
     final spans = _spans ?? const [];
     final last = spans.length == 1;
+    final range = '${_clock(span.firstTime)} to ${_clock(span.lastTime)}';
     final ok = await confirm(
       context,
       title: 'Delete this recording?',
