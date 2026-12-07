@@ -83,7 +83,7 @@ Future<void> showHeartMaxSheet(BuildContext context) {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Splits each day\'s heart rate into five zones, from Easy (half your maximum) to Max (over 90 %), '
+            'Splits each day\'s heart rate into five zones, from Easy (half your maximum) to Max (over 90%), '
             'so you can see how hard you worked and when.',
             style: base,
           ),
@@ -113,7 +113,7 @@ Future<void> showHeartMaxSheet(BuildContext context) {
       ),
       if (set)
         SecondaryButton(
-          label: 'Clear',
+          label: 'Clear maximum heart rate',
           onPressed: () async {
             Navigator.pop(context);
             await s.setHeartMaxBpm(null);

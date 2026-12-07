@@ -150,6 +150,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
         ? null
         : RecordingChecklist.build(status: status, device: device, confirmed: App.instance.settings.setupConfirmed);
     final last = _page == OnboardingScreen.pageCount - 1;
+    // Green and "Ready to ski" only when the checklist would say READY too.
+    final allSet = list != null && list.summary.complete;
     return PopScope(
       // Back steps through the pages first.
       canPop: _page == 0,
@@ -192,11 +194,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
                         key: const ValueKey('onboarding-next'),
                         label: switch (_page) {
                           0 => 'Get started',
-                          _ when last => 'Ready to ski',
+                          _ when last => allSet ? 'Ready to ski' : 'Done',
                           _ => 'Continue',
                         },
-                        icon: last ? Icons.check : null,
-                        color: last ? AppColors.start : AppColors.accent,
+                        icon: last && allSet ? Icons.check : null,
+                        color: last && allSet ? AppColors.start : AppColors.accent,
                         size: ButtonSize.glove,
                         onPressed: _next,
                       ),
@@ -275,9 +277,10 @@ class _TopBar extends StatelessWidget {
 class _Page extends StatelessWidget {
   final Widget? hero;
   final String title;
+  final double titleSize;
   final String body;
   final List<Widget> children;
-  const _Page({this.hero, required this.title, required this.body, this.children = const []});
+  const _Page({this.hero, required this.title, this.titleSize = 26, required this.body, this.children = const []});
 
   @override
   Widget build(BuildContext context) {
@@ -291,7 +294,7 @@ class _Page extends StatelessWidget {
             hero!,
             const SizedBox(height: Space.xl),
           ],
-          Semantics(header: true, child: Text(title, style: base.merge(AppType.title).copyWith(fontSize: 28))),
+          Semantics(header: true, child: Text(title, style: base.merge(AppType.title).copyWith(fontSize: titleSize))),
           const SizedBox(height: Space.sm),
           Text(body, style: base.merge(AppType.body).copyWith(color: AppColors.textDim)),
           const SizedBox(height: Space.xl - 4),
@@ -313,8 +316,11 @@ class _WelcomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return const _Page(
       hero: _DayProfile(),
-      title: 'Your ski day, recorded by itself',
-      body: 'Press START in the morning and put the phone away. In the evening the whole day is there.',
+      // The app's name, said once, where it is met first.
+      title: 'Fall Line',
+      titleSize: 34,
+      body: 'Your ski day, recorded by itself. Press START in the morning and put the phone away: in the evening '
+          'the whole day is there.',
       children: [
         _Point(
           icon: Icons.radio_button_checked,
@@ -546,10 +552,11 @@ class _NamePage extends StatelessWidget {
           autocorrect: false,
           textInputAction: TextInputAction.done,
           style: base.merge(AppType.body).copyWith(fontSize: 20),
-          decoration: const InputDecoration(labelText: 'Your name', hintText: 'Optional'),
+          // The limit is kept; a "0/32" counter on the only field is noise.
+          decoration: const InputDecoration(labelText: 'Your name', hintText: 'Optional', counterText: ''),
           onSubmitted: (_) => onSubmitted(),
         ),
-        const SizedBox(height: Space.sm),
+        const SizedBox(height: Space.xs),
         Text(
           'Leave it empty if you ski alone. You can set or change it later in Settings.',
           style: base.merge(AppType.caption),
@@ -585,8 +592,7 @@ class _PermissionsPage extends StatelessWidget {
     final base = DefaultTextStyle.of(context).style;
     return _Page(
       title: 'What the app needs, and why',
-      body: 'Read the reason, then press the button: the phone asks you itself. '
-          'Nothing is asked for that recording does not need.',
+      body: 'Each button brings up the phone\'s own question. Nothing is asked that recording does not need.',
       children: [
         if (list == null) const Center(child: Padding(padding: EdgeInsets.all(Space.xl), child: CircularProgressIndicator())),
         for (final c in items) ...[
@@ -630,9 +636,9 @@ class _BackgroundPage extends StatelessWidget {
     final byHand = list?.manual.where((c) => c.state == CheckState.cantTell).length ?? 0;
     final android = battery != null;
     return _Page(
-      title: 'Keep it recording in your pocket',
+      title: 'Keep recording in your pocket',
       body: android
-          ? 'Phones save battery by stopping apps once the screen is off. For a ski tracker that means losing '
+          ? 'Phones save battery by stopping apps once the screen is off. For a recording, that means losing '
               'the day, so this is the setting that matters most.'
           : 'An iPhone keeps recording with the screen locked, as long as the app stays open in the background.',
       children: [
@@ -680,12 +686,15 @@ class _BackgroundPage extends StatelessWidget {
           // what is and is not safe to do while recording.
           // The worry that comes with "turn off battery optimisation".
           const _Note(
-            icon: Icons.battery_std_outlined,
+            icon: Icons.bolt_outlined,
             text: 'GPS, the part that costs battery, is only on between START and STOP. Press STOP at the '
                 'end of the day.',
           ),
-          if (g.goodToKnow.isNotEmpty) _Note(text: g.goodToKnow.first),
-          const _Note(text: 'This checklist is always in Settings › Background recording.'),
+          // On an iPhone the maker's first note is the one warning that
+          // matters here (do not swipe the app away). Android's points at
+          // the checklist's steps, which are not on this page.
+          if (!android && g.goodToKnow.isNotEmpty) _Note(text: g.goodToKnow.first),
+          const _Note(text: 'The checklist is always in Settings › Background recording.'),
         ],
       ],
     );

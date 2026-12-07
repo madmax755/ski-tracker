@@ -293,7 +293,7 @@ void main() {
       await settle(tester);
       expect(phone.performed, [FixAction.requestNotifications, FixAction.requestBatteryExemption]);
       await reveal(tester, find.text('NEARLY READY'), up: true);
-      expect(find.text('2 phone settings to check by hand'), findsOneWidget);
+      expect(find.text('2 settings to check'), findsOneWidget);
 
       await reveal(tester, find.text('ON YOUR ONEPLUS'));
       await reveal(tester, find.text('Open app settings'));

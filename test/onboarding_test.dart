@@ -40,10 +40,10 @@ class _ShellState extends State<_Shell> {
 void main() {
   final next = find.byKey(const ValueKey('onboarding-next'));
   const titles = [
-    'Your ski day, recorded by itself',
+    'Fall Line',
     'What should friends call you?',
     'What the app needs, and why',
-    'Keep it recording in your pocket',
+    'Keep recording in your pocket',
   ];
 
   setUp(() => _Shell.created = 0);
@@ -290,14 +290,16 @@ void main() {
       await tester.tap(find.text('Turn off for Fall Line'));
       await settle(tester);
       expect(phone.performed.last, FixAction.requestBatteryExemption);
-      expect(find.text('Ready to ski'), findsOneWidget);
+      // Two by-hand settings are still open: not called ready.
+      expect(find.text('Ready to ski'), findsNothing);
+      expect(find.text('Done'), findsOneWidget);
       // The by-hand settings of this make of phone are one tap away.
       await tester.ensureVisible(find.text('Open the checklist'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Open the checklist'));
       await settle(tester);
       expect(find.byType(SetupScreen), findsOneWidget);
-      expect(find.text('2 phone settings to check by hand'), findsOneWidget);
+      expect(find.text('2 settings to check'), findsOneWidget);
       await tester.pageBack();
       await settle(tester);
       await tester.tap(next);

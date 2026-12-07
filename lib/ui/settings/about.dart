@@ -65,9 +65,9 @@ List<DataCredit> dataCredits({required String baseTileUrl}) => [
         detail: 'Lines and names under the Open Database Licence, fetched through the Overpass API.',
       ),
       const DataCredit(
-        use: 'Piste overlay where no area is saved',
+        use: 'Piste overlay',
         credit: '© OpenSnowMap.org',
-        detail: 'Pistes and lifts drawn from OpenStreetMap data.',
+        detail: 'Drawn from OpenStreetMap data, where no ski area is saved.',
       ),
       const DataCredit(
         use: 'Relief shading',
@@ -139,10 +139,9 @@ List<DataFlow> dataFlows(AppSettings s) => [
         icon: Icons.signpost_outlined,
         purpose: 'Pistes and lifts',
         hosts: [for (final url in PisteService.overpassEndpoints) _host(url), _host(pisteTileUrl)],
-        tells: 'The corners of an area when you save it in Offline maps (for its pistes, lifts, villages, '
-            'restaurants and huts), and the middle of the map when you look for resorts there. With "Piste maps as you go" on, the map does both by itself for a ski area that '
-            'is not saved yet, naming the spot rounded to about 5 km. Where no area is saved, the piste overlay is fetched square by square from '
-            'OpenSnowMap, like the map.',
+        tells: 'The corners of an area you save in Offline maps, and the middle of the map when you look for '
+            'resorts. With "Piste maps as you go" on, the map does this by itself for an unsaved ski area, '
+            'rounded to about 5 km. Elsewhere the piste overlay is fetched square by square, like the map.',
       ),
       DataFlow(
         icon: Icons.cloud_outlined,
@@ -221,8 +220,14 @@ Future<void> showDataFlowsSheet(BuildContext context, AppSettings settings) {
               Text('STAYS ON THIS PHONE',
                   style: base.merge(AppType.monoLabel).copyWith(height: 1.5, color: AppColors.start))
             else
-              Text('TO ${flows[i].hosts.join(', ')}'.toUpperCase(),
-                  style: base.merge(AppType.monoLabel).copyWith(height: 1.5)),
+              // Host names as they are written (and logged): lowercase, untracked.
+              Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: 'TO  ', style: base.merge(AppType.monoLabel)),
+                  TextSpan(text: flows[i].hosts.join(', '), style: base.merge(AppType.mono).copyWith(fontSize: 13)),
+                ]),
+                style: const TextStyle(height: 1.5),
+              ),
             const SizedBox(height: Space.xs),
             Text(flows[i].tells, style: base.merge(AppType.caption).copyWith(color: AppColors.text)),
             if (flows[i].off != null) ...[

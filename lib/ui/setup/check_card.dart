@@ -38,7 +38,7 @@ class CheckCard extends StatelessWidget {
       CheckState.needsAction when calm => (Icons.radio_button_unchecked, AppColors.accent, 'Not allowed yet'),
       CheckState.needsAction => (Icons.error, AppColors.warning, 'Needs fixing'),
       CheckState.recommended => (Icons.radio_button_unchecked, AppColors.textDim, 'Recommended'),
-      CheckState.cantTell => (Icons.help_outline, AppColors.textDim, 'The app cannot check this'),
+      CheckState.cantTell => (Icons.radio_button_unchecked, AppColors.textDim, 'The app cannot check this'),
     };
     final base = DefaultTextStyle.of(context).style;
     final String? tag = switch (c.state) {
@@ -62,11 +62,13 @@ class CheckCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (tag != null) ...[
-                  Text(tag, style: base.merge(AppType.monoLabel).copyWith(fontSize: 12, letterSpacing: 1.6)),
-                  const SizedBox(height: Space.xs),
-                ],
+                // The title first, level with the state icon; the tag under it.
                 Text(c.title, style: base.merge(AppType.heading).copyWith(fontSize: 17)),
+                if (tag != null) ...[
+                  const SizedBox(height: Space.xxs),
+                  Text(tag, style: base.merge(AppType.monoLabel).copyWith(letterSpacing: 1.4)),
+                  const SizedBox(height: Space.xxs),
+                ],
                 const SizedBox(height: Space.xxs),
                 Text(
                   c.manual && done ? 'Ticked off by you. ${c.protects}' : c.protects,
@@ -118,16 +120,27 @@ class CheckCard extends StatelessWidget {
               ],
             ),
           ),
-          if (c.manual && done && onConfirm != null)
-            IconButton(
-              tooltip: 'Mark as not done',
-              icon: const Icon(Icons.undo, color: AppColors.textDim),
-              onPressed: () => onConfirm!(false),
-            ),
+          if (c.manual && done && onConfirm != null) UndoTickButton(onPressed: () => onConfirm!(false)),
         ],
       ),
     );
   }
+}
+
+/// Takes back an "I've done this": a word, not a bare arrow.
+class UndoTickButton extends StatelessWidget {
+  final VoidCallback onPressed;
+  const UndoTickButton({super.key, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: 'Mark as not done',
+        child: TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size(Sizes.tap, Sizes.tap), foregroundColor: AppColors.textDim),
+          onPressed: onPressed,
+          child: const Text('Undo'),
+        ),
+      );
 }
 
 /// The button that fixes a check: solid when the check needs fixing, outlined
