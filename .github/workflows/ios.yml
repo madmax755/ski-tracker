@@ -138,7 +138,7 @@ jobs:
 
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test
+      - run: flutter test --concurrency=4
 
       # Secrets reach this step only as masked env vars. Nothing here echoes them, and the
       # keystore and key.properties are deleted by the last step whatever happens.
