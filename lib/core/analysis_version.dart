@@ -4,4 +4,6 @@
 /// same stored points: thresholds, filters, new or changed stats fields. The
 /// cached day summaries are stamped with it, so after a bump History recomputes
 /// every day instead of showing numbers from the old rules.
-const int analysisVersion = 3;
+///
+/// 4: altitude fused with the barometer where fixes carry a pressure.
+const int analysisVersion = 4;

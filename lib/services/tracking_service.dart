@@ -121,6 +121,16 @@ class TrackingService extends ChangeNotifier {
     );
   }
 
+  /// Altitude to show now: that of the classification (with the barometer
+  /// where there is one, smoothed) while it is of the newest fixes, else the
+  /// newest fix's own.
+  double? get altitude {
+    final fix = lastFix;
+    final a = live;
+    if (a.points.isNotEmpty && (fix == null || fix.t - a.points.last.t <= 10000)) return a.altitude.last;
+    return fix?.alt;
+  }
+
   Activity get activity => _recording ? _live.liveActivity(DateTime.now().millisecondsSinceEpoch) : Activity.idle;
 
   /// Current speed in m/s (0 when the last fix is stale).

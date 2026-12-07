@@ -663,7 +663,7 @@ class _LiveReadout extends StatelessWidget {
     final fixAt = tracking.lastFixAt;
     final finding = _findingGps(tracking);
     final live = tracking.live;
-    final alt = tracking.lastFix?.alt ?? (live.altitude.isEmpty ? null : live.altitude.last);
+    final alt = tracking.altitude;
     final String gps;
     final bool gpsOk;
     if (finding) {

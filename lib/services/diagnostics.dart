@@ -194,7 +194,10 @@ String formatDiagnosticsReport({
       b.write(', first ${_clock(DateTime.fromMillisecondsSinceEpoch(first))}'
           ', last ${_clock(DateTime.fromMillisecondsSinceEpoch(last))}');
     }
-    if (s.pointCount > 0) b.write(', ${(100 * s.withPressure / s.pointCount).round()} % with pressure');
+    if (s.pointCount > 0) {
+      b.write(', ${(100 * s.withPressure / s.pointCount).round()} % with pressure'
+          ' (altitude: ${s.withPressure > 0 ? 'barometer + GPS' : 'GPS only, no barometer readings'})');
+    }
     final offset = s.altOffset;
     if (offset != null) b.write(', altitude correction ${offset.toStringAsFixed(1)} m');
     b.writeln();

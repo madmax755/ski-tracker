@@ -120,6 +120,7 @@ void main() {
       now: DateTime(2026, 12, 5, 18, 30),
       header: ['App 1.0.1+2', 'Phone: OnePlus CPH2449 · Android 14 (API 34)'],
       sessions: [
+        SessionSummary(3, t0 + 90000000, null, 10, t0 + 90000000, t0 + 90009000, 0),
         SessionSummary(2, t0 + 86400000, null, 0, null, null, 0),
         SessionSummary(1, t0, t0 + 6 * 3600000, 18000, t0 + 4000, t0 + 6 * 3600000 - 2000, 17990),
       ],
@@ -132,10 +133,11 @@ void main() {
     expect(text, startsWith('Fall Line: Ski Tracker diagnostics\nWritten 2026-12-05 18:30:00 (phone time, UTC'));
     expect(text, contains('Phone: OnePlus CPH2449'));
     expect(text, contains('  #2  2026-12-05 09:02:11 to STILL OPEN  0 points\n'));
+    expect(text, contains('0 % with pressure (altitude: GPS only, no barometer readings)\n'));
     expect(
         text,
         contains('  #1  2026-12-04 09:02:11 to 2026-12-04 15:02:11  18000 points, '
-            'first 09:02:15, last 15:02:09, 100 % with pressure\n'));
+            'first 09:02:15, last 15:02:09, 100 % with pressure (altitude: barometer + GPS)\n'));
     expect(text, contains('  --- 2026-12-04 ---\n  09:02:11  app      request          START pressed\n'));
     expect(text, contains('  09:02:12  service  rec-start        Recording #1 started by the app\n'));
     expect(text, contains('  --- 2026-12-05 ---\n  09:02:11  service  gap              No stored fix for 4 min 12 s'));
