@@ -206,7 +206,17 @@ def load_or_init_source(path: Path, meta: dict, base_url: str) -> dict:
             f"does not match IPA {meta['bundle_id']!r}"
         )
     # Refresh static metadata and permissions from this IPA (keep version history).
-    app["name"] = meta["name"] or app.get("name") or APP_NAME
+    # The official name is APP_NAME; the IPA's CFBundleDisplayName is the short
+    # launcher label and is not what the source listing should show.
+    data["name"] = SOURCE_NAME
+    data["subtitle"] = "Updates for the Fall Line: Ski Tracker iPhone app"
+    data["description"] = (
+        "Sideload Fall Line: Ski Tracker with SideStore or AltStore. Add this source once; "
+        "new version tags appear as an Update button on the phone."
+    )
+    app["name"] = APP_NAME
+    app["subtitle"] = APP_SUBTITLE
+    app["localizedDescription"] = APP_DESCRIPTION
     app["iconURL"] = f"{base_url}/icon.png"
     app["tintColor"] = TINT_COLOR
     app["appPermissions"] = {
