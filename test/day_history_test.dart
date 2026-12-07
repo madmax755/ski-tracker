@@ -400,10 +400,63 @@ void main() {
       await settle(tester);
       expect(app.db.deleted, [2]);
       expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      // It stays listed, deleted, with a way back.
+      expect(find.text('Deleted'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
       // The last one says the day goes with it.
       await tester.tap(find.byIcon(Icons.delete_outline));
       await settle(tester);
       expect(find.textContaining('the day goes with it'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+
+      // Undo puts it back.
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(app.db.restored, [2]);
+      expect(find.text('Deleted'), findsNothing);
+      expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a deleted day can be brought back from the snack bar', (tester) async {
+      final app = await makeApp(tester);
+      final day = named(syntheticDay());
+      app.tracking.day = day;
+      var historyChanged = 0;
+      app.app.historyChanged.addListener(() => historyChanged++);
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DayScreen(day: day.day))),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('More'));
+      await settle(tester);
+      await tester.tap(find.text('Delete day'));
+      await settle(tester);
+      expect(find.textContaining('You can undo this'), findsOneWidget);
+      await tester.tap(find.text('Delete'));
+      await settle(tester);
+      expect(app.db.deletedDays, [day.day]);
+      // Back on the screen below, with the way back.
+      expect(find.byType(DayScreen), findsNothing);
+      expect(find.textContaining('Deleted '), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(app.db.restored, [day.day]);
+      expect(historyChanged, 1);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('a day with nothing stored says so and can still be deleted', (tester) async {
@@ -535,6 +588,61 @@ void main() {
       expect(find.byType(EmptyHistory), findsOneWidget);
       expect(find.text('Your season starts here'), findsOneWidget);
       expect(find.byType(SeasonHeader), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('what was deleted is a tap away and can be restored', (tester) async {
+      final app = await makeApp(tester);
+      final t = DateTime.now().millisecondsSinceEpoch;
+      final day = keyOf(ago(3));
+      final start = dayFromKey(day).add(const Duration(hours: 9, minutes: 12)).millisecondsSinceEpoch;
+      await pumpHistory(tester, app, [DayRow(day, 9000, 0, 0, statsOf(0.3))]);
+      expect(find.byTooltip('Recently deleted'), findsNothing);
+
+      app.db.deletedRows = [
+        DeletedRow(8, t - 3600000, false, day, start, start + 8400000, 4200),
+        DeletedRow(7, t - 2 * Duration.millisecondsPerDay - 3600000, true, keyOf(ago(4)), start, start, 900),
+      ];
+      app.app.historyChanged.value++;
+      await settle(tester);
+      await tester.tap(find.byTooltip('Recently deleted'));
+      await settle(tester);
+      expect(find.text('Recording 09:12 – 11:32'), findsOneWidget);
+      expect(find.textContaining('4200 GPS points · deleted 1 h ago · kept 30 more days'), findsOneWidget);
+      expect(find.text('Whole day'), findsOneWidget);
+      expect(find.textContaining('kept 28 more days'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Restore').first);
+      await settle(tester);
+      expect(app.db.restored, [8]);
+      expect(find.text('Recording 09:12 – 11:32'), findsNothing);
+      expect(find.textContaining('Restored'), findsOneWidget);
+      expect(find.text('Whole day'), findsOneWidget);
+
+      // Or gone for good, after asking.
+      await tester.tap(find.byTooltip('Delete for good'));
+      await settle(tester);
+      expect(find.textContaining('This cannot be undone'), findsOneWidget);
+      await tester.tap(find.text('Delete'));
+      await settle(tester);
+      expect(find.text('Whole day'), findsNothing);
+      expect(find.text('Nothing deleted'), findsOneWidget);
+    });
+
+    testWidgets('with every day deleted, the way back is still there (320 wide, large text)', (tester) async {
+      final app = await makeApp(tester, size: const Size(320, 640), textScale: 1.3);
+      app.db.deletedRows = [
+        DeletedRow(1, DateTime.now().millisecondsSinceEpoch, true, keyOf(now), 0, 0, 10),
+        DeletedRow(2, DateTime.now().millisecondsSinceEpoch, false, keyOf(now), 0, 7200000, 123456),
+      ];
+      await pumpHistory(tester, app, []);
+      expect(find.byType(EmptyHistory), findsOneWidget);
+      await tester.tap(find.text('Recently deleted'));
+      await settle(tester);
+      expect(find.text('Whole day'), findsOneWidget);
+      await tester.scrollUntilVisible(find.textContaining('123456 GPS points'), 200);
+      expect(tester.takeException(), isNull);
       expect(tester.takeException(), isNull);
     });
 

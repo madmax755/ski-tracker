@@ -59,7 +59,9 @@ goes only where you send it.
 
 ## Deleting your data
 
-- A recorded day, or a single recording within it: delete it in the app (History).
+- A recorded day, or a single recording within it: delete it in the app (History). It is kept on
+  the phone under Recently deleted for 30 days so it can be restored, then removed; delete it there
+  to remove it at once.
 - Everything on the phone: uninstall the app.
 - Friend server: leave the group in the app; anything left expires as described above. To have it
   removed sooner, write to the contact address.

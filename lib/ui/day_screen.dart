@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/day_profile.dart';
 import '../core/format.dart';
 import '../core/motion_classifier.dart';
+import '../data/database.dart';
 import '../services/app.dart';
 import '../services/export.dart';
 import '../services/tracking_service.dart';
@@ -258,11 +259,33 @@ class _DayScreenState extends State<DayScreen> {
       return;
     }
     final ok = await confirm(context,
-        title: 'Delete this day?', message: 'All GPS points of $_title will be removed from this phone.', action: 'Delete', destructive: true);
-    if (!ok) return;
-    await app.db.deleteDay(widget.day);
+        title: 'Delete this day?',
+        message: 'All GPS points of $_title will be removed. You can undo this, or restore it from Recently deleted '
+            'in History for ${AppDatabase.keepDeleted.inDays} days.',
+        action: 'Delete',
+        destructive: true);
+    if (!ok || !mounted) return;
+    // The snack bar outlives this screen: it is shown on History.
+    final messenger = ScaffoldMessenger.of(context);
+    final deletion = await app.db.deleteDay(widget.day);
     await app.tracking.reloadToday();
     if (mounted) Navigator.of(context).pop();
+    if (deletion == null) return;
+    final title = _title;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      content: Text('Deleted $title'),
+      duration: const Duration(seconds: 8),
+      persist: false,
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          await app.db.restoreDeleted(deletion);
+          await app.tracking.reloadToday();
+          app.historyChanged.value++;
+        },
+      ),
+    ));
   }
 
   /// The recordings that make up this day, each of which can be deleted.
