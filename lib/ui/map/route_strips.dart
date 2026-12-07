@@ -21,11 +21,15 @@ class GuidanceStrip extends StatelessWidget {
   final VoidCallback onTap;
   const GuidanceStrip({super.key, required this.controller, required this.onTap});
 
+  /// Whether there is a step to show: a page can leave out the gap too.
+  static bool shows(DirectionsController c) =>
+      c.guiding && c.route != null && c.progress != null && c.route!.steps.isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
     final c = controller;
     final r = c.route, p = c.progress;
-    if (!c.guiding || r == null || p == null || r.steps.isEmpty) return const SizedBox.shrink();
+    if (!shows(c) || r == null || p == null) return const SizedBox.shrink();
     final words = guidanceWords(r, p, c.destination?.name ?? 'the end');
     final color = stepColor(words.step);
     final arrive = c.arriveAt;
@@ -172,23 +176,27 @@ class HomeLeaveByBanner extends StatelessWidget {
   static const Duration warnFrom = Duration(minutes: 30);
   static const Duration urgentFrom = Duration(minutes: 10);
 
+  /// Whether it is time to say so: a page can leave out the gap too.
+  static bool shows(DirectionsController c) {
+    final leave = c.homeLeaveBy;
+    if (leave == null || leave.at.difference(c.clock()) > warnFrom) return false;
+    // On the way home already: the guidance says how much time is left.
+    return !(c.destination?.kind == DestinationKind.home && c.guiding);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = controller;
     final leave = c.homeLeaveBy;
-    if (leave == null) return const SizedBox.shrink();
+    if (leave == null || !shows(c)) return const SizedBox.shrink();
     final left = leave.at.difference(c.clock());
-    if (left > warnFrom) return const SizedBox.shrink();
     final urgent = left <= urgentFrom;
     final hm = DateFormat('HH:mm');
-    // On the way home already: the guidance says how much time is left.
-    if (c.destination?.kind == DestinationKind.home && c.guiding) return const SizedBox.shrink();
     return InlineBanner(
       tone: left.inMinutes < 2 ? BannerTone.error : (urgent ? BannerTone.warning : BannerTone.info),
       icon: urgent ? Icons.directions_run_rounded : Icons.schedule_rounded,
       title: left.inMinutes < 2 ? 'Head home now' : 'Head home by ${hm.format(leave.at)}',
-      message: 'To make ${leave.liftName} before it closes at ${leave.closes}. '
-          'Lift hours are unofficial.',
+      message: 'Last lift: ${leave.liftName}, closes ${leave.closes} (unofficial hours).',
       actionLabel: 'Route',
       onTap: onTap,
     );

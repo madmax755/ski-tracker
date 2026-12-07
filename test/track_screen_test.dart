@@ -12,7 +12,6 @@ import 'package:skitracker/ui/setup/checklist.dart';
 import 'package:skitracker/ui/setup_screen.dart';
 import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
-import 'package:skitracker/ui/day/segment_cards.dart';
 import 'package:skitracker/ui/track/lift_progress_view.dart';
 import 'package:skitracker/ui/track/run_vs_today.dart';
 import 'package:skitracker/ui/track/today_chart.dart';
@@ -107,7 +106,7 @@ void main() {
     await pumpShell(tester);
     expect(tester.takeException(), isNull);
     expect(find.text('READY'), findsOneWidget);
-    expect(find.text('Ready when you are'), findsOneWidget);
+    expect(find.text('Start, then put it away'), findsOneWidget);
     expect(find.text('START'), findsOneWidget);
     expect(find.text('TODAY'), findsOneWidget);
     expect(find.text('RUNS'), findsNothing);
@@ -169,7 +168,7 @@ void main() {
     final phone = mockLocationReady(tester, manufacturer: 'OnePlus');
     final app = await pumpShell(tester);
     expect(find.text('NEARLY READY'), findsOneWidget);
-    expect(find.text('Ready when you are'), findsOneWidget);
+    expect(find.text('Start, then put it away'), findsOneWidget);
     expect(find.text('2 phone settings to check by hand'), findsOneWidget);
     final list = RecordingChecklist.build(status: phone.status, device: phone.device);
     for (final step in list.manual) {
@@ -259,7 +258,7 @@ void main() {
     await settle(tester);
     expect(find.text('LAST RUN'), findsOneWidget);
     expect(find.byType(RunChart), findsOneWidget);
-    expect(find.byType(RunStats), findsOneWidget);
+    expect(find.byType(RunHeadline), findsNWidgets(1));
     final mid = lift.points[(lastRun.startIndex + lastRun.endIndex) ~/ 2];
     expect(app.app.ratings.starsFor('Jerusalem', mid.lat, mid.lon), isNull);
     await tester.ensureVisible(find.byType(StarRating));
@@ -272,6 +271,16 @@ void main() {
     expect(tester.takeException(), isNull);
     // Let the transition's second haptic beat fire.
     await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('standing long after a run: the run is shown once, in full', (tester) async {
+    final app = await pumpShell(tester);
+    // The fixes are hours old by the wall clock: the run is the last run.
+    setRecording(app, dayUntil(SegmentType.run, 1, fraction: 0, extraSeconds: 245), activity: Activity.idle, speed: 0);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.text('LAST RUN'), findsOneWidget);
+    expect(find.byType(RunHeadline), findsOneWidget);
   });
 
   testWidgets('on a lift, the run just skied is set against today\'s; today is drawn run by run', (tester) async {
@@ -325,7 +334,7 @@ void main() {
       expect(find.text('Mont de la Chambre'), findsOneWidget);
       expect(find.byType(LiftBar), findsOneWidget);
       // 1080 m of 1800 done at 5 m/s: 144 s to go.
-      expect(find.text('Top in about 2 min'), findsOneWidget);
+      expect(find.text('Top in ~2 min'), findsOneWidget);
       expect(find.text('60%'), findsOneWidget);
       expect(find.text('TO GO'), findsOneWidget);
       expect(find.text('TO CLIMB'), findsOneWidget);
@@ -360,8 +369,8 @@ void main() {
       await settle(tester);
       expect(tester.takeException(), isNull);
       expect(find.text('Olympe 2'), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^Mid-station in about \d+ min$')), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^Top in about \d+ min$')), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Mid-station in ~\d+ min$')), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Top in ~\d+ min$')), findsOneWidget);
     });
 
     testWidgets('an unmapped lift, or no map here: the card as it always was', (tester) async {
@@ -385,11 +394,11 @@ void main() {
     });
 
     test('arrival, said aloud', () {
-      expect(arrivalPhrase('Top', 200000, 20000), 'Top in about 3 min');
+      expect(arrivalPhrase('Top', 200000, 20000), 'Top in ~3 min');
       expect(arrivalPhrase('Top', 60000, 20000), 'Top in under a minute');
       expect(arrivalPhrase('Down', 30000, 20000), 'Nearly there');
       expect(arrivalPhrase('Top', 0, 20000), 'Nearly there');
-      expect(arrivalPhrase('Top', 65 * 60000, 0), 'Top in about 1 h 05');
+      expect(arrivalPhrase('Top', 65 * 60000, 0), 'Top in ~1 h 05 min');
     });
   });
 
@@ -420,7 +429,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('FINDING GPS'), findsOneWidget);
     expect(find.text('0.0'), findsNothing);
-    expect(find.text('Recording started'), findsOneWidget);
+    expect(find.text('Nothing yet'), findsOneWidget);
   });
 
   testWidgets('STOP needs a hold: a tap does nothing, a full hold stops', (tester) async {

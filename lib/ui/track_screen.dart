@@ -269,9 +269,9 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
         final dir = widget.directions;
         final openMap = widget.onOpenMap ?? () {};
         final directions = <Widget>[
-          if (dir != null && dir.guiding) GuidanceStrip(controller: dir, onTap: openMap),
+          if (dir != null && GuidanceStrip.shows(dir)) GuidanceStrip(controller: dir, onTap: openMap),
           if (dir != null && !dir.guiding && dir.resumeOffer != null) ResumeDirections(controller: dir, onResumed: openMap),
-          if (dir != null && recording && dir.homeLeaveBy != null)
+          if (dir != null && recording && HomeLeaveByBanner.shows(dir))
             HomeLeaveByBanner(
               controller: dir,
               onTap: () {
@@ -290,6 +290,11 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
               if (c.state == CheckState.needsAction && !c.optional) c,
         ];
         final now = NowState.from(tracking.live, activity, DateTime.now().millisecondsSinceEpoch);
+        final lastRun = recording ? _lastRunOf(tracking.live, now) : null;
+        // Standing after a run: the full card below is that run; no second,
+        // smaller one above it.
+        final showNow = !(now.kind == NowKind.waiting && day.stats.isEmpty) &&
+            !(now.kind == NowKind.lastRun && lastRun != null);
         // A short screen (a small phone, or a large text size on any phone):
         // say less, so that the state, the forecast and the last day are
         // all in sight above START without scrolling.
@@ -308,20 +313,6 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                     InlineBanner(tone: BannerTone.error, icon: Icons.gps_off, title: tracking.gpsProblem!),
                     const SizedBox(height: Space.sm + 2),
                   ],
-                  // While recording, a setup problem can silently end the day:
-                  // keep it in sight. Before recording it is part of the panel.
-                  if (recording && toFix.isNotEmpty) ...[
-                    InlineBanner(
-                      tone: BannerTone.warning,
-                      title: toFix.length == 1 ? toFix.first.title : checklist!.summary.label,
-                      message: toFix.length == 1
-                          ? 'Until then, this recording may stop in your pocket.'
-                          : 'Until they are fixed, this recording may stop in your pocket.',
-                      onTap: _openSetup,
-                      actionLabel: 'Fix',
-                    ),
-                    const SizedBox(height: Space.sm + 2),
-                  ],
                   GlassPanel(
                     tint: recording
                         ? (_findingGps(tracking) ? AppColors.warning : activityColor(activity))
@@ -331,7 +322,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                     child: SwapFade(
                       duration: Motion.slow,
                       child: recording
-                          ? _LiveReadout(key: const ValueKey('live'), tracking: tracking, activity: activity)
+                          ? _LiveReadout(key: const ValueKey('live'), tracking: tracking, activity: activity, short: short)
                           : _ReadyPanel(
                               key: const ValueKey('ready'),
                               readiness: readiness,
@@ -341,7 +332,20 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                             ),
                     ),
                   ),
-                  if (recording && !(now.kind == NowKind.waiting && day.stats.isEmpty)) ...[
+                  // While recording, a setup problem can silently end the day:
+                  // keep it in sight, but under the speed, which is what a
+                  // glance is for. Before recording it is part of the panel.
+                  if (recording && toFix.isNotEmpty) ...[
+                    const SizedBox(height: Space.sm + 2),
+                    InlineBanner(
+                      tone: BannerTone.warning,
+                      title: toFix.length == 1 ? toFix.first.title : checklist!.summary.label,
+                      message: 'Recording may stop in your pocket.',
+                      onTap: _openSetup,
+                      actionLabel: 'Fix',
+                    ),
+                  ],
+                  if (recording && showNow) ...[
                     const SizedBox(height: Space.sm + 2),
                     _NowCard(
                       now: now,
@@ -359,7 +363,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   ],
                   // On the lift (or stopped after it): the run just skied, in
                   // full, while it is still fresh.
-                  if ((recording ? _lastRunOf(tracking.live, now) : null) case final run?) ...[
+                  if (lastRun case final run?) ...[
                     const SizedBox(height: Space.sm + 2),
                     _LastRunCard(analysis: tracking.live, run: run, number: day.stats.runCount, today: day.runs),
                   ],
@@ -453,7 +457,7 @@ class _Readiness {
             'location-on' => _Check(_Level.block, c.title, fixable: true),
             // START asks for it: not yet a fault.
             'location-permission' when c.fix == FixAction.requestLocation =>
-              _Check(_Level.warn, '${c.title}: asked when you press START', fixable: true),
+              _Check(_Level.warn, '${c.title} (asked at START)', fixable: true),
             _ => _Check(_Level.warn, c.title, fixable: true),
           },
     ];
@@ -493,12 +497,12 @@ class _ReadyPanel extends StatelessWidget {
       headline = summary.headline;
       detail = summary.detail;
     } else if (!today.isEmpty) {
-      final runs = today.runCount == 1 ? '1 run' : '${today.runCount} runs';
       headline = 'Ready for more';
-      detail = 'START adds to today: $runs and ${formatMetres(today.verticalDescentM)} m of vertical so far.';
+      detail = 'START adds to today\'s numbers below.';
     } else {
-      headline = 'Ready when you are';
-      detail = 'Press START, then put the phone away. Lifts and runs are worked out for you.';
+      // The pill says ready: the headline says what to do.
+      headline = 'Start, then put it away';
+      detail = 'Lifts and runs log themselves.';
     }
     // The green ticks are reassurance; where room is short the pill says it.
     final lines = [
@@ -623,7 +627,19 @@ bool _findingGps(TrackingService t) => t.lastFixAt == null && t.live.points.isEm
 class _LiveReadout extends StatelessWidget {
   final TrackingService tracking;
   final Activity activity;
-  const _LiveReadout({super.key, required this.tracking, required this.activity});
+
+  /// A short screen: a smaller speed, so the card under it is in sight.
+  final bool short;
+  const _LiveReadout({super.key, required this.tracking, required this.activity, this.short = false});
+
+  /// The speed's size: the one number of the screen, except on a lift, where
+  /// how long to the top matters more than how fast it climbs.
+  double get _heroSize => switch ((activity == Activity.lift, short)) {
+        (false, false) => AppType.readoutHero.fontSize!,
+        (false, true) => 88,
+        (true, false) => 72,
+        (true, true) => 64,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -635,20 +651,22 @@ class _LiveReadout extends StatelessWidget {
     final String gps;
     final bool gpsOk;
     if (finding) {
-      gps = 'Waiting for GPS…';
+      // The pill says it is looking: say what to expect instead.
+      gps = 'Usually under a minute';
       gpsOk = false;
     } else if (fixAt == null) {
       // Joined a recording in progress and nothing has moved since.
       gps = 'GPS on · last fix ${DateFormat('HH:mm').format(DateTime.fromMillisecondsSinceEpoch(live.points.last.t))}';
       gpsOk = true;
     } else if (acc != null && acc > Recorder.maxAccuracyM) {
-      gps = 'Weak GPS (±${acc.round()} m) – not logging';
+      gps = 'Weak GPS ±${acc.round()} m · paused';
       gpsOk = false;
     } else {
       gps = 'GPS ±${acc?.round() ?? '?'} m';
       gpsOk = true;
     }
     final speed = tracking.currentSpeed;
+    final hero = AppType.readoutHero.copyWith(fontSize: _heroSize, letterSpacing: _heroSize * -3 / 112);
     final elapsed = live.stats.isEmpty ? null : live.stats.lastTime - live.stats.firstTime;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -686,25 +704,31 @@ class _LiveReadout extends StatelessWidget {
           label: finding ? 'Speed unknown, waiting for GPS' : 'Speed ${formatSpeed(speed)} $speedUnitSpoken',
           excludeSemantics: true,
           // Already as large as the panel allows: does not follow text scale.
+          // Eased when it shrinks for a lift.
           child: MediaQuery.withNoTextScaling(
-            child: FittedBox(
+            child: EaseSize(
+              alignment: Alignment.center,
+              child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
                   if (finding)
-                    Text('–.–', style: AppType.readoutHero.copyWith(color: AppColors.textFaint))
+                    // One dash, "no value": a dashed-out number at this size
+                    // reads as broken glyphs.
+                    Text('—', style: hero.copyWith(color: AppColors.textFaint))
                   else
                     AnimatedNumber(
                       value: speed,
                       format: formatSpeed,
-                      style: AppType.readoutHero.copyWith(color: gpsOk ? AppColors.text : AppColors.textFaint),
+                      style: hero.copyWith(color: gpsOk ? AppColors.text : AppColors.textFaint),
                     ),
                   const SizedBox(width: Space.sm),
-                  Text(speedUnit, style: AppType.unit.copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
+                  Text(speedUnit, style: AppType.unit.copyWith(fontSize: _heroSize >= 88 ? 24 : 20, fontWeight: FontWeight.w700)),
                 ],
               ),
+            ),
             ),
           ),
         ),
@@ -903,8 +927,9 @@ class _LastRunCardState extends State<_LastRunCard> {
               ],
             ),
           ],
-          const SizedBox(height: Space.md),
-          RunStats(run),
+          const SizedBox(height: Space.sm + 2),
+          // The same three numbers as while it was skied, in the same place.
+          RunHeadline(run),
           if (widget.today.length > 1) ...[
             const SizedBox(height: Space.md),
             const Hairline(),
@@ -939,6 +964,23 @@ class _LastRunCardState extends State<_LastRunCard> {
       ),
     );
   }
+}
+
+/// A run's three numbers, the same while it is skied and once it is done:
+/// vertical, moving time, top speed.
+class RunHeadline extends StatelessWidget {
+  final Segment run;
+  const RunHeadline(this.run, {super.key});
+
+  @override
+  Widget build(BuildContext context) => StatStrip(
+        framed: false,
+        stats: [
+          InlineStat.number(label: 'Vertical', number: run.verticalDropM, format: formatMetres, unit: 'm'),
+          InlineStat(label: 'Time', value: formatClock(run.movingMs)),
+          InlineStat.number(label: 'Top speed', number: run.maxSpeed, format: formatSpeed, unit: speedUnit),
+        ],
+      );
 }
 
 /// The current run or lift so far.
@@ -986,20 +1028,14 @@ class _NowCard extends StatelessWidget {
       body = StatStrip(
         framed: false,
         stats: [
-          InlineStat.number(label: down ? 'Descent' : 'Climb', number: seg.verticalGainM.abs(), format: formatMetres, unit: 'm'),
+          InlineStat.number(
+              label: down ? 'Descended' : 'Climbed', number: seg.verticalGainM.abs(), format: formatMetres, unit: 'm'),
           InlineStat(label: 'Time', value: formatClock(seg.durationMs)),
           InlineStat.number(label: 'Length', number: seg.distanceM, format: formatDistance, unit: distanceUnit),
         ],
       );
     } else {
-      body = StatStrip(
-        framed: false,
-        stats: [
-          InlineStat.number(label: 'Vertical', number: seg.verticalDropM, format: formatMetres, unit: 'm'),
-          InlineStat(label: 'Time', value: formatClock(seg.movingMs)),
-          InlineStat.number(label: 'Max', number: seg.maxSpeed, format: formatSpeed, unit: speedUnit),
-        ],
-      );
+      body = RunHeadline(seg);
     }
     return SurfaceCard(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -1094,7 +1130,7 @@ class _Today extends StatelessWidget {
             child: EmptyState(
               compact: true,
               icon: recording ? Icons.satellite_alt : Icons.downhill_skiing,
-              title: recording ? 'Recording started' : 'Nothing recorded yet today',
+              title: recording ? 'Nothing yet' : 'Nothing recorded yet today',
               message: recording
                   ? 'Runs, vertical and top speed build up here through the day.'
                   : 'Runs, vertical and top speed build up here once you start.',
@@ -1127,7 +1163,8 @@ class _Today extends StatelessWidget {
               children: [
                 if (s.runCount > 0) ...[
                   TodayChart(sessions: day.sessions, opens: true),
-                  const SizedBox(height: Space.md),
+                  // Close under the ribbon: the bar totals what it shows.
+                  const SizedBox(height: Space.sm),
                 ],
                 SplitBar(parts: [
                   SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
@@ -1221,44 +1258,48 @@ class _Dock extends StatelessWidget {
     required this.onStopAccessible,
   });
 
-  static const double _fade = 22;
+  /// Taller than a line of text, so what goes under the dock dissolves
+  /// rather than being sliced through the middle of a line.
+  static const double _fade = 40;
   static const double _bottom = 12;
   static const double _ring = 12; // PulseRing: 2 border + 4 gap, both sides
-  static const double _stop = 72;
+
+  /// A gloved thumb's height: STOP is used once a day and need not shout.
+  static const double _stop = Sizes.glove;
 
   static const double startHeight = _fade + Sizes.hero + _ring + _bottom;
-  static const double stopHeight = _fade + _stop + _ring + _bottom;
+  static const double stopHeight = _fade + _stop + _bottom;
 
   @override
   Widget build(BuildContext context) {
+    final f = _fade / (recording ? stopHeight : startHeight);
     return DecoratedBox(
       // The list fades out under the dock instead of being cut off.
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0x00000000), AppColors.background, AppColors.background],
-          stops: [0, 0.2, 1],
+          colors: const [Color(0x00000000), Color(0xB3000000), AppColors.background, AppColors.background],
+          stops: [0, f * 0.55, f, 1],
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.gutter - 4, _fade, Space.gutter - 4, _bottom),
+        // START's ring sits in the margin; STOP lines up with the cards.
+        padding: EdgeInsets.fromLTRB(recording ? Space.gutter : Space.gutter - 4, _fade,
+            recording ? Space.gutter : Space.gutter - 4, _bottom),
         child: SwapFade(
           alignment: Alignment.bottomCenter,
           child: recording
-              ? PulseRing(
+              // No ring or glow: REC in the panel already says it is live.
+              ? HoldButton(
                   key: const ValueKey('stop'),
-                  color: AppColors.stop,
-                  radius: 28,
-                  child: HoldButton(
-                    label: 'STOP',
-                    hint: 'HOLD TO STOP',
-                    icon: Icons.stop_rounded,
-                    height: _stop,
-                    semanticLabel: 'Stop recording',
-                    onConfirmed: busy ? null : onStop,
-                    onAccessibleActivate: onStopAccessible,
-                  ),
+                  label: 'STOP',
+                  hint: 'PRESS AND HOLD',
+                  icon: Icons.stop_rounded,
+                  height: _stop,
+                  semanticLabel: 'Stop recording',
+                  onConfirmed: busy ? null : onStop,
+                  onAccessibleActivate: onStopAccessible,
                 )
               : PulseRing(
                   key: const ValueKey('start'),

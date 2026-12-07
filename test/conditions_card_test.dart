@@ -61,7 +61,7 @@ void main() {
     final s = await loaded(tester, powderMorningAnswer());
     await pump(tester, ConditionsCard(service: s));
     expect(find.text('CONDITIONS'), findsOneWidget);
-    expect(find.text('1450–3200 M'), findsOneWidget);
+    expect(find.text('1450–3200 m'), findsOneWidget);
     expect(find.text('Light snow ·\u00A0flat light'), findsOneWidget);
     // Label above value, in reading order: the top first, then the rest.
     for (final (label, value) in [
@@ -205,7 +205,7 @@ void main() {
     // Flagged next to the title too, where the eye lands first.
     expect(find.text('3 H AGO'), findsOneWidget);
     expect(find.byIcon(Icons.history), findsOneWidget);
-    expect(find.text('1450–3200 M'), findsNothing);
+    expect(find.text('1450–3200 m'), findsNothing);
     expect(find.text('Snow ·\u00A0poor visibility'), findsOneWidget);
     // 17:40: the day ahead is tomorrow.
     expect(find.text('TOMORROW HOUR BY HOUR'), findsOneWidget);
@@ -267,7 +267,7 @@ void main() {
     await check(fresh);
     // Too narrow for three read-outs across: they pair up.
     expect(tester.getTopLeft(find.text('WIND NW')).dy, greaterThan(tester.getTopLeft(find.text('FEELS LIKE')).dy));
-    expect(find.text('1450–3200 M'), findsNothing);
+    expect(find.text('1450–3200 m'), findsNothing);
     await check(fresh, expanded: true);
     await check(await loaded(tester, warmFrontAnswer(), age: const Duration(hours: 30), at: DateTime.utc(2026, 12, 6, 12)), expanded: true);
     final none = await loaded(tester, null);
@@ -284,10 +284,10 @@ void main() {
   testWidgets('imperial units come from the same card', (tester) async {
     final s = await loaded(tester, powderMorningAnswer());
     await pump(tester, ConditionsCard(service: s, units: const WeatherUnits.imperial(), initiallyExpanded: true));
-    expect(find.text('4757–10499 FT'), findsOneWidget);
+    expect(find.text('4757–10499 ft'), findsOneWidget);
     expect(find.text('9°'), findsWidgets);
     expect(find.text('17'), findsWidgets);
-    expect(find.text('mph'), findsOneWidget);
+    expect(find.text('mph'), findsNWidgets(2)); // the wind's unit, and the hour strip's row
     expect(find.text('17\u00A0mph\u00A0NW ·\u00A0gusts\u00A021'), findsOneWidget);
     expect(find.text('12'), findsWidgets); // inches of fresh snow
     expect(tester.takeException(), isNull);
