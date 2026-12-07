@@ -344,11 +344,12 @@ jobs:
   # source under /var/www/ski-tracker-ios (owned by ski-tracker-gha; no extra sudo).
   publish-ios-source:
     name: Publish SideStore source
-    needs: [prepare, ios, merge-to-main]
+    needs: [prepare, android, ios, merge-to-main]
     if: >-
       always() &&
       !cancelled() &&
       needs.prepare.result == 'success' &&
+      needs.android.result == 'success' &&
       needs.ios.result == 'success' &&
       needs.prepare.outputs.should_release == 'true' &&
       (
