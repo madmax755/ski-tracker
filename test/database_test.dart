@@ -134,6 +134,87 @@ void main() {
 
   tearDown(() => dir.deleteSync(recursive: true));
 
+  group('deleting one recording', () {
+    TrackPoint at(DateTime t) => TrackPoint(
+        t: t.millisecondsSinceEpoch, lat: 45.3, lon: 6.5, alt: 2000, speed: 5, accuracy: 5, heading: 0, pressure: -1);
+
+    Future<int> record(AppDatabase db, DateTime start, int minutes, {bool end = true}) async {
+      final id = await db.createSession(start.millisecondsSinceEpoch);
+      for (int i = 0; i <= minutes; i++) {
+        await db.insertPoint(id, at(start.add(Duration(minutes: i))));
+      }
+      if (end) await db.endSession(id, start.add(Duration(minutes: minutes)).millisecondsSinceEpoch);
+      return id;
+    }
+
+    Future<List<Map<String, Object?>>> pointsOf(AppDatabase db, int id) =>
+        db.db.query('points', where: 'session_id = ?', whereArgs: [id], orderBy: 'id');
+
+    test('removes that recording alone; the others are untouched', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final day = DateTime(2026, 12, 6);
+      final morning = await record(db, day.add(const Duration(hours: 9)), 30);
+      final stray = await record(db, day.add(const Duration(hours: 13)), 2);
+      final afternoon = await record(db, day.add(const Duration(hours: 14)), 20);
+      await db.saveDaySummary(dayKey(day), 55, DayStats.empty);
+      final keepA = await pointsOf(db, morning), keepB = await pointsOf(db, afternoon);
+
+      expect(await db.deleteSession(stray), isTrue);
+      expect(await pointsOf(db, stray), isEmpty);
+      expect(await pointsOf(db, morning), keepA);
+      expect(await pointsOf(db, afternoon), keepB);
+      expect((await db.recordingSpans(dayKey(day))).map((s) => s.sessionId), [morning, afternoon]);
+      expect(await db.db.query('sessions', where: 'id = ?', whereArgs: [stray]), isEmpty);
+      // The day is still there; its stale summary is recomputed when looked at.
+      final row = (await db.listDays()).single;
+      expect(row.pointCount, 52);
+      expect(row.stats, isNull);
+      // Again: nothing to do, nothing harmed.
+      expect(await db.deleteSession(stray), isFalse);
+      expect(await pointsOf(db, morning), keepA);
+      expect((await db.db.rawQuery('PRAGMA integrity_check')).single.values.single, 'ok');
+      await db.close();
+    });
+
+    test('the only recording of a day takes the day and its summary with it', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final other = await record(db, DateTime(2026, 12, 5, 10), 10);
+      final only = await record(db, DateTime(2026, 12, 6, 10), 10);
+      await db.saveDaySummary(20261205, 11, DayStats.empty);
+      await db.saveDaySummary(20261206, 11, DayStats.empty);
+      expect(await db.deleteSession(only), isTrue);
+      expect((await db.listDays()).map((d) => d.day), [20261205]);
+      expect(await db.db.query('day_summaries', where: 'day = ?', whereArgs: [20261206]), isEmpty);
+      expect(await db.db.query('day_summaries', where: 'day = ?', whereArgs: [20261205]), hasLength(1));
+      expect(await pointsOf(db, other), hasLength(11));
+      await db.close();
+    });
+
+    test('one that runs past midnight goes from both days', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final late = await record(db, DateTime(2026, 12, 5, 23, 50), 20);
+      final next = await record(db, DateTime(2026, 12, 6, 9), 10);
+      expect(await db.dayKeys(), containsAll([20261205, 20261206]));
+      expect(await db.deleteSession(late), isTrue);
+      expect(await db.dayKeys(), [20261206]);
+      expect(await pointsOf(db, next), hasLength(11));
+      await db.close();
+    });
+
+    test('the recording that is running is refused', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final live = await record(db, DateTime(2026, 12, 6, 9), 5, end: false);
+      expect(await db.deleteSession(live), isFalse);
+      expect(await pointsOf(db, live), hasLength(6));
+      expect((await db.activeSession())?.id, live);
+      await db.close();
+    });
+  });
+
   group('upgrade from version 1', () {
     test('keeps every stored row byte for byte and adds the new columns and table', () async {
       await writeV1();

@@ -20,7 +20,10 @@ class PisteLayer extends StatelessWidget {
 
   /// 0..1: how much the pistes step back (a highlighted run is on show).
   final double dim;
-  const PisteLayer({super.key, required this.scene, required this.palette, this.dim = 0});
+
+  /// Ids of the ways known not to be open right now: drawn barred and grey.
+  final Set<int> closed;
+  const PisteLayer({super.key, required this.scene, required this.palette, this.dim = 0, this.closed = const {}});
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +32,7 @@ class PisteLayer extends StatelessWidget {
       child: RepaintBoundary(
         child: CustomPaint(
           size: camera.size,
-          painter: PistePainter(scene, palette, camera.zoom, camera.pixelOrigin, camera.size, dim),
+          painter: PistePainter(scene, palette, camera.zoom, camera.pixelOrigin, camera.size, dim, closed: closed),
           isComplex: true,
         ),
       ),
@@ -41,7 +44,13 @@ class PisteLayer extends StatelessWidget {
 class PisteLabelLayer extends StatelessWidget {
   final PisteScene scene;
   final MapPalette palette;
-  const PisteLabelLayer({super.key, required this.scene, required this.palette});
+
+  /// My ratings, by way id: drawn as small gold stars after the name.
+  final Map<int, int> stars;
+
+  /// Ids of the ways known not to be open: their names step back too.
+  final Set<int> closed;
+  const PisteLabelLayer({super.key, required this.scene, required this.palette, this.stars = const {}, this.closed = const {}});
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +61,9 @@ class PisteLabelLayer extends StatelessWidget {
         child: CustomPaint(
           size: camera.size,
           painter: PisteLabelPainter(scene, palette, camera.zoom, camera.pixelOrigin, camera.size,
+              rotationRad: camera.rotationRad,
+              stars: stars,
+              closed: closed,
               fontFamily: DefaultTextStyle.of(context).style.fontFamily),
         ),
       ),
@@ -66,7 +78,8 @@ class PistePainter extends CustomPainter {
   final Offset origin;
   final Size size;
   final double dim;
-  PistePainter(this.scene, this.palette, this.zoom, this.origin, this.size, this.dim);
+  final Set<int> closed;
+  PistePainter(this.scene, this.palette, this.zoom, this.origin, this.size, this.dim, {this.closed = const {}});
 
   /// Ways drawn by the last [paint] (for the performance test).
   int drawnWays = 0;
@@ -97,6 +110,9 @@ class PistePainter extends CustomPainter {
     final lines = List<Path?>.filled(6, null);
     final casing = Path(), advancedCasing = Path();
     final liftLine = Path(), liftTicks = Path(), liftCabins = Path();
+    final closedLifts = Path(), closedBars = Path(), closedCasing = Path();
+    final closedLines = List<Path?>.filled(6, null);
+    final anyClosed = closed.isNotEmpty;
     final stations = <double>[];
     final arrows = Path();
     final showArrows = zoom >= 15;
@@ -116,7 +132,11 @@ class PistePainter extends CustomPainter {
         pts[2 * i] = xy[k] * scale - ox;
         pts[2 * i + 1] = xy[k + 1] * scale - oy;
       }
-      if (w.isLift) {
+      final shut = anyClosed && closed.contains(w.way.id);
+      if (w.isLift && shut) {
+        // A closed lift: a faint broken line, no cabins or chairs on it.
+        _dashed(closedLifts, pts, n, 6, 5);
+      } else if (w.isLift) {
         if (w.lift == LiftClass.surface) {
           _dashed(liftLine, pts, n, 5, 3.5);
         } else {
@@ -142,11 +162,19 @@ class PistePainter extends CustomPainter {
             ..add(pts[2 * n - 1]);
         }
       } else if (w.isArea) {
-        if (zoom < 11) continue;
+        if (zoom < 11 || shut) continue;
         final path = areas[w.rank] ??= Path();
         _polyline(path, pts, n);
         path.close();
       } else {
+        if (shut && !w.freeride) {
+          // Not for today: the colour faded and barred, so it still says
+          // which piste it is and plainly that it is shut.
+          _polyline(closedLines[w.rank] ??= Path(), pts, n);
+          _polyline(closedCasing, pts, n);
+          _dashed(closedBars, pts, n, 4.5, 4.5);
+          continue;
+        }
         final path = lines[w.rank] ??= Path();
         // Ski routes (marked, not groomed) are dotted: round caps turn the
         // tiny dashes into dots.
@@ -187,6 +215,31 @@ class PistePainter extends CustomPainter {
     }
 
     final casingWidth = width + (zoom < 12 ? 1.2 : 2.2);
+    if (anyClosed) {
+      // Under the open ones: where a shut piste meets an open one, the open
+      // one is what shows.
+      stroke.strokeCap = StrokeCap.butt;
+      canvas.drawPath(
+          closedCasing,
+          stroke
+            ..strokeWidth = casingWidth
+            ..color = f(palette.pisteCasing, 0.6));
+      for (int rank = 0; rank < 6; rank++) {
+        final path = closedLines[rank];
+        if (path == null) continue;
+        canvas.drawPath(
+            path,
+            stroke
+              ..strokeWidth = width
+              ..color = f(rank == 4 && palette.dark ? palette.advancedCasing : _rankColor(rank), 0.5));
+      }
+      canvas.drawPath(
+          closedBars,
+          stroke
+            ..strokeWidth = width + 0.6
+            ..color = f(palette.background, 0.85));
+      stroke.strokeCap = StrokeCap.round;
+    }
     canvas.drawPath(
         casing,
         stroke
@@ -223,6 +276,13 @@ class PistePainter extends CustomPainter {
 
     // Lifts over the pistes they cross.
     stroke.strokeCap = StrokeCap.butt;
+    if (anyClosed) {
+      canvas.drawPath(
+          closedLifts,
+          stroke
+            ..strokeWidth = liftWidth
+            ..color = f(palette.lift, 0.38));
+    }
     canvas.drawPath(
         liftLine,
         stroke
@@ -273,6 +333,7 @@ class PistePainter extends CustomPainter {
       old.origin != origin ||
       old.size != size ||
       old.dim != dim ||
+      !identical(old.closed, closed) ||
       !identical(old.scene, scene) ||
       !identical(old.palette, palette);
 }
@@ -398,7 +459,13 @@ class PisteLabelPainter extends CustomPainter {
 
   /// The app's text font (the engine default when null).
   final String? fontFamily;
-  PisteLabelPainter(this.scene, this.palette, this.zoom, this.origin, this.size, {this.fontFamily});
+  PisteLabelPainter(this.scene, this.palette, this.zoom, this.origin, this.size, {this.fontFamily, this.rotationRad = 0, this.stars = const {}, this.closed = const {}});
+
+  final Map<int, int> stars;
+  final Set<int> closed;
+
+  /// How far the map is turned: a name that would read upside down is flipped.
+  final double rotationRad;
 
   static const double textHeight = 13.5;
   int drawn = 0;
@@ -411,28 +478,53 @@ class PisteLabelPainter extends CustomPainter {
     if (labels.isEmpty) return;
     final scale = worldScale(zoom);
     final side = pisteLineWidth(zoom) / 2 + textHeight / 2 + 1.5;
+    final turnCos = math.cos(rotationRad), turnSin = math.sin(rotationRad);
     for (final l in labels) {
       final x = l.x * scale - origin.dx + l.nx * side;
       final y = l.y * scale - origin.dy + l.ny * side;
       final reach = l.width / 2 + 8;
       if (x < -reach || y < -reach || x > size.width + reach || y > size.height + reach) continue;
       final lift = l.way.isLift;
+      final colour = lift ? palette.liftLabel : palette.pisteLabel(l.way.way.detail);
       final text = _LabelText.of(
         l.text,
         lift,
-        lift ? palette.liftLabel : palette.pisteLabel(l.way.way.detail),
+        closed.isNotEmpty && closed.contains(l.way.way.id) ? colour.withValues(alpha: 0.5) : colour,
         palette.labelHalo,
         fontFamily,
       );
       drawn++;
       canvas.save();
       canvas.translate(x, y);
-      canvas.transform(_rotation(l.cos, l.sin));
+      final flip = l.cos * turnCos - l.sin * turnSin < -1e-6;
+      canvas.transform(flip ? _rotation(-l.cos, -l.sin) : _rotation(l.cos, l.sin));
       final o = Offset(-text.fill.width / 2, -text.fill.height / 2);
       text.halo.paint(canvas, o);
       text.fill.paint(canvas, o);
+      final given = stars.isEmpty ? null : stars[l.way.way.id];
+      if (given != null) {
+        for (int i = 0; i < given; i++) {
+          final c = Offset(text.fill.width / 2 + 8 + i * 9.0, 0);
+          canvas.drawPath(_star(c, 5.6), _starHalo..color = palette.labelHalo);
+          canvas.drawPath(_star(c, 4.2), _starFill);
+        }
+      }
       canvas.restore();
     }
+  }
+
+  static final Paint _starFill = Paint()..color = const Color(0xFFFFC53D);
+  static final Paint _starHalo = Paint();
+
+  static Path _star(Offset c, double r) {
+    final path = Path();
+    for (int i = 0; i < 10; i++) {
+      final a = -math.pi / 2 + i * math.pi / 5;
+      final d = i.isEven ? r : r * 0.45;
+      final x = c.dx + math.cos(a) * d, y = c.dy + math.sin(a) * d;
+      i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+    }
+    return path..close();
   }
 
   static Float64List _rotation(double cos, double sin) => Float64List(16)
@@ -447,6 +539,9 @@ class PisteLabelPainter extends CustomPainter {
   bool shouldRepaint(PisteLabelPainter old) =>
       old.zoom != zoom ||
       old.origin != origin ||
+      old.rotationRad != rotationRad ||
+      !identical(old.stars, stars) ||
+      !identical(old.closed, closed) ||
       old.size != size ||
       !identical(old.scene, scene) ||
       !identical(old.palette, palette);

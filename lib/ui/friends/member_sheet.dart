@@ -1,3 +1,4 @@
+import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -16,6 +17,7 @@ Future<void> showMemberSheet(
   required FriendView? Function() view,
   VoidCallback? onShowOnMap,
   VoidCallback? onMeetHere,
+  VoidCallback? onDirections,
 }) {
   final first = view();
   if (first == null) return Future.value();
@@ -36,13 +38,26 @@ Future<void> showMemberSheet(
     // Below the scrolling part, so they are in reach however long the facts
     // are; they follow the syncs like the rest of the sheet.
     actions: [
-      if (onShowOnMap != null)
+      if (onDirections != null)
         live((v) => PrimaryButton(
-              label: 'Show on map',
-              icon: Icons.map_outlined,
+              label: 'Directions to ${_firstName(first.name)}',
+              icon: Icons.directions_rounded,
               size: ButtonSize.glove,
-              onPressed: v != null && v.hasPosition ? closeThen(onShowOnMap) : null,
+              onPressed: v != null && v.hasPosition ? closeThen(onDirections) : null,
             )),
+      if (onShowOnMap != null)
+        live((v) => onDirections == null
+            ? PrimaryButton(
+                label: 'Show on map',
+                icon: Icons.map_outlined,
+                size: ButtonSize.glove,
+                onPressed: v != null && v.hasPosition ? closeThen(onShowOnMap) : null,
+              )
+            : SecondaryButton(
+                label: 'Show on map',
+                icon: Icons.map_outlined,
+                onPressed: v != null && v.hasPosition ? closeThen(onShowOnMap) : null,
+              )),
       if (onMeetHere != null)
         live((v) => SecondaryButton(
               label: 'Meet where ${_firstName(first.name)} is',
@@ -75,11 +90,11 @@ class _MemberDetails extends StatelessWidget {
     };
 
     final facts = <(IconData, String, String)>[
-      if (rel != null) (Icons.near_me_outlined, 'From you', rel.distanceM < 15 ? 'Right here' : '${rel.distanceText} ${rel.compassWord}'),
+      if (rel != null) (Icons.near_me_outlined, 'From you', rel.awayWord),
       if (rel?.altitudeText != null) (Icons.height, 'Height', _capital(rel!.altitudeText!)),
       if (f.ageMs != null && pos != null) (Icons.schedule, 'Position from', formatAgo(f.ageMs!)),
       if (pos?.alt != null) (Icons.terrain, 'Altitude', '${formatMetres(pos!.alt!)} m'),
-      if (f.isLive && (pos?.speed ?? 0) > 1) (Icons.speed, 'Speed', '${formatKmh(pos!.speed!)} km/h'),
+      if (f.isLive && (pos?.speed ?? 0) > 1) (Icons.speed, 'Speed', '${formatSpeed(pos!.speed!)} $speedUnit'),
       if (f.member.battery != null && pos != null)
         (f.lowBattery ? Icons.battery_alert : Icons.battery_std, 'Phone battery', '${f.member.battery}%'),
     ];
@@ -138,8 +153,8 @@ class _MemberDetails extends StatelessWidget {
             tiles: [
               StatTile(label: 'Runs', value: '${stats.runs ?? 0}', icon: Icons.downhill_skiing, color: AppColors.skiing, size: StatSize.compact),
               StatTile(label: 'Vertical', value: formatMetres(stats.verticalM ?? 0), unit: 'm', icon: Icons.south_east, size: StatSize.compact),
-              StatTile(label: 'Distance', value: formatKm(stats.distanceM ?? 0), unit: 'km', icon: Icons.straighten, size: StatSize.compact),
-              StatTile(label: 'Top speed', value: formatKmh(stats.topSpeed ?? 0), unit: 'km/h', icon: Icons.speed, size: StatSize.compact),
+              StatTile(label: 'Distance', value: formatDistance(stats.distanceM ?? 0), unit: distanceUnit, icon: Icons.straighten, size: StatSize.compact),
+              StatTile(label: 'Top speed', value: formatSpeed(stats.topSpeed ?? 0), unit: speedUnit, icon: Icons.speed, size: StatSize.compact),
             ],
           )
         else

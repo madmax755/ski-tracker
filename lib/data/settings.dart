@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/friends/models.dart';
+import '../core/heart_zones.dart';
+import '../core/pace.dart';
+import '../core/route_places.dart';
 
 const defaultServerUrl = 'https://ski-tracker.maxkendall.com';
 const defaultBaseTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -26,6 +29,29 @@ class AppSettings extends ChangeNotifier {
   /// Show the mountain forecast. It sends the ski area's position, rounded to
   /// about 1 km, to the weather provider.
   bool weatherEnabled = true;
+
+  /// Show which lifts and pistes are open (asks open-piste and the resort's
+  /// site; sends no position).
+  bool slopeStatusEnabled = true;
+
+  /// Read heart rate from, and save ski days to, Health Connect or Apple
+  /// Health. Off until the skier switches it on and gives access.
+  bool healthEnabled = false;
+
+  /// Maximum heart rate the skier typed in; wins over [heartAge].
+  int? heartMaxBpm;
+
+  /// Age, to estimate the maximum heart rate from when none was typed in.
+  int? heartAge;
+
+  /// The maximum heart rate the zones are worked out from; null when unset.
+  int? get heartMax => heartMaxBpm ?? (heartAge == null ? null : estimatedMaxHeartRate(heartAge!));
+
+  /// Whether [heartMax] is only estimated from age.
+  bool get heartMaxEstimated => heartMaxBpm == null && heartAge != null;
+
+  /// Speeds in mph and distances in miles, instead of km/h and km.
+  bool useMiles = false;
   GroupCredentials? group;
 
   /// Metres subtracted from the platform's altitude when [geoidOffsetIsManual],
@@ -37,6 +63,9 @@ class AppSettings extends ChangeNotifier {
   bool geoidOffsetIsManual = false;
   String baseTileUrl = defaultBaseTileUrl;
   bool showPisteOverlay = true;
+
+  /// Save the ski area on the map by itself where none is saved yet.
+  bool autoPisteMaps = true;
   bool setupSeen = false;
 
   /// Vibration feedback: button presses, and the double beat when a lift is
@@ -51,6 +80,30 @@ class AppSettings extends ChangeNotifier {
   /// True when this install already had settings stored when they were first
   /// loaded: it has been used before, so it is not a first run.
   bool hadStoredValues = false;
+
+  /// Directions: the easiest way rather than the quickest, when there is
+  /// one worth taking (`route.easy`).
+  bool routeEasy = false;
+
+  /// Directions leave out blacks and expert runs (`route.avoidBlack`).
+  bool routeAvoidBlack = false;
+
+  /// A tick at each new step while guided (`route.stepHaptics`).
+  bool routeStepHaptics = true;
+
+  /// The skier's home or chalet, for one-tap directions (`route.home`).
+  SavedPlace? home;
+
+  /// The last places directions were asked for, newest first
+  /// (`route.recents`).
+  List<SavedPlace> routeRecents = const [];
+
+  /// Directions being followed when the app last stopped, as JSON
+  /// (`route.resume`); see the directions controller.
+  String? routeResume;
+
+  /// This skier's runs by colour, day by day (`pace.days`).
+  PaceLog paceLog = const PaceLog({});
 
   /// Steps of the background checklist that the app cannot read from the
   /// phone and the user ticked off by hand (ids from `device_guidance.dart`).
@@ -76,15 +129,28 @@ class AppSettings extends ChangeNotifier {
     serverUrl = _prefs.getString('serverUrl') ?? defaultServerUrl;
     sharingEnabled = _prefs.getBool('sharingEnabled') ?? true;
     weatherEnabled = _prefs.getBool('weatherEnabled') ?? true;
+    useMiles = _prefs.getBool('useMiles') ?? false;
+    healthEnabled = _prefs.getBool('healthEnabled') ?? false;
+    slopeStatusEnabled = _prefs.getBool('slopeStatusEnabled') ?? true;
+    heartMaxBpm = _prefs.getInt('heartMaxBpm');
+    heartAge = _prefs.getInt('heartAge');
     final typedOffset = _prefs.getDouble('geoidOffsetM');
     geoidOffsetIsManual = typedOffset != null;
     geoidOffsetM = typedOffset ?? (Platform.isAndroid ? defaultAndroidGeoidOffsetM : 0);
     baseTileUrl = _prefs.getString('baseTileUrl') ?? defaultBaseTileUrl;
     showPisteOverlay = _prefs.getBool('showPisteOverlay') ?? true;
+    autoPisteMaps = _prefs.getBool('autoPisteMaps') ?? true;
     setupSeen = _prefs.getBool('setupSeen') ?? false;
     hapticsEnabled = _prefs.getBool('hapticsEnabled') ?? true;
     onboardingSeen = _prefs.getBool('onboardingSeen');
     setupConfirmed = {...?_prefs.getStringList('setupConfirmed')};
+    routeEasy = _prefs.getBool('route.easy') ?? false;
+    routeAvoidBlack = _prefs.getBool('route.avoidBlack') ?? false;
+    routeStepHaptics = _prefs.getBool('route.stepHaptics') ?? true;
+    home = SavedPlace.decode(_prefs.getString('route.home'));
+    routeRecents = SavedPlace.decodeList(_prefs.getString('route.recents'));
+    routeResume = _prefs.getString('route.resume');
+    paceLog = PaceLog.decode(_prefs.getString('pace.days'));
     final g = _prefs.getString('group');
     if (g != null) {
       try {
@@ -104,6 +170,46 @@ class AppSettings extends ChangeNotifier {
   Future<void> setServerUrl(String v) async {
     serverUrl = v.trim().isEmpty ? defaultServerUrl : v.trim();
     await _prefs.setString('serverUrl', serverUrl);
+    notifyListeners();
+  }
+
+  Future<void> setSlopeStatusEnabled(bool v) async {
+    slopeStatusEnabled = v;
+    await _prefs.setBool('slopeStatusEnabled', v);
+    notifyListeners();
+  }
+
+  Future<void> setHealthEnabled(bool v) async {
+    healthEnabled = v;
+    await _prefs.setBool('healthEnabled', v);
+    notifyListeners();
+  }
+
+  /// A maximum heart rate, or null to go back to the estimate (if any).
+  Future<void> setHeartMaxBpm(int? v) async {
+    heartMaxBpm = v;
+    if (v == null) {
+      await _prefs.remove('heartMaxBpm');
+    } else {
+      await _prefs.setInt('heartMaxBpm', v);
+    }
+    notifyListeners();
+  }
+
+  /// An age to estimate the maximum heart rate from, or null.
+  Future<void> setHeartAge(int? v) async {
+    heartAge = v;
+    if (v == null) {
+      await _prefs.remove('heartAge');
+    } else {
+      await _prefs.setInt('heartAge', v);
+    }
+    notifyListeners();
+  }
+
+  Future<void> setUseMiles(bool v) async {
+    useMiles = v;
+    await _prefs.setBool('useMiles', v);
     notifyListeners();
   }
 
@@ -146,6 +252,12 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setAutoPisteMaps(bool v) async {
+    autoPisteMaps = v;
+    await _prefs.setBool('autoPisteMaps', v);
+    notifyListeners();
+  }
+
   Future<void> setShowPisteOverlay(bool v) async {
     showPisteOverlay = v;
     await _prefs.setBool('showPisteOverlay', v);
@@ -166,6 +278,66 @@ class AppSettings extends ChangeNotifier {
   Future<void> setOnboardingSeen(bool v) async {
     onboardingSeen = v;
     await _prefs.setBool('onboardingSeen', v);
+  }
+
+  Future<void> setRouteEasy(bool v) async {
+    if (v == routeEasy) return;
+    routeEasy = v;
+    await _prefs.setBool('route.easy', v);
+    notifyListeners();
+  }
+
+  Future<void> setRouteAvoidBlack(bool v) async {
+    if (v == routeAvoidBlack) return;
+    routeAvoidBlack = v;
+    await _prefs.setBool('route.avoidBlack', v);
+    notifyListeners();
+  }
+
+  Future<void> setRouteStepHaptics(bool v) async {
+    routeStepHaptics = v;
+    await _prefs.setBool('route.stepHaptics', v);
+    notifyListeners();
+  }
+
+  /// Home, or null to forget it.
+  Future<void> setHome(SavedPlace? place) async {
+    home = place;
+    if (place == null) {
+      await _prefs.remove('route.home');
+    } else {
+      await _prefs.setString('route.home', jsonEncode(place.toJson()));
+    }
+    notifyListeners();
+  }
+
+  /// [place] as the newest of the recent destinations.
+  Future<void> addRouteRecent(SavedPlace place) async {
+    routeRecents = withRecent(routeRecents, place);
+    await _prefs.setString('route.recents', jsonEncode([for (final p in routeRecents) p.toJson()]));
+    notifyListeners();
+  }
+
+  Future<void> clearRouteRecents() async {
+    routeRecents = const [];
+    await _prefs.remove('route.recents');
+    notifyListeners();
+  }
+
+  /// What to offer to resume after a restart, or null for nothing.
+  Future<void> setRouteResume(String? json) async {
+    if (json == routeResume) return;
+    routeResume = json;
+    if (json == null) {
+      await _prefs.remove('route.resume');
+    } else {
+      await _prefs.setString('route.resume', json);
+    }
+  }
+
+  Future<void> setPaceLog(PaceLog log) async {
+    paceLog = log;
+    await _prefs.setString('pace.days', log.encode());
   }
 
   /// Tick a by-hand step of the background checklist off, or un-tick it.

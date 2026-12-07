@@ -19,7 +19,11 @@ import '../services/export.dart';
 import '../services/tracking_service.dart';
 import 'day/day_chart.dart';
 import 'day/day_hero.dart';
+import 'day/heart_card.dart';
 import 'day/day_map_screen.dart';
+import 'day/pistes_card.dart';
+import 'day/recordings_sheet.dart';
+import 'day/runs_compared.dart';
 import 'day/segment_cards.dart';
 import 'day/share_card.dart';
 import 'ski_map.dart';
@@ -37,7 +41,7 @@ class DayScreen extends StatefulWidget {
   State<DayScreen> createState() => _DayScreenState();
 }
 
-enum _Menu { shareGpx, saveGpx, delete }
+enum _Menu { shareGpx, saveGpx, recordings, delete }
 
 class _DayScreenState extends State<DayScreen> {
   final MapController _map = MapController();
@@ -261,6 +265,21 @@ class _DayScreenState extends State<DayScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// The recordings that make up this day, each of which can be deleted.
+  Future<void> _recordings() async {
+    final a = _analysis;
+    if (a == null) return;
+    final changed = await showRecordingsSheet(context, day: widget.day, sessions: a.sessions, recordingNow: _isLive);
+    if (!changed || !mounted) return;
+    await App.instance.tracking.reloadToday();
+    if (!mounted) return;
+    if ((await App.instance.db.recordingSpans(widget.day)).isEmpty) {
+      if (mounted) Navigator.of(context).pop();
+    } else {
+      await _load();
+    }
+  }
+
   void _shareCard() {
     final a = _analysis;
     if (a == null || a.isEmpty) return;
@@ -288,6 +307,7 @@ class _DayScreenState extends State<DayScreen> {
             onSelected: (v) => switch (v) {
               _Menu.shareGpx => _shareGpx(),
               _Menu.saveGpx => _saveGpx(),
+              _Menu.recordings => _recordings(),
               _Menu.delete => _delete(),
             },
             itemBuilder: (_) => [
@@ -296,6 +316,7 @@ class _DayScreenState extends State<DayScreen> {
                 _menuItem(_Menu.saveGpx, Icons.save_alt, 'Save GPX to a file…'),
                 const PopupMenuDivider(),
               ],
+              _menuItem(_Menu.recordings, Icons.fiber_manual_record_outlined, 'Recordings'),
               _menuItem(_Menu.delete, Icons.delete_outline, 'Delete day', color: AppColors.stop),
             ],
           ),
@@ -338,8 +359,21 @@ class _DayScreenState extends State<DayScreen> {
           const SizedBox(height: Space.xl),
           const SectionHeader('THE DAY'),
           DayChart(profile: profile, selected: selected, onSelect: _select, scrub: _scrub),
+          HeartRateCard(day: widget.day, fromMs: a.stats.firstTime, toMs: a.stats.lastTime, profile: profile),
           const SizedBox(height: Space.sm),
-          DayNumbers(stats: a.stats, longestRunM: profile.bests.longest?.distanceM),
+          // With the runs compared below, the longest is there already.
+          DayNumbers(stats: a.stats, longestRunM: profile.runs.length > 1 ? null : profile.bests.longest?.distanceM),
+          if (profile.runs.length > 1) ...[
+            const SizedBox(height: Space.xl),
+            const SectionHeader('RUNS COMPARED'),
+            RunsCompared(profile: profile, selected: selected?.type == SegmentType.run ? selected : null, onSelect: _select),
+          ],
+          if (_pistesOf(profile) case final pistes when pistes.isNotEmpty || PistesCard.hasColours(profile)) ...[
+            const SizedBox(height: Space.xl),
+            SectionHeader('PISTES',
+                trailing: pistes.isEmpty ? null : '${pistes.length} ${pistes.length == 1 ? 'PISTE' : 'PISTES'}'),
+            PistesCard(profile: profile, pistes: pistes),
+          ],
           const SizedBox(height: Space.xl),
           // The counts beside the title only where both fit in full.
           SectionHeader('RUNS AND LIFTS', trailing: size.width / ReadoutScale.of(context) >= 380 ? _countsLabel(a.stats) : null),
@@ -547,6 +581,10 @@ class _DayScreenState extends State<DayScreen> {
     }
     return out;
   }
+
+  final Expando<List<PisteSkied>> _pistes = Expando();
+
+  List<PisteSkied> _pistesOf(DayProfile profile) => _pistes[profile] ??= pistesSkied(profile);
 
   final Expando<SegmentProfile> _segmentProfiles = Expando();
 

@@ -8,16 +8,22 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/motion_classifier.dart';
+import '../core/piste_chain.dart';
 import '../core/pistes.dart';
+import '../core/slope_status.dart';
 import '../data/settings.dart';
 import '../services/app.dart';
+import '../services/terrain_heights.dart';
 import '../services/tile_cache.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
+import 'map/directions.dart';
 import 'map/map_style.dart';
 import 'map/me_layer.dart';
 import 'map/piste_layer.dart';
 import 'map/piste_scene.dart';
+import 'map/route_action.dart';
+import 'map/slope_view.dart';
 import 'map/track_layer.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -79,6 +85,10 @@ class SkiMap extends StatefulWidget {
   /// a small ringed dot above the track and under my own position.
   final LatLng? marker;
 
+  /// Whether two fingers can turn the map. Names, badges and friends stay
+  /// upright; [MapCompass] puts north back up.
+  final bool rotatable;
+
   /// A still, small picture of the track (a card in a page): the relief and
   /// the names of pistes and lifts are left out, which saves their tiles and
   /// text layout where nobody can zoom in to read them.
@@ -87,9 +97,20 @@ class SkiMap extends StatefulWidget {
   /// Called once the camera can be moved through [controller].
   final VoidCallback? onMapReady;
 
+  /// Draw today's closed lifts and pistes as closed. Off for a map of
+  /// another day, where today's closures would only confuse.
+  final bool liveStatus;
+
   /// Whether piste and lift data covers the middle of the view; called when
   /// that changes (and once at the start).
   final ValueChanged<bool>? onCoverageChanged;
+
+  /// A press and hold on the map, where it was.
+  final ValueChanged<LatLng>? onLongPress;
+
+  /// Set to a piste or lift to open its card (picked from a list); the map
+  /// sets it back to null.
+  final ValueNotifier<MapWay?>? showWay;
 
   const SkiMap({
     super.key,
@@ -111,9 +132,13 @@ class SkiMap extends StatefulWidget {
     this.rememberCamera = false,
     this.overlayPadding = EdgeInsets.zero,
     this.marker,
+    this.rotatable = false,
     this.preview = false,
     this.onMapReady,
     this.onCoverageChanged,
+    this.liveStatus = true,
+    this.onLongPress,
+    this.showWay,
   });
 
   @override
@@ -143,6 +168,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
   StreamSubscription<void>? _recovered;
   bool _reloadDue = false;
   Timer? _probeTimer;
+  Timer? _statusTimer;
 
   /// False on a tab that is not showing, or with the app in the background.
   bool _visible = true, _foreground = true;
@@ -165,7 +191,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
       if (mounted) _applyPrefs();
     });
     _refusalsSeen = _store.refusals;
+    if (!widget.preview) _statusTimer = Timer.periodic(const Duration(minutes: 1), (_) => _refreshStatus());
     _store.status.addListener(_onStore);
+    widget.showWay?.addListener(_onShowWay);
     _recovered = _store.networkRecovered.listen((_) {
       _reloadDue = true;
       _sync();
@@ -245,9 +273,22 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _sync();
   }
 
+  /// A way picked elsewhere: its card, as if it had been tapped.
+  void _onShowWay() {
+    final way = widget.showWay?.value;
+    if (way == null || !mounted) return;
+    widget.showWay!.value = null;
+    setState(() => _tapped = way);
+    _lookUpVertical(way);
+  }
+
   @override
   void didUpdateWidget(SkiMap old) {
     super.didUpdateWidget(old);
+    if (!identical(old.showWay, widget.showWay)) {
+      old.showWay?.removeListener(_onShowWay);
+      widget.showWay?.addListener(_onShowWay);
+    }
     final h = widget.highlight;
     // The same run handed in again as a new object (every analysis while
     // recording) is not a new highlight: the camera stays where it is.
@@ -277,8 +318,10 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     WidgetsBinding.instance.removeObserver(this);
     MapPrefs.instance.removeListener(_applyPrefs);
     _store.status.removeListener(_onStore);
+    widget.showWay?.removeListener(_onShowWay);
     _recovered?.cancel();
     _probeTimer?.cancel();
+    _statusTimer?.cancel();
     _reload.close();
     _notice.dispose();
     _animator.dispose();
@@ -289,7 +332,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     final camera = widget.controller.camera;
     final where = position.relative;
     if (where != null && widget.onSegmentTap != null) {
-      final seg = hitTestTrack(widget.analyses, camera.zoom, camera.pixelOrigin, where);
+      // From the place, not the screen point: right however the map is turned.
+      final seg = hitTestTrack(widget.analyses, camera.zoom, camera.pixelOrigin, camera.getOffsetFromOrigin(at));
       if (seg != null) {
         if (_tapped != null) setState(() => _tapped = null);
         widget.onSegmentTap!(seg);
@@ -307,7 +351,31 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
           index.nearest(at.latitude, at.longitude, MapWayKind.piste, maxDistanceM: reach, namedOnly: false);
     }
     if (!identical(way, _tapped)) setState(() => _tapped = way);
+    if (way != null) _lookUpVertical(way);
     widget.onMapTap?.call();
+  }
+
+  /// The whole piste [way] is a piece of (a lift is one piece).
+  PisteChain? _chainOf(MapWay way) {
+    final index = App.instance.pistes.index;
+    return index == null || way.isArea ? null : PisteChains.of(index).chainFor(way);
+  }
+
+  /// The drop of a tapped piste (or climb of a lift) from the elevation
+  /// tiles stored on the phone; the card shows it once it is known.
+  void _lookUpVertical(MapWay way) {
+    final chain = _chainOf(way);
+    if (chain == null) return;
+    final heights = TerrainHeights.of(_store);
+    if (heights.knownVertical(chain) != null) return;
+    heights.verticalOf(chain).then((v) async {
+      if (v == null) return;
+      // Its profile with it, so that the card changes once.
+      await heights.profileOf(chain).catchError((Object _) => null);
+      if (mounted && identical(_tapped, way)) setState(() {});
+    }, onError: (Object _) {
+      // Without heights the card keeps to the length.
+    });
   }
 
   void _reportCoverage(MapCamera camera) {
@@ -334,11 +402,16 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     return (center: fallbackMapCenter, zoom: widget.initialZoom ?? fallbackMapZoom);
   }
 
+  /// How far the pistes step back: behind a highlighted run, and further
+  /// when looking back on a day, where the track is the subject and the
+  /// pistes are only there to say where it went.
+  double get _pisteDim => (!widget.liveStatus || widget.preview) && widget.analyses.isNotEmpty ? 1.3 : (widget.highlight == null ? 0 : 1);
+
   @override
   Widget build(BuildContext context) {
     final app = App.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([MapPrefs.instance, app.pistes, app.settings]),
+      listenable: Listenable.merge([MapPrefs.instance, app.pistes, app.settings, app.slopeStatus, app.ratings]),
       builder: (context, _) {
         final prefs = MapPrefs.instance;
         final palette = prefs.style.palette;
@@ -347,6 +420,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
         final settings = app.settings;
         final index = settings.showPisteOverlay ? app.pistes.index : null;
         final scene = index == null || index.isEmpty ? null : PisteScene.of(index);
+        final closed =
+            widget.preview || !widget.liveStatus || index == null ? const <int>{} : _closedWays(index, app.slopeStatus.board);
         final opening = _openingCamera();
         final pad = widget.overlayPadding;
         final hasRuns = widget.analyses.any((a) => a.segments.any((s) => s.type == SegmentType.run));
@@ -402,13 +477,22 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 // Where no tile is stored the relief and the pistes carry the map;
                 // flutter_map's placeholder grid would only look like a fault.
                 backgroundGridOptions: null,
-                interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+                interactionOptions: InteractionOptions(
+                  flags: widget.rotatable ? InteractiveFlag.all : InteractiveFlag.all & ~InteractiveFlag.rotate,
+                ),
                 onMapReady: () {
                   _ready = true;
                   _reportCoverage(widget.controller.camera);
+                  _refreshStatus();
                   widget.onMapReady?.call();
                 },
                 onTap: _onTap,
+                onLongPress: widget.onLongPress == null
+                    ? null
+                    : (_, at) {
+                        if (_tapped != null) setState(() => _tapped = null);
+                        widget.onLongPress!(at);
+                      },
                 onPositionChanged: (camera, hasGesture) {
                   if (widget.rememberCamera) prefs.rememberCamera(camera.center, camera.zoom);
                   _reportCoverage(camera);
@@ -430,14 +514,20 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 base,
                 ?relief,
                 if (settings.showPisteOverlay) _RasterPisteFallback(provider: _pisteTiles, reset: _reload.stream),
-                if (scene != null) PisteLayer(scene: scene, palette: palette, dim: widget.highlight == null ? 0 : 1),
+                if (scene != null) PisteLayer(scene: scene, palette: palette, dim: _pisteDim, closed: closed),
                 TrackLayer(
                   analyses: widget.analyses,
                   palette: palette,
                   highlight: widget.highlight,
                   current: widget.live ? currentSegment(widget.analyses) : null,
                 ),
-                if (scene != null && !widget.preview) PisteLabelLayer(scene: scene, palette: palette),
+                if (scene != null && !widget.preview)
+                  Opacity(
+                    // Names step back with their pistes.
+                    opacity: _pisteDim > 1 ? 0.5 : 1,
+                    child: PisteLabelLayer(
+                        scene: scene, palette: palette, closed: closed, stars: index == null ? const {} : _starredWays(index)),
+                  ),
                 MarkerLayer(
                   markers: [
                     if (marks.start != null)
@@ -445,6 +535,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                         point: marks.start!,
                         width: 22,
                         height: 22,
+                        rotate: true,
                         child: const TrackBadge(icon: Icons.play_arrow, color: AppColors.start),
                       ),
                     if (marks.end != null)
@@ -452,6 +543,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                         point: marks.end!,
                         width: 22,
                         height: 22,
+                        rotate: true,
                         child: const TrackBadge(icon: Icons.sports_score, color: AppColors.text),
                       ),
                     if (marks.fastest != null)
@@ -459,8 +551,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                         point: marks.fastest!,
                         width: 70,
                         height: 30,
+                        rotate: true,
                         alignment: Alignment.topCenter,
-                        child: IgnorePointer(child: TopSpeedBadge(kmh: msToKmh(marks.topSpeed).round().toString())),
+                        child: IgnorePointer(child: TopSpeedBadge(kmh: toSpeedUnit(marks.topSpeed).round().toString())),
                       ),
                   ],
                 ),
@@ -472,6 +565,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                         point: widget.marker!,
                         width: TrackMarker.size,
                         height: TrackMarker.size,
+                        rotate: true,
                         child: const IgnorePointer(child: TrackMarker()),
                       ),
                     ],
@@ -509,6 +603,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                       palette: palette,
                       showSpeed: hasRuns,
                       showPistes: scene != null,
+                      showClosed: closed.isNotEmpty,
+                      showRated: index != null && !widget.preview && _starredWays(index).isNotEmpty,
                       open: prefs.legendOpen,
                       onToggle: () => prefs.setLegendOpen(!prefs.legendOpen),
                     ),
@@ -546,21 +642,103 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     );
   }
 
+  // The ways not open right now, worked out once per status board and map.
+  SlopeBoard? _closedBoard;
+  PisteIndex? _closedIndex;
+  Set<int> _closed = const {};
+
+  Set<int> _closedWays(PisteIndex index, SlopeBoard board) {
+    if (identical(board, _closedBoard) && identical(index, _closedIndex)) return _closed;
+    _closedBoard = board;
+    _closedIndex = index;
+    if (board.isEmpty) return _closed = const {};
+    final out = <int>{};
+    for (final w in index.ways) {
+      final s = board.forWay(w);
+      if (s != null && !s.isOpen) out.add(w.id);
+    }
+    return _closed = out;
+  }
+
+  // My ratings by way id, worked out once per edit and map.
+  PisteIndex? _starIndex;
+  int _starRevision = -1;
+  Map<int, int> _stars = const {};
+
+  Map<int, int> _starredWays(PisteIndex index) {
+    final ratings = App.instance.ratings;
+    if (identical(index, _starIndex) && ratings.revision == _starRevision) return _stars;
+    _starIndex = index;
+    _starRevision = ratings.revision;
+    if (ratings.isEmpty) return _stars = const {};
+    final out = <int, int>{};
+    for (final w in index.ways) {
+      if (w.kind != MapWayKind.piste || w.name.isEmpty) continue;
+      final mid = (w.pointCount ~/ 2) * 2;
+      final s = ratings.starsFor(w.name, w.coords[mid], w.coords[mid + 1]);
+      if (s != null) out[w.id] = s;
+    }
+    return _stars = out;
+  }
+
+  /// Ask for fresh lift and piste status while someone is looking at a map of
+  /// the area it covers. The service itself decides whether it is due.
+  void _refreshStatus() {
+    if (!mounted || widget.preview || !_ready) return;
+    if (!_visible || !_foreground) return;
+    final c = widget.controller.camera.center;
+    if (!slopeStatusCovers(c.latitude, c.longitude)) return;
+    unawaited(App.instance.slopeStatus.refresh());
+  }
+
   Widget _wayCard(MapWay way, MapPalette palette) {
     final lift = way.kind == MapWayKind.lift;
+    final service = App.instance.slopeStatus;
+    final status = service.board.forWay(way);
+    final ratings = App.instance.ratings;
+    final mid = (way.pointCount ~/ 2) * 2;
+    final lat = way.coords[mid], lon = way.coords[mid + 1];
     final colour = difficultyName(way.detail);
-    // "Red piste", "Chairlift": the title of a way without a name, the
-    // detail line of one with.
+    // "Red piste", "Chairlift": the title of a way without a name, under
+    // the name of one with; then the length of the whole piste (all its
+    // pieces) or lift, and the drop or climb where the stored relief knows it.
     final kind = lift
         ? liftTypeName(way.detail)
         : way.detail == 'freeride'
             ? 'Ski route (not groomed)'
             : (colour.isEmpty ? 'Piste' : '$colour piste');
+    final chain = _chainOf(way);
+    final now = SlopeClock.minutes();
+    final words = status == null ? null : slopeWording(status, now);
+    // Old news is said to be old.
+    final age = status == null ? 0 : SlopeClock.now().millisecondsSinceEpoch - status.checkedAt;
     return MapInfoCard(
       color: lift ? AppColors.lift : difficultyColor(way.detail),
       icon: lift ? Icons.cable : Icons.downhill_skiing,
       title: way.name.isEmpty ? kind : way.name,
-      detail: way.name.isEmpty ? '' : kind,
+      kind: way.name.isEmpty ? null : kind,
+      facts: wayFacts(
+        lift: lift,
+        lengthM: chain?.lengthM,
+        verticalM: chain == null ? null : TerrainHeights.of(_store).knownVertical(chain),
+      ),
+      profile: chain == null ? null : TerrainHeights.of(_store).knownProfile(chain),
+      badge: words?.badge,
+      status: words?.detail,
+      statusColor: words?.color,
+      closingIn: words?.closingIn,
+      meta: age > 30 * 60000 ? 'Checked ${formatAgo(age)}' : null,
+      // My own stars, for a piste with a name to remember it by.
+      rating: lift || way.name.isEmpty
+          ? null
+          : RatingRow(
+              label: 'My rating',
+              stars: ratings.starsFor(way.name, lat, lon),
+              onRate: (s) => ratings.rate(way.name, lat, lon, s),
+            ),
+      footer: DirectionsScope.maybeOf(context) == null || destinationOf(way) == null
+          ? null
+          : RouteHereAction(way: way, onStart: () => setState(() => _tapped = null)),
       onClose: () => setState(() => _tapped = null),
     );
   }

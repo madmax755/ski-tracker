@@ -1,14 +1,18 @@
+import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
 import '../../core/friends/models.dart';
 import '../../core/friends/whereabouts.dart';
+import '../../core/motion_classifier.dart' show Activity;
 import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'friend_view.dart';
 import 'kit.dart';
+import 'meetup_arrivals.dart';
 import 'meetup_editor.dart';
+import 'meetup_eta.dart';
 
 /// Open the editor for the group's meet-up point: the current one, or a new
 /// one starting [at] a place.
@@ -48,7 +52,7 @@ bool canChangeMeetup() {
 /// The meet-up point as a skier on the map wants it: when, how far and which
 /// way from here, who set it, and the two things to do about it. [me] is
 /// asked on every sync so the distance keeps up while the sheet is open.
-Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Function() me}) {
+Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Function() me, VoidCallback? onDirections}) {
   final app = App.instance;
   final first = app.friends.engine.meetup;
   if (first == null) return Future.value();
@@ -58,7 +62,7 @@ Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Functio
     context,
     title: first.label ?? 'Meet-up point',
     builder: (_) => ListenableBuilder(
-      listenable: Listenable.merge([app.friends, app.tracking]),
+      listenable: Listenable.merge([app.friends, app.tracking, app.slopeStatus, SkiRoutes.instance]),
       builder: (context, _) {
         final m = app.friends.engine.meetup;
         if (m == null) return const Text('The meet-up point has been cleared.', style: AppType.caption);
@@ -66,6 +70,18 @@ Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Functio
       },
     ),
     actions: [
+      if (onDirections != null)
+        PrimaryButton(
+          label: 'Directions',
+          icon: Icons.directions_rounded,
+          size: ButtonSize.glove,
+          color: meetupColor,
+          semanticLabel: 'Directions to the meet-up point',
+          onPressed: () {
+            navigator.pop();
+            onDirections();
+          },
+        ),
       if (change)
         Row(
           children: [
@@ -115,6 +131,20 @@ class _MeetupDetails extends StatelessWidget {
     final rel = me == null ? null : relativeToMeetup(myLat: me!.lat, myLon: me!.lon, meetup: m);
     final byMe = m.setById == engine.credentials?.memberId;
     final setAgo = now == null || m.setAt == 0 ? null : formatAgo(now - m.setAt);
+    final views = buildFriendViews(
+      members: engine.members,
+      ageOf: engine.lastSeenAgeMs,
+      myId: engine.credentials?.memberId,
+    );
+    final arrivals = arrivalsAt(
+      m,
+      views,
+      myPosition: me,
+      meOnLift: app.tracking.isRecording && app.tracking.activity == Activity.lift,
+      etaOf: (lat, lon, {required isMe, required onLift}) =>
+          meetupEta(m, lat: lat, lon: lon, onLift: onLift, me: isMe),
+    );
+    final eta = arrivals.where((a) => a.isMe).firstOrNull?.eta;
     final headline = time == null ? 'No time set' : '${formatTimeOfDay(time)} · ${formatUntil(time, DateTime.now())}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -142,13 +172,17 @@ class _MeetupDetails extends StatelessWidget {
             ],
           ),
         ),
+        if (eta != null) ...[
+          const SizedBox(height: Space.lg),
+          MeetupVerdict(eta: eta),
+        ],
         const SizedBox(height: Space.lg),
         FactCard(rows: [
           if (rel != null)
             FactRow(
               icon: Icons.near_me_outlined,
               label: 'From you',
-              value: rel.distanceM < 15 ? 'Right here' : '${rel.distanceText} ${rel.compassWord}',
+              value: rel.awayWord,
             ),
           if (where != null)
             FactRow(
@@ -167,6 +201,10 @@ class _MeetupDetails extends StatelessWidget {
             padding: const EdgeInsets.only(top: Space.sm),
             child: Text('Start recording to see how far away it is.', style: AppType.caption.copyWith(fontSize: 13)),
           ),
+        if (arrivals.any((a) => !a.isMe)) ...[
+          const SizedBox(height: Space.lg),
+          MeetupArrivals(arrivals: arrivals),
+        ],
       ],
     );
   }

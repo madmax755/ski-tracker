@@ -410,7 +410,7 @@ class _DayLine extends StatelessWidget {
     };
     final date = DateFormat('EEE d MMM yyyy').format(dayFromKey(day.day));
     final numbers = '${s.runCount} ${s.runCount == 1 ? 'run' : 'runs'} · ${formatMetres(s.verticalDescentM)} m · '
-        '${formatKmh(s.topSpeed)} km/h';
+        '${formatSpeed(s.topSpeed)} $speedUnit';
     final recorded = '${hm(day.firstTime)}–${hm(day.lastTime)} · ${formatDuration(day.durationMs)} · '
         '${NumberFormat.decimalPattern().format(day.points)} points';
     return Semantics(

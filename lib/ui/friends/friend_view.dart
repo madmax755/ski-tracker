@@ -1,3 +1,4 @@
+import 'distance.dart';
 import 'package:flutter/painting.dart';
 
 import '../../core/format.dart';
@@ -103,7 +104,7 @@ class FriendView {
         Freshness.stale => 'last seen ${formatAgo(ageMs ?? 0)}${where == null ? '' : ', near ${where!.text}'}',
         Freshness.never => 'no position shared yet',
       },
-      if (relative != null) relative!.summary,
+      if (relative != null) relative!.sentence,
       if (isLive && ageMs != null && !isMe) 'updated ${formatAgo(ageMs!)}',
       if (status != null) 'says: ${status!.text}',
       if (lowBattery) 'battery ${member.battery} percent',

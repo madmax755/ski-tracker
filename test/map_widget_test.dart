@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/main.dart';
@@ -13,10 +14,12 @@ import 'package:skitracker/ui/map/geometry.dart';
 import 'package:skitracker/ui/map/map_style.dart';
 import 'package:skitracker/ui/map/me_layer.dart';
 import 'package:skitracker/ui/map/piste_layer.dart';
+import 'package:skitracker/ui/map/slope_view.dart';
 import 'package:skitracker/ui/map/track_layer.dart';
 import 'package:skitracker/ui/map_screen.dart';
 import 'package:skitracker/ui/offline_maps_screen.dart';
 import 'package:skitracker/ui/ski_map.dart';
+import 'package:skitracker/ui/widgets.dart';
 import 'package:skitracker/ui/theme.dart';
 
 import 'shots/support.dart';
@@ -173,6 +176,59 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a turned map: taps still find the run, and the compass puts north back up', (tester) async {
+      await makeApp(tester, const Size(412, 892));
+      final controller = MapController();
+      addTearDown(controller.dispose);
+      final tapped = <Segment>[];
+      await show(
+        tester,
+        Scaffold(
+          body: Stack(
+            children: [
+              SkiMap(
+                controller: controller,
+                rotatable: true,
+                analyses: day.sessions,
+                initialBounds: boundsOf(day.sessions),
+                onSegmentTap: tapped.add,
+              ),
+              Positioned(right: 8, top: 40, child: MapCompass(controller: controller)),
+            ],
+          ),
+        ),
+      );
+      expect(find.byTooltip('North up'), findsNothing);
+      controller.rotate(130);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('North up'), findsOneWidget);
+
+      final camera = controller.camera;
+      final mapTopLeft = tester.getTopLeft(find.byType(SkiMap));
+      Segment? expected;
+      late Offset at;
+      for (final run in analysis.runs) {
+        final g = SegmentGeometry.of(analysis, run);
+        final where = g.latLng(g.pointCount ~/ 2);
+        final p = camera.latLngToScreenOffset(where);
+        if (p.dx < 30 || p.dy < 120 || p.dx > 340 || p.dy > 860) continue;
+        expected = hitTestTrack(day.sessions, camera.zoom, camera.pixelOrigin, camera.getOffsetFromOrigin(where));
+        at = p + mapTopLeft;
+        if (expected != null) break;
+      }
+      expect(expected, isNotNull);
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tapped, [expected]);
+
+      await tester.tap(find.byTooltip('North up'));
+      await tester.pump();
+      expect(controller.camera.rotation, 0);
+      expect(find.byTooltip('North up'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a tap on a piste or lift of the map says what it is', (tester) async {
       final s = await makeApp(tester, const Size(412, 892));
       final controller = MapController();
@@ -203,8 +259,42 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(MapInfoCard), findsOneWidget);
       expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(lift!.name)), findsOneWidget);
-      expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(liftTypeName(lift.detail))), findsOneWidget);
+      // What it is and how long, along the ground.
+      final card = tester.widget<MapInfoCard>(find.byType(MapInfoCard));
+      expect(card.kind, liftTypeName(lift.detail));
+      expect(card.facts.join(' · '), 'Length ${formatDistance(wayLengthM(lift))} $distanceUnit');
+      expect(wayLengthM(lift), greaterThan(100));
       expect(mapTaps, 1);
+      // Lifts are not rated.
+      expect(find.byType(StarRating), findsNothing);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pump();
+
+      // A named piste can be: four stars, kept by name and place.
+      MapWay? piste;
+      for (final w in s.app.pistes.index!.ways.where((w) => w.kind == MapWayKind.piste && w.name.isNotEmpty && !w.isArea)) {
+        final mid = (w.pointCount ~/ 2) * 2;
+        final lat = (w.coords[mid] + w.coords[mid - 2]) / 2, lon = (w.coords[mid + 1] + w.coords[mid - 1]) / 2;
+        final p = camera.latLngToScreenOffset(LatLng(lat, lon));
+        if (p.dx < 40 || p.dy < 120 || p.dx > 370 || p.dy > 700) continue;
+        if (s.app.pistes.index!.nearest(lat, lon, MapWayKind.lift, maxDistanceM: 60) != null) continue;
+        if (!identical(s.app.pistes.index!.nearest(lat, lon, MapWayKind.piste, maxDistanceM: 5, namedOnly: false), w)) continue;
+        piste = w;
+        where = p + mapTopLeft;
+        break;
+      }
+      expect(piste, isNotNull);
+      await tester.tapAt(where!);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(piste!.name)), findsOneWidget);
+      final mid = (piste.pointCount ~/ 2) * 2;
+      await tester.tap(find.descendant(of: find.byType(StarRating), matching: find.byType(InkResponse)).at(3));
+      await tester.pump();
+      expect(s.app.ratings.starsFor(piste.name, piste.coords[mid], piste.coords[mid + 1]), 4);
+      // The same star again takes it away.
+      await tester.tap(find.descendant(of: find.byType(StarRating), matching: find.byType(InkResponse)).at(3));
+      await tester.pump();
+      expect(s.app.ratings.isEmpty, isTrue);
       await tester.tap(find.byTooltip('Close'));
       await tester.pump();
       expect(find.byType(MapInfoCard), findsNothing);

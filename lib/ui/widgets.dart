@@ -6,6 +6,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/format.dart';
+import 'design/haptics.dart';
 import 'theme.dart';
 
 export 'design/animated_number.dart';
@@ -45,14 +47,14 @@ class SpeedLegend extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 3),
-          const SizedBox(
+          SizedBox(
             width: 170,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('0', style: style),
-                Text('40', style: style),
-                Text('80+ km/h', style: style),
+                const Text('0', style: style),
+                Text(speedScaleLabels.mid, style: style),
+                Text('${speedScaleLabels.top} $speedUnit', style: style),
               ],
             ),
           ),
@@ -99,7 +101,13 @@ Future<bool> confirm(BuildContext context,
 }
 
 Future<String?> promptText(BuildContext context,
-    {required String title, String? initial, String? hint, String action = 'OK', int maxLength = 40, bool capitals = false}) {
+    {required String title,
+    String? initial,
+    String? hint,
+    String action = 'OK',
+    int maxLength = 40,
+    bool capitals = false,
+    TextInputType? keyboardType}) {
   final controller = TextEditingController(text: initial ?? '');
   return showDialog<String>(
     context: context,
@@ -109,6 +117,7 @@ Future<String?> promptText(BuildContext context,
         controller: controller,
         autofocus: true,
         maxLength: maxLength,
+        keyboardType: keyboardType,
         textCapitalization: capitals ? TextCapitalization.characters : TextCapitalization.words,
         autocorrect: false,
         style: const TextStyle(fontSize: 20),
@@ -121,4 +130,50 @@ Future<String?> promptText(BuildContext context,
       ],
     ),
   );
+}
+
+/// Five stars to tap: the skier's own rating of a piste. A tap on the star
+/// already given takes the rating away.
+class StarRating extends StatelessWidget {
+  final int? stars;
+  final ValueChanged<int> onRate;
+  final double size;
+
+  /// The area each star answers taps in, when it should be larger than the
+  /// star (about [Sizes.tap], for gloves) without drawing the star larger.
+  final Size? tapSize;
+  const StarRating({super.key, required this.stars, required this.onRate, this.size = 30, this.tapSize});
+
+  static const Color gold = Color(0xFFFFC53D);
+
+  @override
+  Widget build(BuildContext context) {
+    final given = stars ?? 0;
+    Widget star(bool on) => Icon(on ? Icons.star_rounded : Icons.star_outline_rounded, size: size, color: on ? gold : AppColors.textFaint);
+    return Semantics(
+      label: given == 0 ? 'Not rated' : 'Rated $given of 5 stars',
+      container: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 1; i <= 5; i++)
+            Semantics(
+              button: true,
+              label: i == given ? 'Remove rating' : 'Rate $i ${i == 1 ? 'star' : 'stars'}',
+              excludeSemantics: true,
+              child: InkResponse(
+                radius: tapSize == null ? size * 0.7 : tapSize!.shortestSide / 2,
+                onTap: () {
+                  Haptics.tick();
+                  onRate(i == given ? 0 : i);
+                },
+                child: tapSize == null
+                    ? Padding(padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6), child: star(i <= given))
+                    : SizedBox.fromSize(size: tapSize, child: Center(child: star(i <= given))),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

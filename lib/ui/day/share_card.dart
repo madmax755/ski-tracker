@@ -120,8 +120,8 @@ class ShareCard extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               _Figure(value: '${s.runCount}', label: s.runCount == 1 ? 'Run' : 'Runs', size: 22),
-                              _Figure(value: formatKm(s.skiDistanceM), unit: 'km', label: 'Distance', size: 22),
-                              _Figure(value: formatKmh(s.topSpeed), unit: 'km/h', label: 'Top speed', size: 22),
+                              _Figure(value: formatDistance(s.skiDistanceM), unit: distanceUnit, label: 'Distance', size: 22),
+                              _Figure(value: formatSpeed(s.topSpeed), unit: speedUnit, label: 'Top speed', size: 22),
                               _Figure(value: formatMetres(s.maxAltitudeM), unit: 'm', label: 'Highest', size: 22),
                             ],
                           ),
@@ -416,7 +416,7 @@ Future<void> showShareCardSheet(BuildContext context, {required DayProfile profi
       child: Semantics(
         image: true,
         label: 'Picture of your day: the shape of your track, ${formatMetres(stats.verticalDescentM)} metres vertical, '
-            '${stats.runCount} runs, top speed ${formatKmh(stats.topSpeed)} kilometres per hour',
+            '${stats.runCount} runs, top speed ${formatSpeed(stats.topSpeed)} $speedUnitSpoken',
         excludeSemantics: true,
         child: FittedBox(
           child: Container(

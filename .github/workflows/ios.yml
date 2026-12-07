@@ -1,6 +1,7 @@
 name: Build
 
-# Every push to main, pull request and manual run builds and tests everything.
+# Every push to main, pull request and manual Run workflow (any branch) builds and tests.
+# Manual runs and tag builds sign the APKs with the repo secrets and upload them as artifacts.
 # A pushed tag vX.Y.Z, or Run workflow with a tag filled in, also publishes a GitHub Release
 # with the signed arm64 APK, the signed universal APK and the unsigned IPA, and updates the
 # SideStore source on server1.

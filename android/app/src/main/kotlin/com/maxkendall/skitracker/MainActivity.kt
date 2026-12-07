@@ -1,5 +1,7 @@
 package com.maxkendall.skitracker
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// A fragment activity, not the plain FlutterActivity: Health Connect's
+// permission screen can only be opened from one.
+class MainActivity : FlutterFragmentActivity()

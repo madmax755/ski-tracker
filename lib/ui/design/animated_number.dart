@@ -6,7 +6,7 @@ import 'tokens.dart';
 ///
 /// [format] turns the in-between value into text, so the same formatter that
 /// prints the final number prints every frame:
-/// `AnimatedNumber(value: speed, format: formatKmh, style: AppType.readoutHero)`.
+/// `AnimatedNumber(value: speed, format: formatSpeed, style: AppType.readoutHero)`.
 /// Screen readers get the final value only. Does not animate on first build
 /// or when animations are disabled.
 class AnimatedNumber extends StatelessWidget {

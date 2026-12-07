@@ -6,12 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import '../core/format.dart';
 import '../core/weather.dart';
 import '../services/weather_service.dart';
+import 'conditions_outlook.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// Mountain conditions at a glance: how cold and how windy at the top, the
-/// base, fresh snow, sky and sunset; tap for the day hour by hour and the
-/// details.
+/// base, fresh snow, sky and sunset, and what changes later in the day; tap
+/// for the day hour by hour and the details.
 ///
 /// With a [place] the card also keeps the forecast up to date, and only while
 /// the app is in the foreground: a position goes to the weather provider for
@@ -251,6 +252,7 @@ class _Summary extends StatelessWidget {
       'Wind at the top ${u.spokenWind(top.windKmh, top.windDirDeg)}${top.gustKmh == null ? '' : ', gusts ${u.wind(top.gustKmh)}'}',
       if (now.freshSnowTopCm != null) 'Fresh snow in the last 24 hours: ${u.spokenSnow(now.freshSnowTopCm)}',
       if (now.expectedSnowTopCm != null) 'Expected in the next 24 hours: ${u.spokenSnow(now.expectedSnowTopCm)}',
+      if (weatherOutlook(now, forecast, u) case final o when o.isNotEmpty) 'Later: ${o.map((p) => p.spoken).join(', ')}',
       if (now.day.sunset != null) 'Sunset ${now.dayIsTomorrow ? 'tomorrow ' : ''}at ${u.clock(forecast.localTime(now.day.sunset!))}',
       if (staleFor != null) '${offline ? 'Offline, updated' : 'Updated'} ${formatAgo(staleFor!.inMilliseconds)}',
     ];
@@ -408,6 +410,14 @@ class _Summary extends StatelessWidget {
                     ],
                   ],
                 ),
+                if (weatherOutlook(now, forecast, u) case final outlook when outlook.isNotEmpty) ...[
+                  const SizedBox(height: Space.xxs),
+                  Padding(
+                    // Under the sky's word, as its second line.
+                    padding: const EdgeInsets.only(left: Sizes.icon + Space.sm + 2),
+                    child: _Outlook(outlook),
+                  ),
+                ],
                 const SizedBox(height: Space.sm + 2),
                 LayoutBuilder(
                   builder: (context, box) {
@@ -430,6 +440,37 @@ class _Summary extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// What changes later: "Snow easing by 10:00 · sun from 13:00", with wind
+/// that matters in its warning colour.
+class _Outlook extends StatelessWidget {
+  final List<OutlookPhrase> phrases;
+  const _Outlook(this.phrases);
+
+  @override
+  Widget build(BuildContext context) {
+    Color colour(OutlookTone t) => switch (t) {
+          OutlookTone.normal => AppColors.textDim,
+          OutlookTone.warn => AppColors.warning,
+          OutlookTone.alert => AppColors.stop,
+        };
+    return Text.rich(
+      TextSpan(children: [
+        for (int i = 0; i < phrases.length; i++) ...[
+          // Breaks before the dot, never after it.
+          if (i > 0) const TextSpan(text: ' ·\u00A0'),
+          TextSpan(
+            text: phrases[i].text,
+            style: TextStyle(color: colour(phrases[i].tone), fontWeight: phrases[i].tone == OutlookTone.normal ? null : FontWeight.w700),
+          ),
+        ],
+      ]),
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+      style: AppType.caption.copyWith(fontWeight: FontWeight.w600),
     );
   }
 }

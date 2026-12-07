@@ -63,6 +63,23 @@ void main() {
     await shot(tester, 'settings_all_set');
   }, skip: skipShots != null);
 
+  testWidgets('settings: health on, maximum heart rate', (tester) async {
+    shotPhone(tester);
+    final app = await makeShotApp(tester);
+    usePhone(fakePhone(manufacturer: 'Google', model: 'Pixel 9', os: 'Android 15'));
+    await tester.runAsync(() => app.app.settings.setHealthEnabled(true));
+    await pumpShot(tester, const HomeShell());
+    await tester.tap(find.text('Settings'));
+    await settleShot(tester);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await shot(tester, 'settings_heart_unset');
+    await tester.runAsync(() => app.app.settings.setHeartAge(40));
+    await settleShot(tester);
+    await shot(tester, 'settings_heart_estimated');
+    await tester.tap(find.text('Maximum heart rate'));
+    await shot(tester, 'settings_heart_sheet');
+  }, skip: skipShots != null);
+
   testWidgets('settings: advanced', (tester) async {
     shotPhone(tester);
     final app = await makeShotApp(tester);

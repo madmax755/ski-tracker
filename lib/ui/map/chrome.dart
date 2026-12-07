@@ -1,9 +1,15 @@
+import 'dart:math' as math;
+
+import 'package:flutter_map/flutter_map.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/format.dart';
+import '../../core/terrain.dart';
 import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'map_style.dart';
+import 'slope_view.dart';
 
 /// Everything that floats over the map, built from the shared design system.
 /// What is local here is what the system has no part for: a square icon
@@ -78,6 +84,47 @@ class MapButton extends StatelessWidget {
   }
 }
 
+/// North, on a map that has been turned: a needle that points to it, and a
+/// tap puts north back up. Nothing at all while the map is north-up.
+class MapCompass extends StatelessWidget {
+  final MapController controller;
+  const MapCompass({super.key, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<MapEvent>(
+      stream: controller.mapEventStream,
+      builder: (context, _) {
+        final double turn;
+        try {
+          turn = controller.camera.rotation;
+        } catch (_) {
+          return const SizedBox.shrink(); // Not on a map yet.
+        }
+        if (turn.abs() % 360 < 0.5) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: Space.sm),
+          child: Tooltip(
+            message: 'North up',
+            child: MapPanel(
+              padding: EdgeInsets.zero,
+              onTap: () => controller.rotate(0),
+              semanticLabel: 'North up',
+              child: SizedBox.square(
+                dimension: MapButton.size - 3,
+                child: Transform.rotate(
+                  angle: turn * math.pi / 180,
+                  child: const Icon(Icons.navigation, size: Sizes.icon + 2, color: AppColors.accent),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// A vertical stack of [MapButton]s.
 class MapButtonColumn extends StatelessWidget {
   final List<Widget> children;
@@ -106,6 +153,12 @@ class MapLegend extends StatelessWidget {
   final bool open;
   final VoidCallback onToggle;
 
+  /// Some ways on the map are drawn closed: say what that looks like.
+  final bool showClosed;
+
+  /// Some pistes carry my stars.
+  final bool showRated;
+
   const MapLegend({
     super.key,
     required this.palette,
@@ -113,6 +166,8 @@ class MapLegend extends StatelessWidget {
     required this.showPistes,
     required this.open,
     required this.onToggle,
+    this.showClosed = false,
+    this.showRated = false,
   });
 
   static const double _width = 176;
@@ -142,6 +197,10 @@ class MapLegend extends StatelessWidget {
                   _pisteKey(),
                   const SizedBox(height: Space.sm),
                   _liftKey(),
+                  if (showClosed || showRated) ...[
+                    const SizedBox(height: Space.sm),
+                    _stateKey(),
+                  ],
                   if (showSpeed) const Padding(padding: EdgeInsets.symmetric(vertical: Space.sm), child: Hairline()),
                 ],
                 if (showSpeed) _speedKey(),
@@ -164,7 +223,7 @@ class MapLegend extends StatelessWidget {
         Row(
           children: [
             Expanded(child: Text('SPEED', style: _label)),
-            Text('km/h', style: _label.copyWith(letterSpacing: 0)),
+            Text(speedUnit, style: _label.copyWith(letterSpacing: 0)),
             if (showPistes) ...[
               const SizedBox(width: Space.xs),
               Icon(open ? Icons.expand_more : Icons.expand_less, size: Sizes.iconSm, color: AppColors.textDim),
@@ -184,8 +243,8 @@ class MapLegend extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text('0', style: _item),
-            Text('40', style: _item),
-            Text('80+', style: _item),
+            Text(speedScaleLabels.mid, style: _item),
+            Text(speedScaleLabels.top, style: _item),
           ],
         ),
       ],
@@ -256,6 +315,33 @@ class MapLegend extends StatelessWidget {
     );
   }
 
+  Widget _stateKey() {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 7,
+      children: [
+        if (showClosed)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: 22, height: 9, child: CustomPaint(painter: _ClosedSymbol(palette))),
+              const SizedBox(width: 5),
+              Text('Closed', style: _item),
+            ],
+          ),
+        if (showRated)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.star_rounded, size: 15, color: StarRating.gold),
+              const SizedBox(width: 3),
+              Text('My rating', style: _item),
+            ],
+          ),
+      ],
+    );
+  }
+
   Widget _liftKey() {
     Widget item(Widget symbol, String name) => Row(
           mainAxisSize: MainAxisSize.min,
@@ -276,6 +362,30 @@ class MapLegend extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A closed piste as the map draws it: faded colour, barred.
+class _ClosedSymbol extends CustomPainter {
+  final MapPalette palette;
+  const _ClosedSymbol(this.palette);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    final line = Paint()
+      ..strokeWidth = 4
+      ..color = palette.easy.withValues(alpha: 0.5);
+    canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
+    line
+      ..color = AppColors.surface.withValues(alpha: 0.85)
+      ..strokeWidth = 4.6;
+    for (double x = 4; x < size.width; x += 9) {
+      canvas.drawLine(Offset(x, y), Offset(x + 4.5, y), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ClosedSymbol old) => !identical(old.palette, palette);
 }
 
 enum _LiftSymbolKind { cabin, chair, surface, mine }
@@ -434,51 +544,391 @@ class MapPill extends StatelessWidget {
   }
 }
 
-/// What was tapped on the map: a title, a line of read-outs, a way to close.
+/// What was tapped on the map, in three bands under its name: the numbers,
+/// whether it is open, and my rating; then room for an action.
 class MapInfoCard extends StatelessWidget {
   final Color color;
   final IconData icon;
   final String title;
-  final String detail;
+
+  /// What it is, under a name ("Blue piste", "Chairlift"); null when the
+  /// title already says it.
+  final String? kind;
+
+  /// Its numbers, label over value, in [factColumns] equal columns: a fact
+  /// that arrives late takes an empty column and moves nothing.
+  final List<MapFact> facts;
+  final int factColumns;
+
+  /// Its heights from end to end, under the numbers, in [color].
+  final HeightProfile? profile;
+
+  /// Open or closed in a word ("OPEN", "OPENS 09:10"), a tag in
+  /// [statusColor] at the head of the status line.
+  final String? badge;
+
+  /// The hours, after the [badge] ("until 16:30").
+  final String? status;
+  final Color? statusColor;
+
+  /// Minutes until it closes, when that is soon: said loudest on the line.
+  final int? closingIn;
+
+  /// Small print under the status ("Checked 1 h ago").
+  final String? meta;
+
+  /// My stars (see `RatingRow`), set off by a hairline.
+  final Widget? rating;
+
+  /// An action at the bottom, the full width of the card.
+  final Widget? footer;
   final VoidCallback onClose;
   const MapInfoCard({
     super.key,
     required this.color,
     required this.icon,
     required this.title,
-    required this.detail,
     required this.onClose,
+    this.kind,
+    this.facts = const [],
+    this.factColumns = 3,
+    this.profile,
+    this.status,
+    this.statusColor,
+    this.badge,
+    this.closingIn,
+    this.meta,
+    this.rating,
+    this.footer,
   });
 
   @override
   Widget build(BuildContext context) {
+    final hasStatus = badge != null || status != null;
     return MapPanel(
       radius: Radii.lg,
-      padding: const EdgeInsets.fromLTRB(Space.sm + 2, Space.sm, Space.xxs, Space.sm),
-      child: Row(
+      // The stars' targets carry their own room below.
+      padding: EdgeInsets.fromLTRB(Space.md, Space.sm, Space.xxs, rating != null && footer == null ? Space.xs : Space.md),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          IconDisc(icon: icon, color: color, size: 38),
+          Row(
+            children: [
+              IconDisc(icon: icon, color: color, size: 40),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(fontSize: 18, height: 1.2)),
+                    if (kind != null)
+                      Text(kind!,
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.caption.copyWith(fontSize: 13, height: 1.3)),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: onClose,
+                tooltip: 'Close',
+                icon: const Icon(Icons.close, size: Sizes.icon, color: AppColors.textDim),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: Space.md - Space.xxs),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (facts.isNotEmpty) ...[
+                  const SizedBox(height: Space.sm),
+                  _FactRow(facts: facts, columns: math.max(factColumns, facts.length)),
+                ],
+                // The profile comes with the drop: it opens out, then fades in.
+                AnimatedSize(
+                  duration: Motion.of(context),
+                  curve: Motion.standard,
+                  alignment: Alignment.topCenter,
+                  child: AnimatedSwitcher(
+                    duration: Motion.of(context, Motion.slow),
+                    child: profile == null
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            key: const ValueKey('profile'),
+                            padding: const EdgeInsets.only(top: Space.sm + 2),
+                            child: HeightProfileStrip(profile: profile!, color: color),
+                          ),
+                  ),
+                ),
+                if (hasStatus) ...[
+                  const SizedBox(height: Space.md),
+                  _StatusLine(
+                    badge: badge,
+                    status: status,
+                    color: statusColor ?? AppColors.textDim,
+                    closingIn: closingIn,
+                    meta: meta,
+                  ),
+                ],
+                if (rating != null) ...[
+                  const SizedBox(height: Space.sm),
+                  const Hairline(),
+                  rating!,
+                ],
+                if (footer != null) ...[
+                  SizedBox(height: rating == null ? Space.md : Space.xxs),
+                  footer!,
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A way seen from the side, as low as a line of text: its heights at the
+/// ends beside it, the higher end's at the top.
+class HeightProfileStrip extends StatelessWidget {
+  final HeightProfile profile;
+  final Color color;
+  const HeightProfileStrip({super.key, required this.profile, required this.color});
+
+  static const double height = 30;
+
+  @override
+  Widget build(BuildContext context) {
+    final first = profile.heightM.first, last = profile.heightM.last;
+    Widget end(double h) => Align(
+          alignment: h >= math.max(first, last) ? Alignment.topCenter : Alignment.bottomCenter,
+          child: Text('${formatMetres(h)} m', maxLines: 1, style: AppType.mono.copyWith(fontSize: 11, height: 1.1, color: AppColors.textDim)),
+        );
+    return Semantics(
+      label: 'Profile from ${formatMetres(first)} to ${formatMetres(last)} metres',
+      excludeSemantics: true,
+      child: ReadoutScale(
+        child: SizedBox(
+          height: height,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              end(first),
+              const SizedBox(width: Space.sm),
+              Expanded(child: CustomPaint(painter: _ProfilePainter(profile, color))),
+              const SizedBox(width: Space.sm),
+              end(last),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfilePainter extends CustomPainter {
+  final HeightProfile profile;
+  final Color color;
+  _ProfilePainter(this.profile, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = profile.atM, hs = profile.heightM;
+    final top = profile.top, bottom = profile.bottom;
+    // A nearly flat way stays nearly flat: never stretch less than 60 m.
+    final range = math.max(top - bottom, 60.0);
+    const pad = 2.0;
+    Offset p(int i) => Offset(at[i] / profile.lengthM * size.width, pad + (top - hs[i]) / range * (size.height - 2 * pad));
+    final line = Path()..moveTo(p(0).dx, p(0).dy);
+    for (int i = 1; i < at.length; i++) {
+      line.lineTo(p(i).dx, p(i).dy);
+    }
+    final area = Path.from(line)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(
+      area,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withValues(alpha: 0.42), color.withValues(alpha: 0.05)],
+        ).createShader(Offset.zero & size),
+    );
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(line, stroke);
+    // The steepest stretch drawn bolder.
+    final s = profile.steepest;
+    final steep = Path()..moveTo(p(s.from).dx, p(s.from).dy);
+    for (int i = s.from + 1; i <= s.to; i++) {
+      steep.lineTo(p(i).dx, p(i).dy);
+    }
+    canvas.drawPath(steep, stroke..strokeWidth = 3.4);
+  }
+
+  @override
+  bool shouldRepaint(_ProfilePainter old) => !identical(old.profile, profile) || old.color != color;
+}
+
+/// A card's numbers side by side, hairlines between them.
+class _FactRow extends StatelessWidget {
+  final List<MapFact> facts;
+  final int columns;
+  const _FactRow({required this.facts, required this.columns});
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (int i = 0; i < columns; i++) ...[
+            if (i > 0 && i < facts.length) ...[
+              const Hairline.vertical(),
+              const SizedBox(width: Space.sm + 2),
+            ] else if (i > 0)
+              const SizedBox(width: Space.sm + 3),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: Motion.of(context),
+                child: i < facts.length
+                    ? InlineStat(
+                        key: ValueKey(facts[i].label),
+                        label: facts[i].label,
+                        value: facts[i].value,
+                        unit: facts[i].unit,
+                        size: StatSize.compact,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Open or closed and the hours on one line, the warning when it shuts soon,
+/// and how old the news is, quietly, under the hours.
+class _StatusLine extends StatelessWidget {
+  final String? badge, status, meta;
+  final Color color;
+  final int? closingIn;
+  const _StatusLine({required this.badge, required this.status, required this.color, this.closingIn, this.meta});
+
+  @override
+  Widget build(BuildContext context) {
+    final closingIn = this.closingIn;
+    final badge = this.badge;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (badge != null) ...[
+          StatusTag(label: badge, color: color),
           const SizedBox(width: Space.sm + 2),
-          Expanded(
+        ] else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 6, Space.sm, 0),
+            child: Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 2),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(fontSize: 16, height: 1.2)),
-                if (detail.isNotEmpty)
-                  Text(detail,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.mono.copyWith(fontSize: 12.5, height: 1.3)),
+                Wrap(
+                  spacing: Space.sm + 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (status != null)
+                      Text(status!, style: AppType.mono.copyWith(fontSize: 13, height: 1.35, color: AppColors.text)),
+                    if (closingIn != null)
+                      Text('Closes in ${formatMinutesLeft(closingIn)}',
+                          style: AppType.caption.copyWith(fontSize: 14, height: 1.3, fontWeight: FontWeight.w800, color: AppColors.warning)),
+                  ],
+                ),
+                if (meta != null)
+                  Text(meta!, style: AppType.mono.copyWith(fontSize: 12, height: 1.4, color: AppColors.textFaint)),
               ],
             ),
           ),
-          IconButton(
-            onPressed: onClose,
-            tooltip: 'Close',
-            icon: const Icon(Icons.close, size: Sizes.icon, color: AppColors.textDim),
+        ),
+      ],
+    );
+  }
+}
+
+/// A quiet label and my stars at the end of the row, each star a glove-sized
+/// target: the rating line of a map card.
+class RatingRow extends StatelessWidget {
+  /// "My rating", or the piste's name when a run went down several.
+  final String label;
+  final bool caps;
+  final int? stars;
+  final ValueChanged<int> onRate;
+  const RatingRow({super.key, required this.label, required this.stars, required this.onRate, this.caps = true});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      // A glove-sized target per star; a touch narrower on the smallest
+      // phones, so that the label still has room.
+      final width = ((box.maxWidth - 84) / 5).clamp(40.0, Sizes.tap - 4);
+      return Row(
+        children: [
+          Expanded(
+            child: ReadoutScale(
+              child: ShrinkToFit(
+                child: Text(
+                  caps ? label.toUpperCase() : label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: caps ? AppType.label.copyWith(fontSize: 12, letterSpacing: 1) : AppType.caption.copyWith(fontSize: 13),
+                ),
+              ),
+            ),
           ),
+          StarRating(size: 24, tapSize: Size(width, Sizes.tap - 4), stars: stars, onRate: onRate),
+        ],
+      );
+    });
+  }
+}
+
+/// Open or closed in a word: a small solid tag that reads over the map.
+class StatusTag extends StatelessWidget {
+  final String label;
+  final Color color;
+  const StatusTag({super.key, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(7, 3, 8, 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(Radii.sm),
+        border: Border.all(color: color.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 5),
+          Text(label, maxLines: 1, style: TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w900, letterSpacing: 1, color: color)),
         ],
       ),
     );

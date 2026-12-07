@@ -10,6 +10,7 @@ import 'settings/about.dart';
 import 'settings/advanced_screen.dart';
 import 'settings/altitude.dart';
 import 'settings/haptics_setting.dart';
+import 'settings/heart_max.dart';
 import 'settings/offline_maps_row.dart';
 import 'settings/setting_rows.dart';
 import 'setup_screen.dart';
@@ -113,18 +114,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           child: ListView(
             padding: Space.screen.copyWith(top: Space.lg),
             children: [
-              SettingsGroup(
-                title: 'YOU',
-                children: [
-                  ListRow(
-                    subtitleLines: 6,
-                    leading: const Icon(Icons.badge_outlined),
-                    title: 'Name',
-                    subtitle: s.displayName.isEmpty ? 'Not set. Friends see it next to you on the map.' : s.displayName,
-                    onTap: _editName,
-                  ),
-                ],
-              ),
+              // Most looked-for first: is the recording safe, then the
+              // switches changed mid-trip, then the rarer things.
               SettingsGroup(
                 title: 'RECORDING',
                 children: [
@@ -139,8 +130,177 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ],
               ),
               SettingsGroup(
+                title: 'UNITS AND VIBRATION',
+                children: [
+                  SwitchRow(
+                    icon: Icons.speed,
+                    title: 'Miles and mph',
+                    subtitle: 'Speeds in mph and distances in miles. Heights stay in metres.',
+                    value: s.useMiles,
+                    onChanged: (v) async {
+                      await s.setUseMiles(v);
+                      // Every screen that shows a speed or a distance, built or kept alive.
+                      void rebuild(Element e) {
+                        e.markNeedsBuild();
+                        e.visitChildren(rebuild);
+                      }
+
+                      WidgetsBinding.instance.rootElement?.visitChildren(rebuild);
+                    },
+                  ),
+                  SwitchRow(
+                    icon: Icons.vibration,
+                    title: 'Vibration',
+                    subtitle: 'A double buzz when you board a lift or start a run, and a tick on buttons',
+                    value: s.hapticsEnabled,
+                    onChanged: (v) => setHapticsEnabled(s, v),
+                  ),
+                ],
+              ),
+              SettingsGroup(
+                title: 'LIFTS AND WEATHER',
+                footnote: 'Both are asked only while the app is on screen. Lift status is unofficial: the signs and '
+                    'lift staff on the mountain are what counts.',
+                children: [
+                  SwitchRow(
+                    icon: Icons.rule,
+                    title: 'Open lifts and pistes',
+                    subtitle: 'Three Valleys: closed ones are barred on the map, and a tap shows hours. '
+                        'Sends no position.',
+                    value: s.slopeStatusEnabled,
+                    onChanged: s.setSlopeStatusEnabled,
+                  ),
+                  SwitchRow(
+                    icon: Icons.cloud_outlined,
+                    title: 'Mountain weather',
+                    subtitle: 'Conditions on the Track screen. Sends the ski area\'s position, rounded to about 1 km, '
+                        'to Open-Meteo.',
+                    value: s.weatherEnabled,
+                    onChanged: s.setWeatherEnabled,
+                  ),
+                ],
+              ),
+              SettingsGroup(
+                title: 'HEALTH',
+                footnote: 'Stays on this phone: heart rate is read, ski days are written, nothing is sent anywhere.',
+                children: [
+                  SwitchRow(
+                    icon: Icons.favorite_border,
+                    title: healthStoreName,
+                    subtitle: 'Heart rate from your watch on each day and run, once the watch\'s own app has synced. '
+                        'Each ski day is saved there as a workout.',
+                    value: s.healthEnabled,
+                    onChanged: (v) async {
+                      if (!v) {
+                        await s.setHealthEnabled(false);
+                        return;
+                      }
+                      final ok = await App.instance.health.connect();
+                      if (ok) {
+                        await s.setHealthEnabled(true);
+                      } else if (context.mounted) {
+                        showSnack(context, App.instance.health.problem ?? 'Could not connect to the health data.');
+                      }
+                    },
+                  ),
+                  if (s.healthEnabled)
+                    ListRow(
+                      subtitleLines: 6,
+                      leading: const Icon(Icons.monitor_heart_outlined),
+                      title: 'Maximum heart rate',
+                      subtitle: heartMaxSummary(),
+                      onTap: () => showHeartMaxSheet(context),
+                    ),
+                ],
+              ),
+              // Saving maps (and pistes) belongs to OfflineMapsScreen; map
+              // style and the piste overlay to the map's own layers sheet.
+              SettingsGroup(
+                title: 'MAP',
+                footnote: 'Map style and the piste overlay are under the layers button on the map.',
+                children: [
+                  SwitchRow(
+                    icon: Icons.auto_awesome_outlined,
+                    title: 'Piste maps as you go',
+                    subtitle: 'Opening the map in a ski area that is not saved yet saves it by itself: '
+                        'pistes, lifts and relief, about 10 MB.',
+                    value: s.autoPisteMaps,
+                    onChanged: s.setAutoPisteMaps,
+                  ),
+                  const OfflineMapsRow(),
+                ],
+              ),
+              SettingsGroup(
+                title: 'DIRECTIONS',
+                footnote: 'Worked out on this phone from the saved piste map; nothing is sent. Times are estimates, '
+                    'and lift hours are unofficial.',
+                children: [
+                  SwitchRow(
+                    icon: Icons.spa_outlined,
+                    title: 'Prefer the easiest way',
+                    subtitle: 'Greens and blues over reds and blacks, when the easier way is worth it. '
+                        'The meet-up\'s "leave by" goes the same way.',
+                    value: s.routeEasy,
+                    onChanged: s.setRouteEasy,
+                  ),
+                  SwitchRow(
+                    icon: Icons.block_rounded,
+                    title: 'Avoid blacks',
+                    subtitle: 'No black or expert runs, unless there is no other way (then it says so)',
+                    value: s.routeAvoidBlack,
+                    onChanged: s.setRouteAvoidBlack,
+                  ),
+                  SwitchRow(
+                    icon: Icons.vibration,
+                    title: 'Tick at each step',
+                    subtitle: 'A short buzz when guidance moves on to the next piste or lift',
+                    value: s.routeStepHaptics,
+                    onChanged: s.setRouteStepHaptics,
+                  ),
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.home_outlined),
+                    title: 'Home',
+                    subtitle: s.home == null
+                        ? 'Not set. Press and hold your chalet on the map, then "Save as home".'
+                        : 'Saved: one tap in Where to?, and a warning while recording when the last lift home closes soon',
+                    trailing: s.home == null
+                        ? null
+                        : IconButton(
+                            tooltip: 'Forget home',
+                            constraints: const BoxConstraints(minWidth: Sizes.tap, minHeight: Sizes.tap),
+                            icon: const Icon(Icons.close, color: AppColors.textDim),
+                            onPressed: () async {
+                              final ok = await confirm(context,
+                                  title: 'Forget home?',
+                                  message: 'Directions home and the warning before the last lift go with it.',
+                                  action: 'Forget');
+                              if (ok) await s.setHome(null);
+                            },
+                          ),
+                    chevron: false,
+                  ),
+                  if (s.routeRecents.isNotEmpty)
+                    ListRow(
+                      subtitleLines: 6,
+                      leading: const Icon(Icons.history_rounded),
+                      title: 'Recent places',
+                      subtitle: '${s.routeRecents.length} kept on this phone for Where to?',
+                      trailing: TextButton(onPressed: s.clearRouteRecents, child: const Text('Clear')),
+                      chevron: false,
+                    ),
+                ],
+              ),
+              SettingsGroup(
                 title: 'FRIENDS',
                 children: [
+                  ListRow(
+                    subtitleLines: 6,
+                    leading: const Icon(Icons.badge_outlined),
+                    title: 'Name',
+                    subtitle: s.displayName.isEmpty ? 'Not set. Friends see it next to you on the map.' : s.displayName,
+                    onTap: _editName,
+                  ),
                   SwitchRow(
                     icon: Icons.share_location,
                     title: 'Share my position',
@@ -159,39 +319,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   ),
                 ],
               ),
-              // Saving maps (and pistes) belongs to OfflineMapsScreen; map
-              // style and the piste overlay to the map's own layers sheet.
-              const SettingsGroup(
-                title: 'MAP',
-                footnote: 'Map style and the piste overlay are under the layers button on the map.',
-                children: [OfflineMapsRow()],
-              ),
-              SettingsGroup(
-                title: 'DISPLAY AND FEEL',
-                children: [
-                  SwitchRow(
-                    icon: Icons.cloud_outlined,
-                    title: 'Mountain weather',
-                    subtitle: 'Conditions on the Track screen. Sends the ski area\'s position, rounded to about 1 km, '
-                        'to Open-Meteo.',
-                    value: s.weatherEnabled,
-                    onChanged: s.setWeatherEnabled,
-                  ),
-                  SwitchRow(
-                    icon: Icons.vibration,
-                    title: 'Vibration',
-                    subtitle: 'A double buzz when you board a lift or start a run, and a tick on buttons',
-                    value: s.hapticsEnabled,
-                    onChanged: (v) => setHapticsEnabled(s, v),
-                  ),
-                  // UNITS GO HERE: a ListRow whose subtitle is the current
-                  // choice (metric / imperial) and whose onTap opens a sheet.
-                ],
-              ),
               const _DataSection(),
               SettingsGroup(
                 title: 'ABOUT',
-                footnote: 'Your recorded days stay on this phone until you export them yourself.',
                 children: [
                   ListRow(
                     subtitleLines: 6,
@@ -398,6 +528,8 @@ class _DataSectionState extends State<_DataSection> {
   Widget build(BuildContext context) {
     return SettingsGroup(
       title: 'YOUR DATA',
+      footnote: 'Your days are kept only on this phone. Export them now and then, so a lost or broken phone '
+          'does not take the trip with it.',
       children: [
         ListRow(
           subtitleLines: 6,

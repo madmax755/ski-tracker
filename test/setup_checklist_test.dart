@@ -8,6 +8,7 @@ import 'package:skitracker/core/device_guidance.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/services/diagnostics.dart';
 import 'package:skitracker/services/permissions.dart';
+import 'package:skitracker/ui/setup/check_card.dart';
 import 'package:skitracker/ui/setup/checklist.dart';
 import 'package:skitracker/ui/setup/interruptions.dart';
 import 'package:skitracker/ui/setup_screen.dart';
@@ -272,6 +273,13 @@ void main() {
       expect(find.text('NOT READY YET'), findsOneWidget);
       expect(find.text('2 things to fix'), findsOneWidget);
       expect(find.text('2 OF 4'), findsOneWidget);
+      // The bar's colours are named, with how many of each.
+      expect(find.text('2 SET'), findsOneWidget);
+      expect(find.text('2 TO FIX'), findsOneWidget);
+      expect(find.text('2 BY HAND'), findsOneWidget);
+      // What is left to do comes before what is already set.
+      final cards = tester.widgetList<CheckCard>(find.byType(CheckCard, skipOffstage: false)).map((c) => c.item.id);
+      expect(cards.take(2), ['notifications', 'battery']);
 
       await reveal(tester, find.text('Allow notifications'));
       await tester.tap(find.text('Allow notifications'));

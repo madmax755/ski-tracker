@@ -3,11 +3,23 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
+import '../../core/heart_zones.dart';
 import '../../core/motion_classifier.dart';
+import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'day_style.dart';
 import 'run_chart.dart';
+
+/// The hardest heart-rate zone reached on [run]; null without a maximum
+/// heart rate or a watch.
+HeartZone? _topZone(Segment run) {
+  final app = App.instance;
+  final max = app.settings.heartMax;
+  if (max == null || !app.health.enabled) return null;
+  final series = app.health.dayOf(dayKey(DateTime.fromMillisecondsSinceEpoch(run.startTime)));
+  return zoneTimes(series, run.startTime, run.endTime, max).top;
+}
 
 String _clock(int ms) => DateFormat('HH:mm').format(DateTime.fromMillisecondsSinceEpoch(ms));
 
@@ -64,8 +76,8 @@ class RunCard extends StatelessWidget {
     if (name != null) label.write(', $name');
     if (colour.isNotEmpty) label.write(', $colour piste');
     label.write(', started ${_clock(run.startTime)}, ${formatShortDuration(run.movingMs)}, '
-        '${formatMetres(run.verticalDropM)} metres vertical, ${formatKm(run.distanceM)} kilometres, '
-        'top speed ${formatKmh(run.maxSpeed)}, average ${formatKmh(run.avgSpeed)} kilometres per hour');
+        '${formatMetres(run.verticalDropM)} metres vertical, ${formatDistance(run.distanceM)} $distanceUnitSpoken, '
+        'top speed ${formatSpeed(run.maxSpeed)}, average ${formatSpeed(run.avgSpeed)} $speedUnitSpoken');
     for (final b in bestOf) {
       label.write(', ${b.text.toLowerCase()} run of the day');
     }
@@ -96,29 +108,44 @@ class RunCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            IconDisc(text: '$number', color: AppColors.skiing, size: 38),
-                            const SizedBox(width: Space.md),
-                            if (colour.isNotEmpty) ...[
-                              DifficultyDot(run.difficulty),
-                              const SizedBox(width: Space.sm),
+                        LayoutBuilder(builder: (context, box) {
+                          // When it started: beside the name, or under it on
+                          // a narrow card so the name keeps its room.
+                          final beside = box.maxWidth / ReadoutScale.of(context) >= 330;
+                          final clock = Text(_clock(run.startTime), maxLines: 1, style: monoStyle(size: 13, color: AppColors.textDim));
+                          final title = Text(name ?? 'Run $number',
+                              maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(height: 1.2));
+                          return Row(
+                            children: [
+                              IconDisc(text: '$number', color: AppColors.skiing, size: 38),
+                              const SizedBox(width: Space.md),
+                              if (colour.isNotEmpty) ...[
+                                DifficultyDot(run.difficulty),
+                                const SizedBox(width: Space.sm),
+                              ],
+                              Expanded(
+                                child: beside
+                                    ? title
+                                    : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [title, clock]),
+                              ),
+                              if (beside) ...[
+                                const SizedBox(width: Space.sm),
+                                clock,
+                              ],
+                              const SizedBox(width: Space.xs),
+                              AnimatedRotation(
+                                turns: selected ? 0.5 : 0,
+                                duration: Motion.of(context),
+                                curve: Motion.standard,
+                                child: const Icon(Icons.expand_more, size: Sizes.icon, color: AppColors.textDim),
+                              ),
                             ],
-                            Expanded(
-                              child: Text(name ?? 'Run $number',
-                                  maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(height: 1.2)),
-                            ),
-                            const SizedBox(width: Space.sm),
-                            AnimatedRotation(
-                              turns: selected ? 0.5 : 0,
-                              duration: Motion.of(context),
-                              curve: Motion.standard,
-                              child: const Icon(Icons.expand_more, size: Sizes.icon, color: AppColors.textDim),
-                            ),
-                          ],
-                        ),
+                          );
+                        }),
                         const SizedBox(height: Space.md),
-                        _stats(context),
+                        // The four numbers runs are compared by; the rest
+                        // is in the detail.
+                        _RunFigures(run),
                         if (bestOf.isNotEmpty) ...[
                           const SizedBox(height: Space.md),
                           Wrap(
@@ -135,24 +162,70 @@ class RunCard extends StatelessWidget {
             ),
             EaseSize(
               onEnd: selected ? onOpened : null,
-              child: selected ? _detail(context) : const SizedBox(width: double.infinity),
+              child: selected
+                  ? RunDetail(
+                      run: run, profile: profile(), scrub: scrub, flatStart: flatStart, onShowOnMap: onShowOnMap, showAverage: true)
+                  : const SizedBox(width: double.infinity),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  /// The numbers of the run, three to a row (two when the card is narrow
-  /// or the text large).
-  Widget _stats(BuildContext context) {
+/// The four numbers runs are compared by, on one line (two on a narrow card).
+class _RunFigures extends StatelessWidget {
+  final Segment run;
+  const _RunFigures(this.run);
+
+  @override
+  Widget build(BuildContext context) {
     const size = StatSize.compact;
     final cells = <Widget>[
       InlineStat(label: 'Vertical', value: formatMetres(run.verticalDropM), unit: 'm', size: size),
-      InlineStat(label: 'Distance', value: formatKm(run.distanceM), unit: 'km', size: size),
+      InlineStat(label: 'Top speed', value: formatSpeed(run.maxSpeed), unit: speedUnit, color: speedColor(run.maxSpeed), size: size),
+      InlineStat(label: 'Distance', value: formatDistance(run.distanceM), unit: distanceUnit, size: size),
       InlineStat(label: 'Time', value: formatShortDuration(run.movingMs), size: size),
-      InlineStat(label: 'Max speed', value: formatKmh(run.maxSpeed), unit: 'km/h', color: speedColor(run.maxSpeed), size: size),
-      InlineStat(label: 'Avg speed', value: formatKmh(run.avgSpeed), unit: 'km/h', size: size),
+    ];
+    return LayoutBuilder(builder: (context, box) {
+      final columns = box.maxWidth / ReadoutScale.of(context) >= 330 ? 4 : 2;
+      return Column(
+        children: [
+          for (int i = 0; i < cells.length; i += columns) ...[
+            if (i > 0) const SizedBox(height: Space.sm + 2),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (int c = 0; c < columns; c++) ...[
+                  if (c > 0) const SizedBox(width: Space.sm),
+                  Expanded(flex: c == 1 && columns == 4 ? 6 : 5, child: cells[i + c]),
+                ],
+              ],
+            ),
+          ],
+        ],
+      );
+    });
+  }
+}
+
+/// The numbers of a run. Also on the Track screen, for the run just skied.
+class RunStats extends StatelessWidget {
+  final Segment run;
+  const RunStats(this.run, {super.key});
+
+  /// The numbers of the run, three to a row (two when the card is narrow
+  /// or the text large).
+  @override
+  Widget build(BuildContext context) {
+    const size = StatSize.compact;
+    final cells = <Widget>[
+      InlineStat(label: 'Vertical', value: formatMetres(run.verticalDropM), unit: 'm', size: size),
+      InlineStat(label: 'Distance', value: formatDistance(run.distanceM), unit: distanceUnit, size: size),
+      InlineStat(label: 'Time', value: formatShortDuration(run.movingMs), size: size),
+      InlineStat(label: 'Max speed', value: formatSpeed(run.maxSpeed), unit: speedUnit, color: speedColor(run.maxSpeed), size: size),
+      InlineStat(label: 'Avg speed', value: formatSpeed(run.avgSpeed), unit: speedUnit, size: size),
       InlineStat(label: 'Start', value: _clock(run.startTime), size: size),
     ];
     return LayoutBuilder(
@@ -177,18 +250,46 @@ class RunCard extends StatelessWidget {
       },
     );
   }
+}
 
-  Widget _detail(BuildContext context) {
-    final p = profile();
+/// The chart and the finer facts of a run.
+class RunDetail extends StatelessWidget {
+  final Segment run;
+  final SegmentProfile profile;
+  final ValueNotifier<int?> scrub;
+  final int flatStart;
+  final VoidCallback? onShowOnMap;
+
+  /// Space around it; the Day card's own by default.
+  final EdgeInsets padding;
+
+  /// Name the average speed among the facts (where no [RunStats] above does).
+  final bool showAverage;
+  const RunDetail({
+    super.key,
+    required this.run,
+    required this.profile,
+    required this.scrub,
+    required this.flatStart,
+    this.onShowOnMap,
+    this.padding = const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.md),
+    this.showAverage = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = profile;
     final stopped = run.durationMs - run.movingMs;
     final facts = [
       (label: 'From', value: '${formatMetres(run.startAlt)} m to ${formatMetres(run.endAlt)} m'),
-      (label: 'Top speed at', value: '${(p.topSpeedDistance / 1000).toStringAsFixed(1)} km'),
+      (label: 'Top speed at', value: '${formatDistance(p.topSpeedDistance)} $distanceUnit'),
+      if (showAverage) (label: 'Average', value: '${formatSpeed(run.avgSpeed)} $speedUnit'),
       (label: 'Average slope', value: '${(p.gradient * 100).round()} %'),
       if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
+      if (_topZone(run) case final z?) (label: 'Top zone', value: z.label),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.md, 0, Space.md, Space.md),
+      padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

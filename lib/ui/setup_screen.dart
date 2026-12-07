@@ -133,6 +133,11 @@ class _ChecklistView extends StatelessWidget {
     final required = list.checks.where((c) => !c.optional).toList();
     final requiredDone = required.where((c) => c.state == CheckState.done).length;
     final manualDone = list.manual.where((c) => c.state == CheckState.done).length;
+    final open = [
+      ...list.checks.where((c) => c.state == CheckState.needsAction),
+      ...list.checks.where((c) => c.state != CheckState.needsAction && c.state != CheckState.done),
+    ];
+    final done = list.checks.where((c) => c.state == CheckState.done).toList();
     final g = list.guidance;
     final phone = device.android
         ? (g.maker == 'Android' ? 'ON THIS PHONE' : 'ON YOUR ${g.maker.toUpperCase()}')
@@ -154,8 +159,14 @@ class _ChecklistView extends StatelessWidget {
         _SummaryPanel(list: list, interrupted: interruptions != null),
         const SizedBox(height: Space.xl),
         SectionHeader('CHECKED BY THE APP', trailing: '$requiredDone OF ${required.length}'),
-        for (final c in list.checks) ...[
+        // What is left to do first, each with its button; what is already
+        // set below, together in one quiet card.
+        for (final c in open) ...[
           CheckCard(item: c, busy: fixing == c.id, onFix: fixing == null ? () => onFix(c) : null),
+          const SizedBox(height: Space.sm + 2),
+        ],
+        if (done.isNotEmpty) ...[
+          _DoneChecks(items: done),
           const SizedBox(height: Space.sm + 2),
         ],
         const SizedBox(height: Space.lg - 2),
@@ -291,8 +302,89 @@ class _SummaryPanel extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(height: Space.sm),
+            _Legend(segments: segments),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// What the colours of the bar stand for, with how many of each: "4 SET ·
+/// 2 TO FIX · 2 BY HAND". Only the colours in the bar are named.
+class _Legend extends StatelessWidget {
+  final List<CheckState> segments;
+  const _Legend({required this.segments});
+
+  @override
+  Widget build(BuildContext context) {
+    final done = segments.where((s) => s == CheckState.done).length;
+    final toFix = segments.where((s) => s == CheckState.needsAction).length;
+    final rest = segments.length - done - toFix;
+    final style = DefaultTextStyle.of(context).style.merge(AppType.monoLabel).copyWith(letterSpacing: 1.2);
+    Widget key(Color color, String text) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+                width: 8, height: 8, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4))),
+            const SizedBox(width: Space.xs + 2),
+            Text(text, style: style),
+          ],
+        );
+    return ExcludeSemantics(
+      child: Wrap(
+        spacing: Space.md,
+        runSpacing: Space.xs,
+        children: [
+          if (done > 0) key(AppColors.start, '$done SET'),
+          if (toFix > 0) key(AppColors.warning, '$toFix TO FIX'),
+          if (rest > 0) key(AppColors.textFaint, '$rest BY HAND'),
+        ],
+      ),
+    );
+  }
+}
+
+/// The checks that are already as they should be, as one quiet card: a tick,
+/// what is set, and what it does for the recording.
+class _DoneChecks extends StatelessWidget {
+  final List<CheckItem> items;
+  const _DoneChecks({required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    final base = DefaultTextStyle.of(context).style;
+    return SurfaceCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Column(
+        children: [
+          for (int i = 0; i < items.length; i++) ...[
+            if (i > 0) const Hairline(indent: 38),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.md),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Same column as the cards above, so the titles line up.
+                  Semantics(label: 'Done', child: const Icon(Icons.check_circle, color: AppColors.start, size: 26)),
+                  const SizedBox(width: Space.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(items[i].title, style: base.merge(AppType.heading).copyWith(fontSize: 16)),
+                        const SizedBox(height: Space.xxs),
+                        Text(items[i].protects, style: base.merge(AppType.caption).copyWith(fontSize: 14)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

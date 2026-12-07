@@ -3,7 +3,7 @@
 #
 #   build_name    X.Y.Z (versionName / CFBundleShortVersionString)
 #   build_number  X*10000 + Y*100 + Z (versionCode before Flutter's --split-per-abi offset;
-#                 arm64 becomes build_number*1000 + 2)
+#                 arm64 becomes 2*1000 + build_number)
 #   release_tag   vX.Y.Z when this run should publish a GitHub Release, otherwise empty
 #
 # The version comes from RELEASE_TAG if set (a pushed v* tag or the workflow_dispatch input),

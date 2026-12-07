@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/season.dart';
+import 'package:skitracker/ui/history/trip_panel.dart';
 
 DayEntry day(int key, {int runs = 5, double vert = 3000, double dist = 15000, double top = 20, double alt = 2800}) => DayEntry(
       key,
@@ -147,5 +148,43 @@ void main() {
     expect(by[RecordKind.runs]!.value, 12);
     expect(by[RecordKind.distance]!.day, 20260214);
     expect(personalRecords(const []), isEmpty);
+  });
+
+  group('trip', () {
+    test('ski days with a rest day between still make one trip', () {
+      final t = latestTrip([
+        day(20261207),
+        day(20261205),
+        day(20261204),
+        // Three days off: the weekend before is another trip.
+        day(20261130),
+        day(20261129),
+      ], today: 20261208)!;
+      expect([for (final e in t.days) e.day], [20261204, 20261205, 20261207]);
+      expect(t.span, 4);
+      expect(t.current, isTrue);
+      expect(t.totals.days, 3);
+      expect(tripRange(t), '4–7 DEC');
+    });
+
+    test('a test walk does not count, nor does a lone day', () {
+      expect(latestTrip([day(20261205)], today: 20261205), isNull);
+      // The walk on the 6th is no ski day, so the 5th stands alone.
+      expect(latestTrip([day(20261206, runs: 0), day(20261205), day(20261201)], today: 20261206), isNull);
+    });
+
+    test('a trip that ended a while ago is the last one, not this one', () {
+      final t = latestTrip([day(20260215), day(20260214)], today: 20260301)!;
+      expect(t.current, isFalse);
+      expect(tripRange(t), '14–15 FEB');
+    });
+
+    test('across a month end, and kept to the last two weeks', () {
+      expect(tripRange(latestTrip([day(20261201), day(20261130)], today: 20261201)!), '30 NOV – 1 DEC');
+      final daily = [for (int d = 1; d <= 25; d++) day(20270100 + d)];
+      final t = latestTrip(daily, today: 20270125)!;
+      expect(t.days.first.day, 20270112);
+      expect(t.span, 14);
+    });
   });
 }

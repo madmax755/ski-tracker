@@ -1,14 +1,23 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skitracker/core/day_import.dart';
 import 'package:skitracker/core/day_profile.dart';
 import 'package:skitracker/core/format.dart';
+import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/main.dart';
+import 'package:skitracker/services/app.dart';
+import 'package:skitracker/services/health_service.dart';
+import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/day/day_chart.dart';
+import 'package:skitracker/ui/day/day_map_screen.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
+import 'package:skitracker/ui/day/segment_cards.dart';
 import 'package:skitracker/ui/day/share_card.dart';
 import 'package:skitracker/ui/day_screen.dart';
 import 'package:skitracker/ui/history/history_widgets.dart';
@@ -31,6 +40,75 @@ Future<ShotApp> _app(WidgetTester tester) async {
   return s;
 }
 
+/// A few pistes of the area starred, as after a week of rating them.
+void rateSomePistes(App app) {
+  for (final (name, stars) in const [
+    ('Jerusalem', 5),
+    ('Léo Lacroix', 5),
+    ('Petit Creux', 4),
+    ('Biolley', 3),
+    ('Combe Saulire', 4),
+    ('Lac Creux', 2),
+  ]) {
+    app.ratings.rate(name, 45.40, 6.60, stars);
+  }
+}
+
+/// A watch that recorded [day]: calm on lifts, working on the runs, harder
+/// the faster they went.
+class _Watch implements HealthBackend {
+  final List<(int, num)> samples;
+  _Watch(this.samples);
+
+  factory _Watch.of(DayAnalysis day) {
+    final out = <(int, num)>[];
+    double bpm = 92;
+    for (final a in day.sessions) {
+      int next = 0, last = a.points.isEmpty ? 0 : a.points.first.t;
+      for (int i = 0; i < a.points.length; i++) {
+        final p = a.points[i];
+        // Settles with time, however far apart the fixes are.
+        final pull = 1 - math.pow(0.92, (p.t - last) / 1000);
+        last = p.t;
+        final seg = a.segments.where((s) => i >= s.startIndex && i <= s.endIndex).firstOrNull;
+        final target = switch (seg?.type) {
+          // A stop inside a run (lunch) rests the heart too.
+          SegmentType.run when a.speed[i] > 1.5 => 128 + a.speed[i] * 1.6,
+          SegmentType.lift => 104.0,
+          _ => 84.0,
+        };
+        bpm += (target - bpm) * pull;
+        if (p.t >= next) {
+          out.add((p.t, bpm));
+          next = p.t + 10000;
+        }
+      }
+    }
+    return _Watch(out);
+  }
+
+  @override
+  Future<bool> available() async => true;
+  @override
+  Future<bool> requestAccess() async => true;
+  @override
+  Future<List<(int, num)>> heartRate(DateTime from, DateTime to) async => samples;
+  @override
+  Future<bool> writeWorkout(SkiWorkout w) async => false;
+}
+
+/// [s] with the health link on and a watch that recorded [day].
+Future<void> _wearWatch(WidgetTester tester, ShotApp s, DayAnalysis day) async {
+  final a = s.app;
+  final dir = Directory.systemTemp.createTempSync('ski-heart-');
+  addTearDown(() => dir.deleteSync(recursive: true));
+  App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
+      ratings: a.ratings, health: HealthService(dir, backend: _Watch.of(day), enabled: true));
+}
+
+/// A run's card by its name (the pistes list names the pistes too).
+Finder _run(String name) => find.descendant(of: find.byType(RunCard), matching: find.text(name));
+
 void main() {
   testWidgets('history: empty, first days, several seasons', (tester) async {
     shotPhone(tester);
@@ -50,10 +128,17 @@ void main() {
     // The very first day: no records, nothing to compare with.
     await show([DayRow(20261205, 1000, 0, 0, syntheticDayAnalysis().stats)], 'history_one_day');
 
+    rateSomePistes(s.app);
     await show(seasonsOfDays(), 'history');
+    await tester.tap(find.text('Top speed'));
+    await shot(tester, 'history_trip_speed');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -620));
+    await shot(tester, 'history_season');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+    await shot(tester, 'history_bests');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -620));
     await shot(tester, 'history_months');
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -1500));
     await shot(tester, 'history_last_season');
   }, skip: skipShots != null);
 
@@ -63,16 +148,51 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final s = await _app(tester);
     s.db.days = seasonsOfDays();
+    rateSomePistes(s.app);
     // On its own: the Track tab is not this file's business.
     final reload = ValueNotifier(0);
     addTearDown(reload.dispose);
     await pumpShot(tester, Scaffold(body: HistoryScreen(reload: reload)));
     await shot(tester, 'history_small');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -520));
+    await shot(tester, 'history_small_trip');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -520));
+    await shot(tester, 'history_small_season');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -1000));
     await shot(tester, 'history_small_bests');
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -420));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
     await shot(tester, 'history_small_days');
   }, skip: skipShots != null);
+
+  for (final small in [false, true]) {
+    testWidgets('history: a week away${small ? ' (small phone, large text)' : ''}', (tester) async {
+      if (small) {
+        shotPhone(tester, size: const Size(320, 568));
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      } else {
+        shotPhone(tester);
+      }
+      final s = await _app(tester);
+      // Six days on snow ending yesterday, a rest day in the middle, and a
+      // weekend the month before.
+      final now = DateTime.now();
+      int ago(int d) => dayKey(DateTime(now.year, now.month, now.day - d));
+      s.db.days = [
+        for (final (d, size, top) in const [
+          (1, 0.62, 23.4), (2, 0.48, 22.0), (3, 0.85, 25.3), (5, 0.40, 20.6), (6, 0.55, 21.8), (7, 0.22, 17.9),
+          (30, 0.35, 19.0), (31, 0.30, 18.2),
+        ])
+          DayRow(ago(d), 9000, 0, 0, statsOf(size, top: top)),
+      ];
+      final reload = ValueNotifier(0);
+      addTearDown(reload.dispose);
+      await pumpShot(tester, Scaffold(body: HistoryScreen(reload: reload)));
+      await shot(tester, 'history_week${small ? '_small' : ''}');
+      await tester.tap(find.text('Distance'));
+      await shot(tester, 'history_week_distance${small ? '_small' : ''}');
+    }, skip: skipShots != null);
+  }
 
   testWidgets('history: days being recomputed', (tester) async {
     shotPhone(tester, size: const Size(412, 480));
@@ -173,9 +293,9 @@ void main() {
     await shot(tester, 'day_runs');
 
     // Open a run: its own profile, and the highlight bar under the map.
-    await tester.ensureVisible(find.text('Léo Lacroix'));
+    await tester.ensureVisible(_run('Léo Lacroix'));
     await tester.pump();
-    await tester.tap(find.text('Léo Lacroix'));
+    await tester.tap(_run('Léo Lacroix'));
     await shot(tester, 'day_run_detail');
     final run = tester.getRect(find.byType(RunChart));
     final g2 = await tester.startGesture(run.centerLeft + const Offset(60, 0));
@@ -191,6 +311,86 @@ void main() {
     await shot(tester, 'day_map_full');
     await tester.tap(find.byTooltip('Next run or lift'));
     await shot(tester, 'day_map_full_next');
+    // Nothing picked: the whole day's track over pistes that step back.
+    tester.widget<DayMapScreen>(find.byType(DayMapScreen)).onSelect(null);
+    await tester.pump();
+    await shot(tester, 'day_map_whole');
+  }, skip: skipShots != null);
+
+  testWidgets('day screen: the recordings of the day', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester);
+    final day = named(syntheticDayAnalysis());
+    s.tracking.day = day;
+    final first = day.sessions.first.points.first.t, last = day.sessions.first.points.last.t;
+    s.db.spans = [
+      StoredSpan(1, first, last, day.sessions.first.points.length),
+      StoredSpan(2, last + 5400000, last + 5520000, 37),
+    ];
+    await pumpShot(tester, DayScreen(day: day.day));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Recordings'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shot(tester, 'day_recordings');
+  }, skip: skipShots != null);
+
+  testWidgets('day screen: with a watch, pistes rated', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester);
+    final day = named(syntheticDayAnalysis());
+    s.tracking.day = day;
+    await _wearWatch(tester, s, day);
+    final at = day.sessions.first.points.first;
+    await tester.runAsync(() => App.instance.ratings.rate('Léo Lacroix', at.lat, at.lon, 5));
+    await pumpShot(tester, DayScreen(day: day.day));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -560));
+    await shot(tester, 'day_heart_chart');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -560));
+    await shot(tester, 'day_compare');
+    await tester.tap(find.text('Top speed'));
+    await shot(tester, 'day_compare_speed');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -420));
+    await shot(tester, 'day_pistes');
+  }, skip: skipShots != null);
+
+  testWidgets('day screen: heart-rate zones', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester);
+    final day = named(syntheticDayAnalysis());
+    s.tracking.day = day;
+    await _wearWatch(tester, s, day);
+    await tester.runAsync(() => s.app.settings.setHeartAge(40));
+    await pumpShot(tester, DayScreen(day: day.day));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -560));
+    await shot(tester, 'day_zones_chart');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await shot(tester, 'day_zones');
+    await tester.ensureVisible(_run('Léo Lacroix'));
+    await tester.pump();
+    await tester.tap(_run('Léo Lacroix'));
+    await shot(tester, 'day_zones_run');
+  }, skip: skipShots != null);
+
+  testWidgets('day screen: heart-rate zones, small phone, large text', (tester) async {
+    shotPhone(tester, size: const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final s = await _app(tester);
+    s.tracking.day = named(syntheticDayAnalysis());
+    await _wearWatch(tester, s, s.tracking.day);
+    await tester.runAsync(() => s.app.settings.setHeartMaxBpm(186));
+    await pumpShot(tester, DayScreen(day: s.tracking.day.day));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -640));
+    await shot(tester, 'day_zones_small_chart');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -480));
+    await shot(tester, 'day_zones_small');
   }, skip: skipShots != null);
 
   testWidgets('day screen: small phone, large text', (tester) async {
@@ -199,10 +399,17 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final s = await _app(tester);
     s.tracking.day = named(syntheticDayAnalysis());
+    await _wearWatch(tester, s, s.tracking.day);
     await pumpShot(tester, DayScreen(day: s.tracking.day.day));
     await shot(tester, 'day_small_top');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -640));
     await shot(tester, 'day_small_chart');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -480));
+    await shot(tester, 'day_small_heart');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -480));
+    await shot(tester, 'day_small_compare');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -480));
+    await shot(tester, 'day_small_pistes');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -480));
     await shot(tester, 'day_small_runs');
     await tester.ensureVisible(find.text('Jerusalem · Biolley'));

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'geo.dart';
 import 'motion_classifier.dart';
+import 'route_places.dart';
 import 'track_point.dart';
 
 enum MapWayKind { piste, lift }
@@ -49,7 +50,8 @@ class MapWay {
       );
 }
 
-/// Overpass QL for downhill pistes and lifts inside a bounding box.
+/// Overpass QL for downhill pistes and lifts inside a bounding box, and the
+/// named places there (villages, restaurants, huts: see [parsePlaces]).
 String overpassQuery({required double south, required double west, required double north, required double east}) {
   final bbox = '$south,$west,$north,$east';
   return '[out:json][timeout:90];'
@@ -58,6 +60,7 @@ String overpassQuery({required double south, required double west, required doub
       'way["aerialway"]($bbox);'
       // Funiculars are railways in OpenStreetMap, not aerialways.
       'way["railway"="funicular"]($bbox);'
+      '${placeStatements(bbox)}'
       ');'
       'out tags geom;';
 }
@@ -183,11 +186,27 @@ List<MapWay> parseOverpass(String body) {
   return out;
 }
 
-String encodeWays(List<MapWay> ways) => jsonEncode({'v': 1, 'ways': [for (final w in ways) w.toJson()]});
+/// The stored form of a piste map. [places] go in a key of their own that
+/// earlier versions do not read (and still read the ways beside it); null
+/// leaves the key out, which says "places not fetched".
+String encodeWays(List<MapWay> ways, {List<MapPlace>? places}) => jsonEncode({
+      'v': 1,
+      'ways': [for (final w in ways) w.toJson()],
+      if (places != null) 'places': [for (final p in places) p.toJson()],
+    });
 
 List<MapWay> decodeWays(String body) {
   final j = jsonDecode(body) as Map<String, dynamic>;
   return [for (final w in j['ways'] as List) MapWay.fromJson(w as Map<String, dynamic>)];
+}
+
+/// The places stored beside the ways; null when the file has none (saved
+/// before places were, or by an earlier version).
+List<MapPlace>? decodePlaces(String body) {
+  final j = jsonDecode(body);
+  final list = j is Map ? j['places'] : null;
+  if (list is! List) return null;
+  return [for (final e in list) ?MapPlace.fromJson(e)];
 }
 
 class _SegRef {

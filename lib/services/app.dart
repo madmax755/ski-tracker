@@ -6,13 +6,18 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../data/database.dart';
+import '../core/format.dart' as format;
 import '../data/settings.dart';
 import 'diagnostics.dart';
 import 'friends_service.dart';
+import 'health_service.dart';
 import 'piste_service.dart';
+import 'ratings.dart';
+import 'ski_router.dart';
 import 'recorder_link.dart';
 import 'tile_cache.dart';
 import 'tracking_service.dart';
+import 'slope_status_service.dart';
 import 'weather_service.dart';
 
 /// The app's long-lived objects, created once in main().
@@ -26,16 +31,22 @@ class App {
   final PisteService pistes;
   final Diagnostics diagnostics;
   final WeatherService weather;
+  final SlopeStatusService slopeStatus;
+  final RatingsService ratings;
+  final HealthService health;
 
   App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics,
-      this.weather);
+      this.weather, this.slopeStatus, this.ratings, this.health);
 
   /// Assemble an app from parts without touching any plugin (widget tests).
   @visibleForTesting
   App.forTesting(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes,
-      {WeatherService? weather})
+      {WeatherService? weather, SlopeStatusService? slopeStatus, RatingsService? ratings, HealthService? health})
       : diagnostics = Diagnostics(db, source: 'app'),
-        weather = weather ?? WeatherService(Directory.systemTemp, enabled: false) {
+        weather = weather ?? WeatherService(Directory.systemTemp, enabled: false),
+        slopeStatus = slopeStatus ?? SlopeStatusService(Directory.systemTemp, enabled: false),
+        ratings = ratings ?? RatingsService(Directory.systemTemp.createTempSync('ratings')),
+        health = health ?? HealthService(Directory.systemTemp, backend: const NoHealthBackend()) {
     instance = this;
   }
 
@@ -62,8 +73,29 @@ class App {
     final friends = FriendsService(settings, tracking);
     final weather = WeatherService(support, enabled: settings.weatherEnabled);
     settings.addListener(() => weather.enabled = settings.weatherEnabled);
-    final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather);
+    format.useMiles = settings.useMiles;
+    settings.addListener(() => format.useMiles = settings.useMiles);
+    final slopeStatus = SlopeStatusService(support, enabled: settings.slopeStatusEnabled);
+    settings.addListener(() => slopeStatus.enabled = settings.slopeStatusEnabled);
+    unawaited(slopeStatus.load());
+    final health = HealthService(support, enabled: settings.healthEnabled);
+    settings.addListener(() => health.enabled = settings.healthEnabled);
+    final ratings = RatingsService(support);
+    unawaited(ratings.load());
+    final app =
+        App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus, ratings, health);
     instance = app;
+    // A recording that has just stopped goes to the health store as a workout.
+    bool wasRecording = tracking.isRecording;
+    tracking.addListener(() {
+      final now = tracking.isRecording;
+      if (wasRecording && !now && health.enabled) {
+        unawaited(health.writeWorkouts(workoutsOf(tracking.todayAnalysis.sessions)));
+      }
+      // The day's runs, for the pace directions reckon with.
+      if (wasRecording && !now) unawaited(rememberPace());
+      wasRecording = now;
+    });
     // The forecast kept from last time, if any: no network here.
     unawaited(weather.load());
     // Piste names are a nicety: load them without holding up startup.

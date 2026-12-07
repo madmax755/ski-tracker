@@ -290,12 +290,31 @@ class TrackOnLines {
         p.sampledShare >= _machineSampledShare;
   }
 
+  /// A pass still going on at the newest fix counts for less than this.
+  static const int _underWayMs = 25000;
+
+  /// Whether [p] is a ride still under way: it reaches the newest fixes and
+  /// has so far looked like a machine, dead along the line at a speed the
+  /// lift can run at. Its climb is not asked for. In a cabin the altitude
+  /// swings by tens of metres for minutes on end, and what the screen says
+  /// in the meantime must not swing with it. Once the pass has ended it is
+  /// a ride by [isRide] alone, so nothing lasting rests on this.
+  bool _underWay(LinePass p) {
+    if (_pts.last.t - p.endTime > _underWayMs) return false;
+    if (p.alongM < minRideAlongM || p.durationMs < _minRideMs) return false;
+    if (p.speed < _minRideSpeed) return false;
+    if ((p.typicalSpeed > 0 ? p.typicalSpeed : p.speed) > _topSpeed(p.way)) return false;
+    if (p.lateralSpreadM > _machineSpreadM || p.sampledShare < _machineSampledShare) return false;
+    // Down a slope under the line, beyond anything the altitude is off by.
+    return p.gainM >= -(0.15 * p.alongM + 40);
+  }
+
   /// The rides on mapped lifts among the fixes from [from] on, in time order
   /// and without overlap worth speaking of. Nothing before [from] is looked at.
   List<LineRide> rides(List<double> altitude, {int from = 0}) {
     final kept = <LinePass>[];
     for (final p in passes(altitude, from: from, minAlongM: minRideAlongM)) {
-      if (!isRide(p)) continue;
+      if (!isRide(p) && !_underWay(p)) continue;
       if (kept.isNotEmpty) {
         // Lifts running side by side both match: keep the closer line.
         final q = kept.last;

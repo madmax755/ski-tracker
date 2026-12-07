@@ -70,11 +70,13 @@ void main() {
       await open(tester, prefs: {'displayName': 'Max'});
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
       const expected = [
-        'YOU', 'Name',
         'RECORDING', 'Background recording', 'Altitude',
-        'FRIENDS', 'Share my position', 'No group yet',
+        'UNITS AND VIBRATION', 'Miles and mph', 'Vibration',
+        'LIFTS AND WEATHER', 'Open lifts and pistes', 'Mountain weather',
+        'HEALTH', 'Health Connect',
         'MAP', 'Offline maps',
-        'DISPLAY AND FEEL', 'Mountain weather', 'Vibration',
+        'DIRECTIONS', 'Prefer the easiest way', 'Avoid blacks', 'Tick at each step', 'Home',
+        'FRIENDS', 'Name', 'Share my position', 'No group yet',
         'YOUR DATA', 'Export all days', 'Share diagnostics',
         'ABOUT', 'Ski Tracker', 'How it works', 'What leaves this phone', 'Map and data credits', 'Open-source licences',
         'Advanced',
@@ -98,9 +100,50 @@ void main() {
       }
     });
 
+    testWidgets('directions: the way preferred, home and recent places', (tester) async {
+      final app = await open(tester, prefs: {
+        'route.home': '{"lat":45.3,"lon":6.5,"name":"Home"}',
+        'route.recents': '[{"lat":45.31,"lon":6.53,"name":"Chalet du Bois"}]',
+      });
+      await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      for (final (title, read) in [
+        ('Prefer the easiest way', () => app.settings.routeEasy),
+        ('Avoid blacks', () => app.settings.routeAvoidBlack),
+      ]) {
+        expect(read(), isFalse);
+        await reveal(tester, switchOf(title));
+        await tester.tap(switchOf(title));
+        await settle(tester);
+        expect(read(), isTrue, reason: title);
+      }
+      expect(app.settings.routeStepHaptics, isTrue);
+      await reveal(tester, switchOf('Tick at each step'));
+      await tester.tap(switchOf('Tick at each step'));
+      await settle(tester);
+      expect(app.settings.routeStepHaptics, isFalse);
+
+      await reveal(tester, find.text('Recent places'));
+      expect(find.text('1 kept on this phone for Where to?'), findsOneWidget);
+      await tester.tap(find.text('Clear'));
+      await settle(tester);
+      expect(app.settings.routeRecents, isEmpty);
+      expect(find.text('Recent places'), findsNothing);
+
+      await reveal(tester, find.byTooltip('Forget home'));
+      await tester.tap(find.byTooltip('Forget home'));
+      await settle(tester);
+      expect(find.text('Forget home?'), findsOneWidget);
+      await tester.tap(find.text('Forget'));
+      await settle(tester);
+      expect(app.settings.home, isNull);
+      expect(find.textContaining('Save as home'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('name: shown, and changing it renames you for friends too', (tester) async {
       final app = await open(tester, prefs: {'displayName': 'Max'});
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      await reveal(tester, find.text('Name'));
       expect(find.text('Max'), findsOneWidget);
       await tester.tap(find.text('Name'));
       await settle(tester);
@@ -185,12 +228,14 @@ void main() {
     testWidgets('share my position: the switch asks the friends service', (tester) async {
       final app = await open(tester);
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      await reveal(tester, switchOf('Share my position'));
       expect(tester.widget<Switch>(switchOf('Share my position')).value, isTrue);
       await tester.tap(switchOf('Share my position'));
       await settle(tester);
       expect(app.friends.sharing, [false]);
       expect(app.settings.sharingEnabled, isFalse);
       // The whole row is the target, not only the switch.
+      await reveal(tester, find.text('Share my position'));
       await tester.tap(find.text('Share my position'));
       await settle(tester);
       expect(app.friends.sharing, [false, true]);
@@ -201,6 +246,7 @@ void main() {
       await open(tester, group: _creds);
       int opened = 0;
       await pumpScreen(tester, SettingsScreen(onOpenFriends: () => opened++), inScaffold: true);
+      await reveal(tester, find.text('Menuires crew'));
       expect(find.text('No group yet'), findsNothing);
       await tester.tap(find.text('Menuires crew'));
       await settle(tester);
@@ -287,6 +333,27 @@ void main() {
       expect(app.settings.weatherEnabled, isTrue);
     });
 
+    testWidgets('health: its own group says what it does and that nothing leaves the phone', (tester) async {
+      final app = await open(tester);
+      await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      await reveal(tester, switchOf('Health Connect'));
+      expect(find.textContaining('once the watch\'s own app has synced'), findsOneWidget);
+      expect(find.textContaining('saved there as a workout'), findsOneWidget);
+      expect(find.textContaining('nothing is sent anywhere'), findsOneWidget);
+      // No health store on this phone: it says why and stays off.
+      await tester.tap(switchOf('Health Connect'));
+      await settle(tester);
+      expect(app.settings.healthEnabled, isFalse);
+      expect(find.byType(SnackBar), findsOneWidget);
+      // Switching off needs nothing from the phone.
+      await tester.runAsync(() => app.settings.setHealthEnabled(true));
+      await tester.pump();
+      expect(tester.widget<Switch>(switchOf('Health Connect')).value, isTrue);
+      await tester.tap(switchOf('Health Connect'));
+      await settle(tester);
+      expect(app.settings.healthEnabled, isFalse);
+    });
+
     testWidgets('vibration: the switch turns haptics off and on, and is stored', (tester) async {
       final app = await open(tester);
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
@@ -323,6 +390,9 @@ void main() {
       expect(find.text('TO API.OPEN-METEO.COM'), findsOneWidget);
       expect(find.text('TO TILE.OPENSTREETMAP.ORG'), findsOneWidget);
       expect(find.text('You are not in a group: nothing is sent.'), findsOneWidget);
+      // Health data, and the way worked out for directions.
+      expect(find.text('STAYS ON THIS PHONE'), findsNWidgets(2));
+      expect(find.text('Directions'), findsOneWidget);
       await tester.tapAt(const Offset(200, 20));
       await settle(tester);
 
@@ -394,6 +464,19 @@ void main() {
         }
       });
 
+      test('the health store is listed last, as staying on the phone', () async {
+        final s = await load({});
+        final health = dataFlows(s).last;
+        expect(health.purpose, 'Health Connect');
+        expect(health.hosts, isEmpty);
+        expect(health.tells, contains('Heart rate is read'));
+        expect(health.tells, contains('written to it as a workout'));
+        expect(health.off, 'Switched off in Settings: nothing is read or written.');
+        await s.setHealthEnabled(true);
+        expect(dataFlows(s).last.off, 'Switch off "Health Connect" in Settings.');
+        expect(dataCredits(baseTileUrl: defaultBaseTileUrl).map((c) => c.credit), contains('Health Connect'));
+      });
+
       test('follows the settings: own servers, weather off, group and sharing', () async {
         final own = dataFlows(await load({
           'serverUrl': 'https://ski.example.org',
@@ -401,17 +484,18 @@ void main() {
           'weatherEnabled': false,
         }));
         expect(own.first.hosts, ['tiles.example.org']);
-        expect(own.last.hosts, ['ski.example.org']);
-        expect(own.last.off, 'You are not in a group: nothing is sent.');
+        DataFlow friends(List<DataFlow> flows) => flows.singleWhere((f) => f.purpose == 'Friends');
+        expect(friends(own).hosts, ['ski.example.org']);
+        expect(friends(own).off, 'You are not in a group: nothing is sent.');
         final weather = own.singleWhere((f) => f.purpose == 'Mountain weather');
         expect(weather.off, 'Switched off in Settings: nothing is sent.');
         expect(weather.tells, contains('rounded to about 1 km'));
 
         final s = await load({});
         await s.setGroup(_creds);
-        expect(dataFlows(s).last.off, contains('Switch off "Share my position"'));
+        expect(friends(dataFlows(s)).off, contains('Switch off "Share my position"'));
         await s.setSharingEnabled(false);
-        expect(dataFlows(s).last.off, 'Sharing is switched off: your position is not sent.');
+        expect(friends(dataFlows(s)).off, 'Sharing is switched off: your position is not sent.');
         expect(dataFlows(s).singleWhere((f) => f.purpose == 'Mountain weather').off, contains('Switch off'));
       });
     });
@@ -424,7 +508,7 @@ void main() {
         usePhone(fakePhone(manufacturer: 'OnePlus', battery: false, notifications: false));
         await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
         expect(tester.takeException(), isNull);
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < 18; i++) {
           await tester.drag(find.byType(Scrollable).first, const Offset(0, -350));
           await tester.pump(const Duration(milliseconds: 100));
           expect(tester.takeException(), isNull, reason: 'after scroll $i');

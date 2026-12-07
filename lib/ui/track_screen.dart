@@ -2,8 +2,10 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/day_profile.dart';
 import '../core/format.dart';
 import '../core/geo.dart';
+import '../core/lift_progress.dart';
 import '../core/motion_classifier.dart';
 import '../core/weather.dart';
 import '../data/database.dart';
@@ -12,11 +14,18 @@ import '../services/permissions.dart';
 import '../services/recorder.dart';
 import '../services/tracking_service.dart';
 import 'conditions_card.dart';
+import 'map/directions.dart';
 import 'map/map_style.dart';
+import 'map/route_strips.dart';
+import 'day/day_style.dart';
+import 'day/segment_cards.dart';
 import 'day_screen.dart';
 import 'setup/checklist.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
+import 'track/lift_progress_view.dart';
+import 'track/run_vs_today.dart';
+import 'track/today_chart.dart';
 import 'widgets.dart';
 
 /// Main screen. Before recording: a calm "ready" panel that says whether
@@ -24,7 +33,12 @@ import 'widgets.dart';
 /// current run or lift, then today's numbers in order of importance, with
 /// STOP (press and hold) docked at the bottom.
 class TrackScreen extends StatefulWidget {
-  const TrackScreen({super.key});
+  /// Directions being followed, if any: their next step shows here.
+  final DirectionsController? directions;
+
+  /// Shows the map (a guided way, or the way home).
+  final VoidCallback? onOpenMap;
+  const TrackScreen({super.key, this.directions, this.onOpenMap});
 
   @override
   State<TrackScreen> createState() => _TrackScreenState();
@@ -216,6 +230,8 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     if (ok && mounted) await _stop();
   }
 
+  final _liftProgress = LiftProgressTracker();
+
   // One key, so the card keeps its state as it moves when recording starts.
   final _conditionsKey = GlobalKey();
 
@@ -245,9 +261,23 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     final app = App.instance;
     final tracking = app.tracking;
     return ListenableBuilder(
-      listenable: Listenable.merge([tracking, app.friends, app.settings]),
+      listenable: Listenable.merge([tracking, app.friends, app.settings, ?widget.directions]),
       builder: (context, _) {
         final recording = tracking.isRecording;
+        final dir = widget.directions;
+        final openMap = widget.onOpenMap ?? () {};
+        final directions = <Widget>[
+          if (dir != null && dir.guiding) GuidanceStrip(controller: dir, onTap: openMap),
+          if (dir != null && !dir.guiding && dir.resumeOffer != null) ResumeDirections(controller: dir, onResumed: openMap),
+          if (dir != null && recording && dir.homeLeaveBy != null)
+            HomeLeaveByBanner(
+              controller: dir,
+              onTap: () {
+                if (!(dir.guiding && dir.destination?.kind == DestinationKind.home)) dir.directionsHome();
+                openMap();
+              },
+            ),
+        ];
         final day = tracking.todayAnalysis;
         final activity = tracking.activity;
         final checklist = _checklist;
@@ -271,6 +301,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
               ListView(
                 padding: EdgeInsets.fromLTRB(Space.gutter, Space.sm, Space.gutter, dockHeight + Space.sm),
                 children: [
+                  for (final w in directions) ...[w, const SizedBox(height: Space.sm + 2)],
                   if (tracking.gpsProblem != null) ...[
                     InlineBanner(tone: BannerTone.error, icon: Icons.gps_off, title: tracking.gpsProblem!),
                     const SizedBox(height: Space.sm + 2),
@@ -310,7 +341,25 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   ),
                   if (recording && !(now.kind == NowKind.waiting && day.stats.isEmpty)) ...[
                     const SizedBox(height: Space.sm + 2),
-                    _NowCard(now: now, today: day.stats),
+                    _NowCard(
+                      now: now,
+                      today: day.stats,
+                      progress: now.kind == NowKind.lift
+                          ? _liftProgress.of(tracking.live, now.segment!, day.sessions, app.pistes.index)
+                          : null,
+                      // Fixes come every second or so: the bar runs on from
+                      // the newest by the time since it came in.
+                      nowMs: tracking.live.points.isEmpty
+                          ? 0
+                          : tracking.live.points.last.t +
+                              DateTime.now().difference(tracking.lastFixAt ?? DateTime.now()).inMilliseconds,
+                    ),
+                  ],
+                  // On the lift (or stopped after it): the run just skied, in
+                  // full, while it is still fresh.
+                  if ((recording ? _lastRunOf(tracking.live, now) : null) case final run?) ...[
+                    const SizedBox(height: Space.sm + 2),
+                    _LastRunCard(analysis: tracking.live, run: run, number: day.stats.runCount, today: day.runs),
                   ],
                   // Before the first lift the forecast is what you want to
                   // know; once skiing it gives way to the day's numbers.
@@ -322,7 +371,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   if (!recording && day.stats.isEmpty && _lastDay != null)
                     _LastDay(day: _lastDay!, onOpen: () => _openDay(_lastDay!.day))
                   else
-                    _Today(stats: day.stats, recording: recording),
+                    _Today(day: day, recording: recording, onOpen: () => _openDay(tracking.today)),
                   if (recording && showConditions) ...[
                     const SizedBox(height: Space.sm),
                     _conditions(app, brief: short),
@@ -632,7 +681,7 @@ class _LiveReadout extends StatelessWidget {
         ),
         const SizedBox(height: Space.xs),
         Semantics(
-          label: finding ? 'Speed unknown, waiting for GPS' : 'Speed ${formatKmh(speed)} kilometres per hour',
+          label: finding ? 'Speed unknown, waiting for GPS' : 'Speed ${formatSpeed(speed)} $speedUnitSpoken',
           excludeSemantics: true,
           // Already as large as the panel allows: does not follow text scale.
           child: MediaQuery.withNoTextScaling(
@@ -647,11 +696,11 @@ class _LiveReadout extends StatelessWidget {
                   else
                     AnimatedNumber(
                       value: speed,
-                      format: formatKmh,
+                      format: formatSpeed,
                       style: AppType.readoutHero.copyWith(color: gpsOk ? AppColors.text : AppColors.textFaint),
                     ),
                   const SizedBox(width: Space.sm),
-                  Text('km/h', style: AppType.unit.copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
+                  Text(speedUnit, style: AppType.unit.copyWith(fontSize: 24, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
@@ -743,7 +792,7 @@ class NowState {
     switch (activity) {
       case Activity.lift:
         // A confirmed lift reaches the newest fix; anything else is older.
-        final open = last != null && last.type == SegmentType.lift && last.endIndex >= live.points.length - 2;
+        final open = last != null && last.type == SegmentType.lift && live.points.last.t - last.endTime <= live.config.liftTrailMs;
         return open ? NowState(NowKind.lift, last) : const NowState(NowKind.liftStarting);
       case Activity.skiing:
         // Everything between two lifts is one run, so a run that exists is
@@ -758,11 +807,147 @@ class NowState {
   }
 }
 
+/// The run to show in full: the last one finished, once the skier is on a
+/// lift or standing after it. Null while a run is being skied.
+Segment? _lastRunOf(TrackAnalysis live, NowState now) {
+  switch (now.kind) {
+    case NowKind.lift || NowKind.liftStarting || NowKind.lastLift || NowKind.lastRun:
+      break;
+    default:
+      return null;
+  }
+  for (int i = live.segments.length - 1; i >= 0; i--) {
+    final s = live.segments[i];
+    if (s.type == SegmentType.run && s.endIndex > s.startIndex) return s;
+  }
+  return null;
+}
+
+/// The run just skied, as the Day screen will show it: numbers, the speed and
+/// altitude along it, and the skier's own rating of the piste.
+class _LastRunCard extends StatefulWidget {
+  final TrackAnalysis analysis;
+  final Segment run;
+  final int number;
+
+  /// Today's runs, to say where this one stands.
+  final List<Segment> today;
+  const _LastRunCard({required this.analysis, required this.run, required this.number, required this.today});
+
+  @override
+  State<_LastRunCard> createState() => _LastRunCardState();
+}
+
+class _LastRunCardState extends State<_LastRunCard> {
+  final ValueNotifier<int?> _scrub = ValueNotifier(null);
+  SegmentProfile? _profile;
+  int _profileStart = -1, _profileEnd = -1;
+
+  @override
+  void dispose() {
+    _scrub.dispose();
+    super.dispose();
+  }
+
+  SegmentProfile _profileOf(Segment run) {
+    final p = _profile;
+    // The live analysis is redone as fixes arrive; the run itself stays put.
+    if (p != null && identical(p.analysis, widget.analysis) && _profileStart == run.startIndex && _profileEnd == run.endIndex) {
+      return p;
+    }
+    _profileStart = run.startIndex;
+    _profileEnd = run.endIndex;
+    _scrub.value = null;
+    return _profile = SegmentProfile.of(widget.analysis, run);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final run = widget.run;
+    final name = run.name;
+    final named = name != null && name.isNotEmpty;
+    final mid = widget.analysis.points[(run.startIndex + run.endIndex) ~/ 2];
+    final ratings = App.instance.ratings;
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ReadoutScale(
+            child: Row(
+              children: [
+                Container(width: 3, height: 14, color: AppColors.skiing),
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: Text('LAST RUN',
+                      maxLines: 1,
+                      style: AppType.overline.copyWith(fontSize: 13, letterSpacing: 1.8, color: AppColors.skiing)),
+                ),
+                if (widget.number > 0)
+                  Text('RUN ${widget.number}', maxLines: 1, style: AppType.monoLabel.copyWith(letterSpacing: 1.5)),
+              ],
+            ),
+          ),
+          if (named) ...[
+            const SizedBox(height: Space.sm),
+            Row(
+              children: [
+                if (difficultyName(run.difficulty).isNotEmpty) ...[
+                  DifficultyDot(run.difficulty),
+                  const SizedBox(width: Space.sm),
+                ],
+                Expanded(child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppType.heading)),
+              ],
+            ),
+          ],
+          const SizedBox(height: Space.md),
+          RunStats(run),
+          if (widget.today.length > 1) ...[
+            const SizedBox(height: Space.md),
+            const Hairline(),
+            const SizedBox(height: Space.md),
+            RunVsToday(run: run, runs: widget.today),
+          ],
+          const SizedBox(height: Space.md),
+          RunDetail(
+            run: run,
+            profile: _profileOf(run),
+            scrub: _scrub,
+            flatStart: 0,
+            padding: EdgeInsets.zero,
+          ),
+          if (named) ...[
+            const SizedBox(height: Space.sm),
+            const Hairline(),
+            ListenableBuilder(
+              listenable: ratings,
+              builder: (context, _) => Row(
+                children: [
+                  Expanded(child: Text('How was it?', style: AppType.caption)),
+                  StarRating(
+                    stars: ratings.starsFor(name, mid.lat, mid.lon),
+                    onRate: (s) => ratings.rate(name, mid.lat, mid.lon, s),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// The current run or lift so far.
 class _NowCard extends StatelessWidget {
   final NowState now;
   final DayStats today;
-  const _NowCard({required this.now, required this.today});
+
+  /// How far up the mapped lift being ridden; null on an unmapped lift.
+  final LiftProgress? progress;
+  final int nowMs;
+  const _NowCard({required this.now, required this.today, this.progress, this.nowMs = 0});
 
   @override
   Widget build(BuildContext context) {
@@ -781,7 +966,7 @@ class _NowCard extends StatelessWidget {
       NowKind.lift || NowKind.lastLift when today.liftCount > 0 => 'LIFT ${today.liftCount}',
       _ => null,
     };
-    final name = seg?.name;
+    final name = progress?.name ?? seg?.name;
     final Widget body;
     if (seg == null) {
       body = Text(
@@ -792,6 +977,8 @@ class _NowCard extends StatelessWidget {
         },
         style: AppType.caption,
       );
+    } else if (seg.type == SegmentType.lift && progress != null) {
+      body = LiftProgressView(progress: progress!, lift: seg, nowMs: nowMs);
     } else if (seg.type == SegmentType.lift) {
       final down = seg.verticalGainM < 0;
       body = StatStrip(
@@ -799,7 +986,7 @@ class _NowCard extends StatelessWidget {
         stats: [
           InlineStat.number(label: down ? 'Descent' : 'Climb', number: seg.verticalGainM.abs(), format: formatMetres, unit: 'm'),
           InlineStat(label: 'Time', value: formatClock(seg.durationMs)),
-          InlineStat.number(label: 'Length', number: seg.distanceM, format: formatKm, unit: 'km'),
+          InlineStat.number(label: 'Length', number: seg.distanceM, format: formatDistance, unit: distanceUnit),
         ],
       );
     } else {
@@ -808,7 +995,7 @@ class _NowCard extends StatelessWidget {
         stats: [
           InlineStat.number(label: 'Vertical', number: seg.verticalDropM, format: formatMetres, unit: 'm'),
           InlineStat(label: 'Time', value: formatClock(seg.movingMs)),
-          InlineStat.number(label: 'Max', number: seg.maxSpeed, format: formatKmh, unit: 'km/h'),
+          InlineStat.number(label: 'Max', number: seg.maxSpeed, format: formatSpeed, unit: speedUnit),
         ],
       );
     }
@@ -883,15 +1070,16 @@ class _NowCard extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 /// Today's totals: the three numbers people ask each other about first, then
-/// where the time went, then the rest.
+/// the day on a clock (every run, where the time went), then the rest.
 class _Today extends StatelessWidget {
-  final DayStats stats;
+  final DayAnalysis day;
   final bool recording;
-  const _Today({required this.stats, required this.recording});
+  final VoidCallback onOpen;
+  const _Today({required this.day, required this.recording, required this.onOpen});
 
   @override
   Widget build(BuildContext context) {
-    final s = stats;
+    final s = day.stats;
     final hm = DateFormat('HH:mm');
     String at(int ms) => hm.format(DateTime.fromMillisecondsSinceEpoch(ms));
     return Column(
@@ -923,50 +1111,42 @@ class _Today extends StatelessWidget {
               ),
               InlineStat.number(
                   label: 'Vertical', number: s.verticalDescentM, format: formatMetres, unit: 'm', size: StatSize.hero),
-              InlineStat.number(label: 'Top speed', number: s.topSpeed, format: formatKmh, unit: 'km/h', size: StatSize.hero),
+              InlineStat.number(label: 'Top speed', number: s.topSpeed, format: formatSpeed, unit: speedUnit, size: StatSize.hero),
             ],
           ),
           const SizedBox(height: Space.sm),
+          // The day on a clock and where the time went; opens the day in full.
           SurfaceCard(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-            child: SplitBar(parts: [
-              SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
-              SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
-              SplitPart(label: 'Idle', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
-            ]),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            onTap: onOpen,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (s.runCount > 0) ...[
+                  TodayChart(sessions: day.sessions, opens: true),
+                  const SizedBox(height: Space.md),
+                ],
+                SplitBar(parts: [
+                  SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
+                  SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
+                  SplitPart(label: 'Standing', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
+                ]),
+              ],
+            ),
           ),
           const SizedBox(height: Space.sm),
-          StatGrid(
-            size: StatSize.compact,
-            tiles: [
-              StatTile.number(
-                  label: 'Ski distance',
-                  number: s.skiDistanceM,
-                  format: formatKm,
-                  unit: 'km',
-                  icon: Icons.straighten,
-                  size: StatSize.compact),
-              StatTile.number(
+          StatStrip(
+            stats: [
+              InlineStat.number(
+                  label: 'Distance', number: s.skiDistanceM, format: formatDistance, unit: distanceUnit, size: StatSize.compact),
+              InlineStat.number(
                   label: 'Lifts',
                   number: s.liftCount.toDouble(),
                   format: (v) => v.round().toString(),
-                  icon: Icons.cable,
                   color: AppColors.lift,
                   size: StatSize.compact),
-              StatTile.number(
-                  label: 'Max altitude',
-                  number: s.maxAltitudeM,
-                  format: formatMetres,
-                  unit: 'm',
-                  icon: Icons.terrain,
-                  size: StatSize.compact),
-              StatTile.number(
-                  label: 'Lift vertical',
-                  number: s.liftVerticalM,
-                  format: formatMetres,
-                  unit: 'm',
-                  icon: Icons.north_east,
-                  size: StatSize.compact),
+              InlineStat.number(label: 'Highest', number: s.maxAltitudeM, format: formatMetres, unit: 'm', size: StatSize.compact),
             ],
           ),
         ],
@@ -994,7 +1174,7 @@ class _LastDay extends StatelessWidget {
           onTap: onOpen,
           padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
           semanticLabel: 'Last day, ${DateFormat('EEEE d MMMM').format(date)}: ${s.runCount} runs, '
-              '${formatMetres(s.verticalDescentM)} metres vertical, top speed ${formatKmh(s.topSpeed)} kilometres per hour. '
+              '${formatMetres(s.verticalDescentM)} metres vertical, top speed ${formatSpeed(s.topSpeed)} $speedUnitSpoken. '
               'Opens the day',
           child: Row(
             children: [
@@ -1005,7 +1185,7 @@ class _LastDay extends StatelessWidget {
                   stats: [
                     InlineStat(label: 'Runs', value: '${s.runCount}', color: AppColors.skiing),
                     InlineStat(label: 'Vertical', value: formatMetres(s.verticalDescentM), unit: 'm'),
-                    InlineStat(label: 'Top speed', value: formatKmh(s.topSpeed), unit: 'km/h'),
+                    InlineStat(label: 'Top speed', value: formatSpeed(s.topSpeed), unit: speedUnit),
                   ],
                 ),
               ),

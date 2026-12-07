@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'distance.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:material_ui/material_ui.dart';
@@ -231,7 +232,7 @@ class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
                         Padding(
                           padding: const EdgeInsets.only(top: Space.xxs),
                           child: Text(
-                            rel.distanceM < 15 ? 'Where you are' : '${rel.distanceText} ${rel.compassWord} of you',
+                            rel.distanceM < 15 ? 'Where you are' : '${rel.away} ${rel.compassWord} of you',
                             style: AppType.mono,
                           ),
                         ),

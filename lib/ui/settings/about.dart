@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -8,6 +10,9 @@ import '../theme.dart';
 import '../widgets.dart';
 
 const appDisplayName = 'Ski Tracker';
+
+/// The phone's own health store, by the name the skier knows it by.
+String get healthStoreName => Platform.isIOS ? 'Apple Health' : 'Health Connect';
 
 /// "1.0.1 (2)", or null when the platform will not say (widget tests).
 Future<String?> loadAppVersion() async {
@@ -76,6 +81,18 @@ List<DataCredit> dataCredits({required String baseTileUrl}) => [
         detail: 'Under CC BY 4.0, from the forecast models of national weather services.',
       ),
       const DataCredit(
+        use: 'Open lifts and pistes',
+        credit: 'open-piste and les3vallees.com',
+        detail: 'Unofficial: read from the open-piste service and the Three Valleys opening pages. It can be late or '
+            'wrong; the signs and the lift staff on the mountain are what counts.',
+      ),
+      DataCredit(
+        use: 'Heart rate and workouts',
+        credit: healthStoreName,
+        detail: 'The phone\'s own health store, used only when switched on in Settings. Heart rate comes from '
+            'whatever watch or band writes to it.',
+      ),
+      const DataCredit(
         use: 'Height above sea level',
         credit: 'EGM96 geoid model, NGA and NASA',
         detail: 'Public domain. Built into the app; nothing is downloaded.',
@@ -89,7 +106,7 @@ class DataFlow {
   /// What it is for.
   final String purpose;
 
-  /// The servers asked, as host names.
+  /// The servers asked, as host names. Empty for what stays on the phone.
   final List<String> hosts;
 
   /// What the request gives away, and when it is made.
@@ -100,8 +117,9 @@ class DataFlow {
   const DataFlow({required this.icon, required this.purpose, required this.hosts, required this.tells, this.off});
 }
 
-/// Every server the app talks to, with what each one learns. Nothing else
-/// leaves the phone: this list is checked against the code in the tests.
+/// Every server the app talks to, with what each one learns, and last the
+/// phone's health store, which nothing is sent on from. Nothing else leaves
+/// the phone: this list is checked against the code in the tests.
 List<DataFlow> dataFlows(AppSettings s) => [
       DataFlow(
         icon: Icons.map_outlined,
@@ -121,8 +139,9 @@ List<DataFlow> dataFlows(AppSettings s) => [
         icon: Icons.signpost_outlined,
         purpose: 'Pistes and lifts',
         hosts: [for (final url in PisteService.overpassEndpoints) _host(url), _host(pisteTileUrl)],
-        tells: 'The corners of an area when you save it in Offline maps, and the middle of the map when you look '
-            'for resorts there. Where no area is saved, the piste overlay is fetched square by square from '
+        tells: 'The corners of an area when you save it in Offline maps (for its pistes, lifts, villages, '
+            'restaurants and huts), and the middle of the map when you look for resorts there. With "Piste maps as you go" on, the map does both by itself for a ski area that '
+            'is not saved yet, naming the spot rounded to about 5 km. Where no area is saved, the piste overlay is fetched square by square from '
             'OpenSnowMap, like the map.',
       ),
       DataFlow(
@@ -132,6 +151,15 @@ List<DataFlow> dataFlows(AppSettings s) => [
         tells: 'The position of the ski area, rounded to about 1 km, and the heights of its base and top. '
             'Only while you are looking at the app, never from the recorder in your pocket.',
         off: s.weatherEnabled ? 'Switch off "Mountain weather" in Settings.' : 'Switched off in Settings: nothing is sent.',
+      ),
+      DataFlow(
+        icon: Icons.rule,
+        purpose: 'Open lifts and pistes',
+        hosts: const ['open-piste.raed.workers.dev', 'www.les3vallees.com'],
+        tells: 'Which resort of the Three Valleys to report on. No position. Only while a map of the area is on screen.',
+        off: s.slopeStatusEnabled
+            ? 'Switch off "Open lifts and pistes" in Settings.'
+            : 'Switched off in Settings: nothing is sent.',
       ),
       DataFlow(
         icon: Icons.groups_outlined,
@@ -145,6 +173,24 @@ List<DataFlow> dataFlows(AppSettings s) => [
             : s.sharingEnabled
                 ? 'Switch off "Share my position" in Settings, or leave the group.'
                 : 'Sharing is switched off: your position is not sent.',
+      ),
+      const DataFlow(
+        icon: Icons.directions_outlined,
+        purpose: 'Directions',
+        hosts: [],
+        tells: 'Worked out on this phone from the saved piste map, the lift status already fetched and your own '
+            'recorded pace. Where you are and where you go are not sent anywhere. While directions are on screen '
+            'and nothing records, the app reads your position itself, in the foreground only.',
+      ),
+      DataFlow(
+        icon: Icons.favorite_border,
+        purpose: healthStoreName,
+        hosts: const [],
+        tells: 'Heart rate is read from it for your days and runs, and each ski day is written to it as a workout '
+            '(start, end and distance). It stays on this phone: the app sends none of it anywhere, friends included.',
+        off: s.healthEnabled
+            ? 'Switch off "$healthStoreName" in Settings.'
+            : 'Switched off in Settings: nothing is read or written.',
       ),
     ];
 
@@ -171,8 +217,12 @@ Future<void> showDataFlowsSheet(BuildContext context, AppSettings settings) {
               ],
             ),
             const SizedBox(height: Space.xs),
-            Text('TO ${flows[i].hosts.join(', ')}'.toUpperCase(),
-                style: base.merge(AppType.monoLabel).copyWith(height: 1.5)),
+            if (flows[i].hosts.isEmpty)
+              Text('STAYS ON THIS PHONE',
+                  style: base.merge(AppType.monoLabel).copyWith(height: 1.5, color: AppColors.start))
+            else
+              Text('TO ${flows[i].hosts.join(', ')}'.toUpperCase(),
+                  style: base.merge(AppType.monoLabel).copyWith(height: 1.5)),
             const SizedBox(height: Space.xs),
             Text(flows[i].tells, style: base.merge(AppType.caption).copyWith(color: AppColors.text)),
             if (flows[i].off != null) ...[

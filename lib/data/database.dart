@@ -342,6 +342,25 @@ class AppDatabase {
   }
 
   /// Append a line to the diagnostics log.
+  /// Remove one finished recording: its points and its row, nothing else.
+  /// A day left with no points loses its summary too (a day that keeps some
+  /// is recomputed when next looked at). False, and nothing done, for a
+  /// recording that is still running or is not there.
+  Future<bool> deleteSession(int id) => db.transaction((txn) async {
+        final rows = await txn.query('sessions', columns: ['ended_at'], where: 'id = ?', whereArgs: [id]);
+        if (rows.isEmpty || rows.first['ended_at'] == null) return false;
+        final days = await txn.rawQuery('SELECT DISTINCT day FROM points WHERE session_id = ?', [id]);
+        await txn.delete('points', where: 'session_id = ?', whereArgs: [id]);
+        await txn.delete('sessions', where: 'id = ?', whereArgs: [id]);
+        for (final d in days) {
+          final left = await txn.rawQuery('SELECT COUNT(*) AS n FROM points WHERE day = ?', [d['day']]);
+          if ((left.first['n'] as int) == 0) {
+            await txn.delete('day_summaries', where: 'day = ?', whereArgs: [d['day']]);
+          }
+        }
+        return true;
+      });
+
   Future<void> insertEvent(int t, String source, String kind, String message) =>
       db.insert('events', {'t': t, 'src': source, 'kind': kind, 'msg': message});
 

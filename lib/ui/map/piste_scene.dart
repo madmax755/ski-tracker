@@ -151,7 +151,7 @@ class PisteScene {
 
   /// Lowest zoom at which names appear.
   static const int liftLabelZoom = 13;
-  static const int pisteLabelZoom = 14;
+  static const int pisteLabelZoom = 13;
 
   final Map<int, List<SceneLabel>> _labels = {};
 
@@ -191,12 +191,12 @@ class PisteScene {
       final lengthPx = w.length * scale;
       // The name has to fit along the line (lifts are straight: a little
       // overhang is fine).
-      if (lengthPx < width * (w.isLift ? 0.8 : 1.1)) continue;
+      if (lengthPx < width * (w.isLift ? 0.8 : 0.95)) continue;
       final hw = width / 2 + 4, hh = height / 2 + 2;
       // The label is drawn beside the line: its box centre is off the line.
       final side = _lineWidthFor(z) / 2 + height / 2 + 2;
-      for (final fraction in const [0.5, 0.32, 0.68, 0.16, 0.84]) {
-        final spot = _spot(w, fraction * w.length, width / scale, scale, tolerance: w.isLift ? 20 : 5);
+      for (final fraction in const [0.5, 0.38, 0.62, 0.26, 0.74, 0.14, 0.86, 0.2, 0.8, 0.44, 0.56]) {
+        final spot = _spot(w, fraction * w.length, width / scale, scale, tolerance: w.isLift ? 20 : 9);
         if (spot == null) continue;
         final cx = spot.x * scale + spot.nx * side, cy = spot.y * scale + spot.ny * side;
         // The same name again only a good way further on.

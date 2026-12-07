@@ -26,7 +26,7 @@ class LiveStrip extends StatelessWidget {
         return Semantics(
           container: true,
           button: true,
-          label: 'Recording. ${activityText(activity)}, ${formatKmh(speed)} kilometres per hour. Back to Track',
+          label: 'Recording. ${activityText(activity)}, ${formatSpeed(speed)} $speedUnitSpoken. Back to Track',
           excludeSemantics: true,
           onTap: onTap,
           child: TweenAnimationBuilder<Color?>(
@@ -67,9 +67,9 @@ class LiveStrip extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: Space.sm),
-                        AnimatedNumber(value: speed, format: formatKmh, style: AppType.readoutSm.copyWith(fontSize: 22)),
+                        AnimatedNumber(value: speed, format: formatSpeed, style: AppType.readoutSm.copyWith(fontSize: 22)),
                         const SizedBox(width: 5),
-                        Text('km/h', style: AppType.unit.copyWith(fontSize: 13)),
+                        Text(speedUnit, style: AppType.unit.copyWith(fontSize: 13)),
                         const SizedBox(width: Space.xs),
                         const Icon(Icons.chevron_right, color: AppColors.textDim, size: 24),
                       ],

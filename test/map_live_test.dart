@@ -16,7 +16,9 @@ import 'package:skitracker/ui/map/chrome.dart';
 import 'package:skitracker/ui/map/map_style.dart';
 import 'package:skitracker/ui/map/track_layer.dart';
 import 'package:skitracker/ui/map_screen.dart';
+import 'package:skitracker/ui/run_rating.dart';
 import 'package:skitracker/ui/ski_map.dart';
+import 'package:skitracker/ui/widgets.dart';
 import 'package:skitracker/ui/theme.dart';
 
 import 'shots/support.dart';
@@ -136,6 +138,18 @@ void main() {
       final title = tester.widget<MapInfoCard>(find.byType(MapInfoCard)).title;
       expect(tester.widget<SkiMap>(find.byType(SkiMap)).highlight, same(expected));
 
+      // A run with a piste's name can be rated from its card.
+      if (expected!.name != null) {
+        final stars = find.descendant(of: find.byType(MapInfoCard), matching: find.byType(StarRating));
+        expect(stars, findsWidgets);
+        final piste = pistesOfRun(expected.name).first;
+        final p = analysis.points[expected.startIndex];
+        expect(s.app.ratings.starsFor(piste, p.lat, p.lon), 0);
+        tester.widget<StarRating>(stars.first).onRate(4);
+        await tester.pump();
+        expect(s.app.ratings.starsFor(piste, p.lat, p.lon), 4);
+      }
+
       // I pan away to look at something; analyses keep arriving (every 3 s on
       // the mountain), each with new objects for the same runs.
       final mine = LatLng(controller.camera.center.latitude + 0.004, controller.camera.center.longitude - 0.003);
@@ -153,7 +167,7 @@ void main() {
         final highlight = tester.widget<SkiMap>(find.byType(SkiMap)).highlight!;
         expect(identical(highlight, expected), isFalse);
         expect(next.sessions.single.segments.any((seg) => identical(seg, highlight)), isTrue);
-        expect(sameSegment(highlight, expected!), isTrue);
+        expect(sameSegment(highlight, expected), isTrue);
         expect(controller.camera.center.latitude, closeTo(mine.latitude, 1e-9));
         expect(controller.camera.center.longitude, closeTo(mine.longitude, 1e-9));
         expect(controller.camera.zoom, 14.5);
@@ -496,7 +510,10 @@ void main() {
     await tester.tapAt(controller.camera.latLngToScreenOffset(const LatLng(45.3215, 6.5405)) + topLeft);
     await tester.pump(const Duration(milliseconds: 400));
     expect(tester.widget<MapInfoCard>(find.byType(MapInfoCard)).title, 'Chairlift');
-    expect(tester.widget<MapInfoCard>(find.byType(MapInfoCard)).detail, '');
+    // No name to put the kind under: the title says it; then the length.
+    final card = tester.widget<MapInfoCard>(find.byType(MapInfoCard));
+    expect(card.kind, isNull);
+    expect(card.facts.join(' · '), matches(RegExp(r'^Length \d+\.\d km$')));
     expect(tester.takeException(), isNull);
   });
 }

@@ -8,12 +8,15 @@ import '../services/app.dart';
 import 'day_screen.dart';
 import 'history/history_widgets.dart';
 import 'history/import_sheet.dart';
+import 'history/rated_pistes.dart';
 import 'history/season_header.dart';
+import 'history/trip_panel.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The seasons so far: totals for the current one and how it compares,
-/// personal bests, then every recorded day grouped by month, newest first.
+/// The seasons so far: the trip under way day by day, totals for the current
+/// season and how it compares, personal bests and rated pistes, then every
+/// recorded day grouped by month, newest first.
 class HistoryScreen extends StatefulWidget {
   /// Bumped by the shell whenever this tab is shown.
   final ValueNotifier<int> reload;
@@ -72,8 +75,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         (stats == null ||
             (stats.runCount == old!.runCount &&
                 stats.verticalDescentM.round() == old.verticalDescentM.round() &&
-                formatKm(stats.skiDistanceM) == formatKm(old.skiDistanceM) &&
-                formatKmh(stats.topSpeed) == formatKmh(old.topSpeed)));
+                formatDistance(stats.skiDistanceM) == formatDistance(old.skiDistanceM) &&
+                formatSpeed(stats.topSpeed) == formatSpeed(old.topSpeed)));
     if (same) return;
     final stopped = stats == null;
     setState(() {
@@ -202,6 +205,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
       }
     }
     final today = dayKey(DateTime.now());
+    final trip = seasons.isEmpty ? null : latestTrip(seasons.first.days, today: today);
+    Widget tripPanel() => Padding(
+          padding: const EdgeInsets.only(bottom: Space.xl),
+          child: TripPanel(key: ValueKey(trip!.first), trip: trip, onOpenDay: _open),
+        );
 
     // Built lazily: a few seasons are a few hundred cards.
     final items = <Widget Function()>[
@@ -210,6 +218,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (pending.isNotEmpty) {
       items.add(() => UpdatingDays(left: pending.length, total: _updating));
     }
+    // On a trip that is the first question; once home, it follows the season.
+    if (trip != null && trip.current) items.add(tripPanel);
     for (int i = 0; i < seasons.length; i++) {
       final season = seasons[i];
       final previous = i + 1 < seasons.length ? seasons[i + 1] : null;
@@ -218,6 +228,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               padding: const EdgeInsets.only(bottom: Space.xl),
               child: SeasonHeader(season: season, comparison: compareSeasons(season, previous, asOfDay: today)),
             ));
+        if (trip != null && !trip.current) items.add(tripPanel);
         if (skiDays >= 1) {
           items.add(() => const SectionHeader('PERSONAL BESTS'));
           items.add(() => Padding(
@@ -234,6 +245,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       ),
               ));
         }
+        items.add(() => RatedPistes(ratings: App.instance.ratings));
       } else {
         items.add(() => Padding(
               padding: const EdgeInsets.only(top: Space.lg, bottom: Space.md),

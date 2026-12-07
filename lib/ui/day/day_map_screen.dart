@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
+import '../map/chrome.dart';
 import '../ski_map.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -17,7 +18,7 @@ import 'segment_cards.dart';
     final n = profile.runNumber(seg);
     return (
       title: seg.name == null ? 'Run $n' : 'Run $n · ${seg.name}',
-      detail: '${formatMetres(seg.verticalDropM)} m · ${formatKm(seg.distanceM)} km · max ${formatKmh(seg.maxSpeed)} km/h',
+      detail: '${formatMetres(seg.verticalDropM)} m · ${formatDistance(seg.distanceM)} $distanceUnit · max ${formatSpeed(seg.maxSpeed)} $speedUnit',
     );
   }
   return (
@@ -104,10 +105,13 @@ class _DayMapScreenState extends State<DayMapScreen> {
           Positioned.fill(
             child: SkiMap(
               controller: _map,
+              rotatable: true,
               analyses: widget.sessions,
               initialBounds: boundsOf(widget.sessions),
               highlight: selected,
               showLegend: true,
+              // A day gone by: today's closures are not its story.
+              liveStatus: false,
               // The back button at the top, the bar at the bottom.
               overlayPadding: EdgeInsets.only(
                 top: safe.top + margin + Sizes.tap + Space.xs,
@@ -125,7 +129,14 @@ class _DayMapScreenState extends State<DayMapScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _RoundButton(icon: Icons.arrow_back, tooltip: 'Back', onPressed: () => Navigator.of(context).maybePop()),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _RoundButton(icon: Icons.arrow_back, tooltip: 'Back', onPressed: () => Navigator.of(context).maybePop()),
+                      const Spacer(),
+                      MapCompass(controller: _map),
+                    ],
+                  ),
                   const Spacer(),
                   DecoratedBox(
                     key: _barKey,

@@ -254,6 +254,11 @@ class TrackingService extends ChangeNotifier {
     return null;
   }
 
+  /// Called just before the recorder is started: whatever else listens to
+  /// the position lets go first (on iOS the plugin would hand the recorder
+  /// the same stream, with someone else's settings).
+  final List<Future<void> Function()> beforeStart = [];
+
   /// Start a new recording. Returns null on success.
   Future<StartFailure?> start() async {
     final link = this.link;
@@ -266,6 +271,11 @@ class TrackingService extends ChangeNotifier {
     _log(DiagKind.request, 'START pressed');
     resumedAfterRestart = false;
     _serviceStartError = null;
+    for (final f in beforeStart) {
+      try {
+        await f();
+      } catch (_) {}
+    }
     final waiter = _startWaiter = Completer<int>();
     final error = await link.start();
     int? sid;

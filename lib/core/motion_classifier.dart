@@ -77,6 +77,10 @@ class ClassifierConfig {
   /// Live state falls back to idle when the last fix is older than this.
   final int liveStaleMs;
 
+  /// A lift whose last fix is no older than this before the newest is the
+  /// lift being ridden.
+  final int liftTrailMs;
+
   /// Riding a gondola DOWN looks like skiing to the altitude logic. It is
   /// recognised only when the descent is machine-like: for at least
   /// [minDownLiftDurationMs] the speed (measured over [downLiftBlockMs] blocks)
@@ -136,6 +140,7 @@ class ClassifierConfig {
     this.minRunDistanceM = 100,
     this.verticalDeadbandM = 3,
     this.liveStaleMs = 20000,
+    this.liftTrailMs = 12000,
     this.detectDownLifts = true,
     this.downLiftBlockMs = 20000,
     this.minDownLiftDurationMs = 180000,
@@ -376,7 +381,9 @@ class TrackAnalysis {
     final last = points.last;
     if (nowMs - last.t > config.liveStaleMs) return Activity.idle;
     final seg = segments.isEmpty ? null : segments.last;
-    if (seg != null && seg.type == SegmentType.lift && seg.endIndex == points.length - 1) {
+    // A lift that reaches the newest fixes: its end trails them by a few
+    // where the latest lie a little off the line.
+    if (seg != null && seg.type == SegmentType.lift && last.t - seg.endTime <= config.liftTrailMs) {
       return Activity.lift;
     }
     if (tailVertRate >= config.liftEnterVertRate && tailSpeed >= config.minLiftSpeed) {

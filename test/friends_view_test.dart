@@ -2,7 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
 import 'package:skitracker/ui/friends/friend_map_layers.dart';
+import 'package:skitracker/core/format.dart' as format;
+import 'package:skitracker/core/friends/whereabouts.dart';
+import 'package:skitracker/ui/friends/distance.dart';
 import 'package:skitracker/ui/friends/friend_view.dart';
+import 'package:skitracker/ui/friends/meetup_arrivals.dart';
 import 'package:skitracker/ui/friends/places.dart';
 
 import 'shots/friends_fixture.dart';
@@ -66,6 +70,29 @@ void main() {
     });
   });
 
+  group('meet-up arrivals', () {
+    test('everyone with a position, nearest first, me from my own fix', () {
+      final views = viewsOf(crew(now: now));
+      final meetup = crewMeetup(now: now);
+      final list = arrivalsAt(meetup, views, myPosition: const MyPosition(myLat, myLon, myAlt));
+      expect(list.map((a) => a.name), isNot(contains('Alex')), reason: 'never shared a position');
+      expect(list.where((a) => a.isMe).single.name, 'You');
+      for (var i = 1; i < list.length; i++) {
+        expect(list[i - 1].distanceM, lessThanOrEqualTo(list[i].distanceM));
+      }
+      expect(list.first.name, 'Jo');
+      expect(list.first.there, isTrue);
+      expect(list.where((a) => a.there), hasLength(1));
+      expect(list.firstWhere((a) => a.name == 'Tom Baker').stale, isTrue);
+    });
+
+    test('without my position I am left out', () {
+      final list = arrivalsAt(crewMeetup(now: now), viewsOf(crew(now: now)));
+      expect(list.any((a) => a.isMe), isFalse);
+      expect(list, isNotEmpty);
+    });
+  });
+
   group('initials', () {
     Map<String, String> of(List<String> names) =>
         initialsFor([for (var i = 0; i < names.length; i++) GroupMember(id: '$i', name: names[i])]);
@@ -105,6 +132,23 @@ void main() {
       expect(formatUntil(t, t.add(const Duration(minutes: 10))), '10 min ago');
       expect(formatUntil(t, t.subtract(const Duration(minutes: 90))), 'in 1 h 30 min');
       expect(formatUntil(t, t.subtract(const Duration(hours: 2))), 'in 2 h');
+    });
+
+    test('distances follow the chosen unit, short ones in a short unit', () {
+      addTearDown(() => format.useMiles = false);
+      expect(friendDistance(40), '40 m');
+      expect(friendDistance(370), '370 m');
+      expect(friendDistance(1840), '1.8 km');
+      const rel = RelativePosition(distanceM: 1840, bearingDeg: 45, altitudeDiffM: 120);
+      expect(rel.sentence, '1.8 km north-east, 120 m above you');
+      expect(rel.awayWord, '1.8 km north-east');
+      format.useMiles = true;
+      expect(friendDistance(50), '55 yd');
+      expect(friendDistance(370), '400 yd');
+      expect(friendDistance(1840), '1.1 mi');
+      expect(friendDistance(30000), '19 mi');
+      expect(rel.sentence, '1.1 mi north-east, 120 m above you', reason: 'heights stay in metres');
+      expect(const RelativePosition(distanceM: 5, bearingDeg: 0).awayWord, 'Right here');
     });
 
     test('errors are said plainly, without codes', () {
