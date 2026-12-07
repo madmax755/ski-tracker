@@ -163,7 +163,13 @@ class HealthService extends ChangeNotifier {
         return false;
       }
       final ok = await backend.requestAccess();
-      problem = ok ? null : 'Access was not given. You can allow it in the health app\'s settings.';
+      // iOS never says no here when the user declines; a refusal means this
+      // copy of the app was signed without Health access (a sideloaded build).
+      problem = ok
+          ? null
+          : Platform.isIOS
+              ? 'Apple Health is not available in this copy of the app. A sideloaded build is signed without Health access; a TestFlight or App Store build has it.'
+              : 'Access was not given. You can allow it in the health app\'s settings.';
       notifyListeners();
       return ok;
     } catch (e) {
