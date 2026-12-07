@@ -8,9 +8,15 @@ name: Build
 # patch Release. Manual runs with the tag left blank, docs-only / server-only
 # pushes, and pull requests only build.
 # Android builds and server tests run on repo-scoped self-hosted runners on
-# action-runner (label ski-tracker-linux). The iOS IPA still builds on
-# GitHub-hosted macOS. Deploying the server and publishing the iOS source stay
-# on server1's runner, which has local access.
+# action-runner (label ski-tracker-linux). Deploying the server stays on
+# server1's runner, which has local access.
+#
+# The iOS IPA is not built here. GitHub's macOS runners often queue for a long
+# time, and this workflow's concurrency group would hold later runs behind that
+# wait. Instead, once the GitHub Release exists (or on any manual Run workflow),
+# the "Start iOS build" job starts the separate "iOS release" workflow
+# (ios-release.yml), which builds the IPA, attaches it to the Release and then
+# updates the SideStore feed. See server/README-infra.md.
 on:
   push:
     branches: [main, "claude/**"]
@@ -60,54 +66,6 @@ jobs:
           BEFORE: ${{ github.event.before }}
           DISPATCH_TAG: ${{ inputs.tag }}
         run: tool/ci_prepare.sh
-
-  ios:
-    name: iOS (unsigned IPA)
-    needs: prepare
-    runs-on: macos-latest
-    timeout-minutes: 45
-    env:
-      RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Work out version
-        id: version
-        run: tool/ci_version.sh
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-
-      - run: flutter --version
-
-      - run: flutter pub get
-
-      - name: Build iOS (no code signing)
-        run: >-
-          flutter build ios --release --no-codesign
-          --build-name=${{ steps.version.outputs.build_name }}
-          --build-number=${{ steps.version.outputs.build_number }}
-
-      - name: Package unsigned IPA
-        env:
-          IPA: ski-tracker-${{ steps.version.outputs.build_name }}-ios-unsigned.ipa
-        run: |
-          set -euo pipefail
-          test -d build/ios/iphoneos/Runner.app
-          rm -rf Payload "$IPA"
-          mkdir Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qry "$IPA" Payload
-          ls -lh "$IPA"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ski-tracker-ios-unsigned-ipa
-          path: ski-tracker-${{ steps.version.outputs.build_name }}-ios-unsigned.ipa
-          if-no-files-found: error
 
   android:
     name: Android (tests + APK)
@@ -232,7 +190,7 @@ jobs:
 
   merge-to-main:
     name: Merge claude branch into main
-    needs: [prepare, android, ios, server]
+    needs: [prepare, android, server]
     if: needs.prepare.outputs.should_merge == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -319,7 +277,7 @@ jobs:
 
   release:
     name: GitHub Release
-    needs: [prepare, android, ios, server, merge-to-main]
+    needs: [prepare, android, server, merge-to-main]
     # merge-to-main is skipped on main / tags / dispatch; still release when
     # those paths ask for it. A GITHUB_TOKEN merge cannot start a follow-on
     # workflow, so a successful same-tree merge releases in this run.
@@ -328,7 +286,6 @@ jobs:
       !cancelled() &&
       needs.prepare.result == 'success' &&
       needs.android.result == 'success' &&
-      needs.ios.result == 'success' &&
       needs.server.result == 'success' &&
       needs.prepare.outputs.should_release == 'true' &&
       (
@@ -360,7 +317,6 @@ jobs:
           files: |
             dist/ski-tracker-${{ needs.android.outputs.build_name }}-arm64.apk
             dist/ski-tracker-${{ needs.android.outputs.build_name }}-universal.apk
-            dist/ski-tracker-${{ needs.android.outputs.build_name }}-ios-unsigned.ipa
             dist/ski-tracker-${{ needs.android.outputs.build_name }}.aab
 
   # Uploads this run's signed AAB to the Play internal track, under the same
@@ -369,13 +325,12 @@ jobs:
   # The first AAB for the app has to be uploaded by hand in Play Console.
   play-internal:
     name: Google Play internal track
-    needs: [prepare, android, ios, server, merge-to-main]
+    needs: [prepare, android, server, merge-to-main]
     if: >-
       always() &&
       !cancelled() &&
       needs.prepare.result == 'success' &&
       needs.android.result == 'success' &&
-      needs.ios.result == 'success' &&
       needs.server.result == 'success' &&
       needs.prepare.outputs.should_release == 'true' &&
       (
@@ -421,54 +376,50 @@ jobs:
           tracks: internal
           status: completed
 
-  # The macOS job cannot write to server1. It hands the IPA to this job, which
-  # runs on the repo-scoped self-hosted runner there and publishes the SideStore
-  # source under /var/www/ski-tracker-ios (owned by ski-tracker-gha; no extra sudo).
-  publish-ios-source:
-    name: Publish SideStore source
-    needs: [prepare, android, ios, merge-to-main]
+  # Starts the separate "iOS release" workflow, which has its own concurrency
+  # group, so a Mac queue there never holds up later Build runs. It starts when
+  # this run published the GitHub Release, and on every manual Run workflow (a
+  # manual run with a tag fills in a missing IPA and SideStore entry). A claude/**
+  # merge whose app tree differs from main does not start it here: that merge
+  # dispatches Build on main with the tag, and that run starts it after releasing.
+  # The iOS workflow is always started from main, so it works for older tags too;
+  # it checks out the release tag itself.
+  start-ios:
+    name: Start iOS build
+    needs: [prepare, release]
     if: >-
       always() &&
       !cancelled() &&
       needs.prepare.result == 'success' &&
-      needs.android.result == 'success' &&
-      needs.ios.result == 'success' &&
-      needs.prepare.outputs.should_release == 'true' &&
-      (
-        startsWith(github.ref, 'refs/tags/v') ||
-        (github.event_name == 'workflow_dispatch' && inputs.tag != '') ||
-        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-        (needs.merge-to-main.outputs.merged == 'true' && needs.merge-to-main.outputs.same_tree != 'false')
-      )
-    runs-on: [self-hosted, server1, ski-tracker]
-    timeout-minutes: 10
+      (needs.release.result == 'success' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: ski-tracker-ios-unsigned-ipa
-          path: dist
-
-      - name: Publish IPA and source.json
+      - name: Start the iOS release workflow
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          RELEASE_RESULT: ${{ needs.release.result }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          ipas=(dist/ski-tracker-*-ios-unsigned.ipa)
-          if [[ ${#ipas[@]} -ne 1 ]]; then
-            echo "expected one unsigned IPA in dist/, found: ${ipas[*]-none}"
-            ls -la dist || true
-            exit 1
+          # A manual run with a tag also fills in the IPA when the Release already
+          # exists but this run's release job did not succeed.
+          if [[ -n "$RELEASE_TAG" && "$RELEASE_RESULT" != "success" && "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]] \
+            && gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            RELEASE_RESULT=success
           fi
-          python3 tool/publish-ios-source.py \
-            --ipa "${ipas[0]}" \
-            --dir /var/www/ski-tracker-ios \
-            --keep 5 \
-            --base-url https://ski-tracker.maxkendall.com/ios \
-            --icon ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png \
-            --notes "Release ${RELEASE_TAG}"
+          if [[ -n "$RELEASE_TAG" && "$RELEASE_RESULT" == "success" ]]; then
+            gh workflow run ios-release.yml --ref main -f "tag=${RELEASE_TAG}"
+            echo "Started iOS release for ${RELEASE_TAG}"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && -z "$RELEASE_TAG" ]]; then
+            gh workflow run ios-release.yml --ref main -f "build_ref=${GITHUB_SHA}"
+            echo "Started an iOS build of ${GITHUB_SHA} (artifact only, no release)"
+          else
+            echo "::warning::Release job result is '${RELEASE_RESULT}', so the iOS build for ${RELEASE_TAG:-this run} was not started. Run Actions → iOS release with the tag once the Release exists."
+          fi
 
   # Only used after a GITHUB_TOKEN merge of server/ changes. A direct push to
   # main still uses the Deploy server workflow.

@@ -1,0 +1,173 @@
+name: iOS release
+
+# Builds the unsigned iOS IPA on GitHub-hosted macOS, attaches it to the GitHub
+# Release, then updates the SideStore source on server1.
+#
+# Started by the Build workflow's "Start iOS build" job: after Build publishes a
+# GitHub Release, or on any manual Build run. It can also be run by hand here
+# (Actions → iOS release → Run workflow) with a tag to fill in a missing IPA and
+# SideStore entry, for example after GitHub's macOS queue cancelled the iOS job.
+#
+# It is separate from Build and uses its own concurrency group, so waiting for a
+# Mac never holds up Android builds or releases in Build.
+#
+# With a tag: checkout the tag, build, upload the IPA to that Release, check it
+# is there, then publish it to the SideStore feed.
+# Without a tag: build build_ref (default main) and keep the IPA as an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build the IPA for and publish, e.g. v1.0.5. Leave blank to only build an IPA artifact."
+        required: false
+        default: ""
+        type: string
+      build_ref:
+        description: "Branch, tag or commit to build when no release tag is given (default: main)."
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+# One iOS release at a time, oldest first, so a newer release's feed entry is
+# never overwritten by an older one that waited longer for a Mac.
+concurrency:
+  group: ski-tracker-ios-release
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.50.2"
+
+jobs:
+  ios:
+    name: iOS (unsigned IPA)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    outputs:
+      build_name: ${{ steps.version.outputs.build_name }}
+    steps:
+      - name: Check the release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$TAG" && ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag '$TAG' is not of the form vX.Y.Z (e.g. v1.0.5)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || inputs.build_ref || 'main' }}
+
+      - name: Work out version
+        id: version
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: tool/ci_version.sh
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter --version
+
+      - run: flutter pub get
+
+      - name: Build iOS (no code signing)
+        run: >-
+          flutter build ios --release --no-codesign
+          --build-name=${{ steps.version.outputs.build_name }}
+          --build-number=${{ steps.version.outputs.build_number }}
+
+      - name: Package unsigned IPA
+        env:
+          IPA: ski-tracker-${{ steps.version.outputs.build_name }}-ios-unsigned.ipa
+        run: |
+          set -euo pipefail
+          test -d build/ios/iphoneos/Runner.app
+          rm -rf Payload "$IPA"
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry "$IPA" Payload
+          ls -lh "$IPA"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ski-tracker-ios-unsigned-ipa
+          path: ski-tracker-${{ steps.version.outputs.build_name }}-ios-unsigned.ipa
+          if-no-files-found: error
+
+      # Attach to the Release and confirm it is listed there before the publish
+      # job is allowed to run.
+      - name: Attach IPA to the GitHub Release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          IPA: ski-tracker-${{ steps.version.outputs.build_name }}-ios-unsigned.ipa
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::There is no GitHub Release $TAG to attach $IPA to."
+            exit 1
+          fi
+          gh release upload "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" --clobber
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "$IPA"; then
+            echo "::error::$IPA is not listed on Release $TAG after uploading."
+            exit 1
+          fi
+          echo "$IPA is attached to Release $TAG"
+
+  # The macOS job cannot write to server1. This job runs on the repo-scoped
+  # self-hosted runner there and publishes the SideStore source under
+  # /var/www/ski-tracker-ios (owned by ski-tracker-gha; no extra sudo). It takes
+  # the IPA from the GitHub Release, so the feed only changes once the IPA is on
+  # the Release. publish-ios-source.py copies the IPA into place before it
+  # rewrites source.json.
+  publish-ios-source:
+    name: Publish SideStore source
+    needs: ios
+    if: inputs.tag != ''
+    runs-on: [self-hosted, server1, ski-tracker]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Download IPA from the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-ios-unsigned.ipa' --dir dist
+          ls -lh dist
+
+      - name: Publish IPA and source.json
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ipas=(dist/ski-tracker-*-ios-unsigned.ipa)
+          if [[ ${#ipas[@]} -ne 1 ]]; then
+            echo "expected one unsigned IPA in dist/, found: ${ipas[*]-none}"
+            ls -la dist || true
+            exit 1
+          fi
+          python3 tool/publish-ios-source.py \
+            --ipa "${ipas[0]}" \
+            --dir /var/www/ski-tracker-ios \
+            --keep 5 \
+            --base-url https://ski-tracker.maxkendall.com/ios \
+            --icon ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png \
+            --notes "Release ${TAG}"
