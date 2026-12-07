@@ -112,7 +112,7 @@ your Apple ID, and on iOS 16+ turn on *Settings → Privacy & Security → Devel
 `https://ski-tracker.maxkendall.com/ios/source.json` (or open the `sidestore://` link above while
 SideStore is already installed). Install Ski Tracker from that source.
 
-**Updates:** after you push a version tag, SideStore shows an Update button. One tap, no PC.
+**Updates:** after a Release is published (automatically from `main`, or from a version tag), SideStore shows an Update button. One tap, no PC.
 SideStore also re-signs the app every 7 days on the phone. Do not delete the app to update — that
 wipes recorded days. A free Apple ID allows at most three sideloaded apps (SideStore counts as one).
 
@@ -195,32 +195,43 @@ flutter build apk --release                   # build/app/outputs/flutter-apk/ap
 node --test server/test/*.test.js
 ```
 
-`.github/workflows/ios.yml` does all of this on every push to `main`, on pull requests and on
+`.github/workflows/ios.yml` does all of this on every push to `main` or a `claude/**` branch, on pull requests and on
 demand (*Run workflow*, any branch): the unsigned IPA, the tests, the signed arm64 and universal
 APKs (using the repo signing secrets), and the server tests. A manual run on any branch, even with
 the tag left blank, still signs and uploads those APKs as artifacts.
 
 CI: Android tests and APKs, and the server tests, run on self-hosted runners on the `action-runner` box (`ski-tracker-linux`). The iOS IPA still builds on GitHub's macOS runners. Server deploys and the SideStore source publish stay on server1. See [server/README-infra.md](server/README-infra.md).
 
-**Cutting a release** (one line):
+**Automatic releases.** A push to `main` that changes the app (anything under `lib/`,
+`android/`, `ios/`, `assets/`, or `pubspec.yaml` / `pubspec.lock`) and passes the Build is
+published as the next patch tag (`v1.0.3` → `v1.0.4`) with the signed arm64 APK, the signed
+universal APK and the unsigned IPA, and the SideStore source at
+`https://ski-tracker.maxkendall.com/ios/source.json` is updated. Docs-only and server-only
+pushes, pull requests, and *Run workflow* with the tag left blank only build.
+
+Claude Code web sessions can only push to a `claude/**` branch. After that branch's Build
+goes green, GitHub merges it into `main` (fast-forward when it can, otherwise a merge
+commit; never a force). The same run then publishes the Release if the app changed,
+because a push made with `GITHUB_TOKEN` does not start a new workflow on `main`. If the
+branch conflicts with `main`, the merge is skipped and an ntfy alert is sent instead.
+
+You can still cut a specific version by hand:
 
 ```sh
-git tag v1.0.3 && git push origin v1.0.3
+git tag v1.0.4 && git push origin v1.0.4
 ```
 
-or *Actions → Build → Run workflow* with **tag** set to `v1.0.3`. Either builds that commit and
-publishes the Release `v1.0.3` with the arm64 APK, the universal APK and the unsigned IPA, and updates the SideStore source at `https://ski-tracker.maxkendall.com/ios/source.json` (a manual
-run creates the tag if it does not exist). Leave the tag blank to only build. Pushes to `main` and
-pull requests never publish a Release.
+or *Actions → Build → Run workflow* with **tag** set to `v1.0.4` (that creates the tag if
+it does not exist).
 
 **Version numbers.** CI builds `vX.Y.Z` as build name `X.Y.Z` and build number
 `X×10000 + Y×100 + Z` (v1.0.4 → 10004). Flutter then sets the arm64 versionCode to
 `2 × 1000 + build number` (12004) and the universal APK to the build number alone (10004).
-Automatic releases stamp this at build time from the next tag; `tool/ci_version.sh` still
-accepts a `vX.Y.Z` tag or, for local builds, the `version:` line in `pubspec.yaml`. Minor
+Automatic releases stamp this at build time from the next tag; they do not bump
+`pubspec.yaml`. `tool/ci_version.sh` still accepts a `vX.Y.Z` tag or, for local builds, the
+`version:` line in `pubspec.yaml` (which may lag the latest Release). Minor
 and patch must stay below 100 and each release must be a higher version than the last, or
-Android refuses the update. Keep `pubspec.yaml` at `X.Y.Z+<same build number>` so local builds
-number the same way.
+Android refuses the update.
 
 **Screens without a phone.** `tool/shots.sh <out-dir> [test-file...]` renders every screen in its
 main states to PNG files (412×892 at 2x, plus small-phone and large-text variants) from the tests

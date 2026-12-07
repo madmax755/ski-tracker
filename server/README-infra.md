@@ -28,6 +28,8 @@ Public URL: `https://ski-tracker.maxkendall.com` (Cloudflare-proxied HTTPS).
 
 A push to **`main`** that changes anything under `server/` (or `.github/workflows/deploy-server.yml`) runs the **Deploy server** workflow: it tests the server on server1, then deploys. You can also use *Actions → Deploy server → Run workflow* and pick a branch.
 
+A green push to a `claude/**` branch is merged into `main` by the **Build** workflow using `GITHUB_TOKEN`. That merge push does **not** start Deploy server (GitHub does not run workflows for `GITHUB_TOKEN` pushes or tags). If the branch also changed `server/`, the same Build run deploys after the merge succeeds, so the server still updates. Direct (human or PAT) pushes to `main` are unchanged and still use this workflow.
+
 The job runs on a **repo-scoped self-hosted runner** on server1. It never opens SSH to the internet and there is no deploy key or Tailscale key in GitHub secrets. The runner user can only `sudo /usr/local/sbin/ski-tracker-deploy` (see `/etc/sudoers.d/ski-tracker-deploy`).
 
 The deploy script is idempotent: it backs up `/opt/ski-tracker-server`, copies the new `server/` tree, restarts `ski-tracker.service`, waits for `GET /health` to return `{"ok":true}`, and **rolls the code back** if health fails or group identities change. It never writes into `/var/lib/ski-tracker` on a successful deploy, so existing groups survive.
@@ -95,10 +97,11 @@ Node service:
 | nginx | `location /ios/` and `location = /ios/source.json` on the existing vhost (CORS enabled; `source.json` cached 60s) |
 | Publisher | `tool/publish-ios-source.py` (run by the self-hosted runner; no sudo) |
 
-A version tag (or *Run workflow* with a tag) on the **Build** workflow builds the IPA on GitHub's
-macOS runner, then the `server1-ski-tracker` runner publishes it and updates `source.json`, keeping
-the last five versions. To publish an already-cut Release without rebuilding, run **Publish iOS
-source** and pass the tag (for example `v1.0.3`).
+A Build that publishes a Release (an automatic release from `main` after a green app change,
+a version tag, or *Run workflow* with a tag) builds the IPA on GitHub's macOS runner, then the
+`server1-ski-tracker` runner publishes it and updates `source.json`, keeping the last five
+versions. To publish an already-cut Release without rebuilding, run **Publish iOS
+source** and pass the tag (for example `v1.0.4`).
 
 The directory is writable only by `ski-tracker-gha`. Do not point `/ios/` at `/opt/ski-tracker-server`.
 
