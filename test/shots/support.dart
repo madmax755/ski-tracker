@@ -70,14 +70,52 @@ class FakeDb extends AppDatabase {
   final deleted = <int>[];
   @override
   Future<List<StoredSpan>> recordingSpans(int day) async => spans;
+  final restored = <int>[];
+  final _bin = <int, StoredSpan>{};
   @override
-  Future<bool> deleteSession(int id) async {
+  Future<int?> deleteSession(int id, {int? now}) async {
     final span = spans.where((s) => s.sessionId == id).firstOrNull;
-    if (span == null || span.active) return false;
+    if (span == null || span.active) return null;
     spans = [for (final s in spans) if (s.sessionId != id) s];
     deleted.add(id);
-    return true;
+    _bin[id] = span;
+    // The deletion id is the recording's here.
+    return id;
   }
+
+  /// Days deleted with [deleteDay]; the deletion id is the day.
+  final deletedDays = <int>[];
+  @override
+  Future<int?> deleteDay(int day, {int? now}) async {
+    deletedDays.add(day);
+    deletedRows = [DeletedRow(day, now ?? 0, true, day, 0, 0, 1), ...deletedRows];
+    return day;
+  }
+
+  /// What Recently deleted lists.
+  List<DeletedRow> deletedRows = [];
+  @override
+  Future<void> forgetDeleted(int id) async => deletedRows = [for (final r in deletedRows) if (r.id != id) r];
+  @override
+  Future<List<DeletedRow>> listDeleted() async => deletedRows;
+
+  @override
+  Future<List<int>> restoreDeleted(int id) async {
+    final row = deletedRows.where((r) => r.id == id).firstOrNull;
+    if (row != null) {
+      deletedRows = [for (final r in deletedRows) if (r.id != id) r];
+      restored.add(id);
+      return [row.day];
+    }
+    final span = _bin.remove(id);
+    if (span == null) return [];
+    spans = [...spans, span]..sort((a, b) => a.firstTime.compareTo(b.firstTime));
+    restored.add(id);
+    return [0];
+  }
+
+  @override
+  Future<int> deletedCount() async => _bin.length + deletedRows.length;
 }
 
 /// Tiles come from disk only; anything missing is recorded, never downloaded.
@@ -162,12 +200,16 @@ Future<ShotApp> makeShotApp(WidgetTester tester, {GroupCredentials? group}) asyn
   return out;
 }
 
-/// A 412 x 892 dp phone at 2x, unless SHOT_WIDTH_DP / SHOT_HEIGHT_DP / SHOT_DPR are set.
+/// A 412 x 892 dp phone at 2x. When SHOT_WIDTH_DP / SHOT_HEIGHT_DP / SHOT_DPR
+/// are set they replace only this default size, so small/tall variants stay as they are.
 void shotPhone(WidgetTester tester, {Size size = const Size(412, 892)}) {
+  const designed = Size(412, 892);
   final w = double.tryParse(Platform.environment['SHOT_WIDTH_DP'] ?? '');
   final h = double.tryParse(Platform.environment['SHOT_HEIGHT_DP'] ?? '');
-  final dpr = double.tryParse(Platform.environment['SHOT_DPR'] ?? '') ?? 2;
-  final logical = (w != null && h != null) ? Size(w, h) : size;
+  final envDpr = double.tryParse(Platform.environment['SHOT_DPR'] ?? '');
+  final useEnv = w != null && h != null && size == designed;
+  final logical = useEnv ? Size(w, h) : size;
+  final dpr = useEnv ? (envDpr ?? 2.0) : 2.0;
   tester.view.physicalSize = logical * dpr;
   tester.view.devicePixelRatio = dpr;
   addTearDown(tester.view.reset);

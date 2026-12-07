@@ -160,7 +160,7 @@ void main() {
       await db.saveDaySummary(dayKey(day), 55, DayStats.empty);
       final keepA = await pointsOf(db, morning), keepB = await pointsOf(db, afternoon);
 
-      expect(await db.deleteSession(stray), isTrue);
+      expect(await db.deleteSession(stray), isNotNull);
       expect(await pointsOf(db, stray), isEmpty);
       expect(await pointsOf(db, morning), keepA);
       expect(await pointsOf(db, afternoon), keepB);
@@ -171,7 +171,7 @@ void main() {
       expect(row.pointCount, 52);
       expect(row.stats, isNull);
       // Again: nothing to do, nothing harmed.
-      expect(await db.deleteSession(stray), isFalse);
+      expect(await db.deleteSession(stray), isNull);
       expect(await pointsOf(db, morning), keepA);
       expect((await db.db.rawQuery('PRAGMA integrity_check')).single.values.single, 'ok');
       await db.close();
@@ -184,7 +184,7 @@ void main() {
       final only = await record(db, DateTime(2026, 12, 6, 10), 10);
       await db.saveDaySummary(20261205, 11, DayStats.empty);
       await db.saveDaySummary(20261206, 11, DayStats.empty);
-      expect(await db.deleteSession(only), isTrue);
+      expect(await db.deleteSession(only), isNotNull);
       expect((await db.listDays()).map((d) => d.day), [20261205]);
       expect(await db.db.query('day_summaries', where: 'day = ?', whereArgs: [20261206]), isEmpty);
       expect(await db.db.query('day_summaries', where: 'day = ?', whereArgs: [20261205]), hasLength(1));
@@ -198,7 +198,7 @@ void main() {
       final late = await record(db, DateTime(2026, 12, 5, 23, 50), 20);
       final next = await record(db, DateTime(2026, 12, 6, 9), 10);
       expect(await db.dayKeys(), containsAll([20261205, 20261206]));
-      expect(await db.deleteSession(late), isTrue);
+      expect(await db.deleteSession(late), isNotNull);
       expect(await db.dayKeys(), [20261206]);
       expect(await pointsOf(db, next), hasLength(11));
       await db.close();
@@ -208,9 +208,158 @@ void main() {
       final db = AppDatabase();
       await db.open(factory: factory, path: path);
       final live = await record(db, DateTime(2026, 12, 6, 9), 5, end: false);
-      expect(await db.deleteSession(live), isFalse);
+      expect(await db.deleteSession(live), isNull);
       expect(await pointsOf(db, live), hasLength(6));
       expect((await db.activeSession())?.id, live);
+      await db.close();
+    });
+  });
+
+  group('recently deleted', () {
+    TrackPoint at(DateTime t, {double pressure = -1}) => TrackPoint(
+        t: t.millisecondsSinceEpoch, lat: 45.3, lon: 6.5, alt: 2000, speed: 5, accuracy: 5, heading: 0, pressure: pressure);
+
+    Future<int> record(AppDatabase db, DateTime start, int minutes) async {
+      final id = await db.createSession(start.millisecondsSinceEpoch);
+      for (int i = 0; i <= minutes; i++) {
+        await db.insertPoint(id, at(start.add(Duration(minutes: i)), pressure: 800.0 + i));
+      }
+      await db.endSession(id, start.add(Duration(minutes: minutes)).millisecondsSinceEpoch);
+      return id;
+    }
+
+    Future<Map<String, List<Map<String, Object?>>>> live(AppDatabase db) async => {
+          'sessions': await db.db.rawQuery('SELECT * FROM sessions ORDER BY id'),
+          'points': await db.db.rawQuery('SELECT * FROM points ORDER BY id'),
+        };
+
+    test('a deleted recording is listed and restored exactly as it was', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final day = DateTime(2026, 12, 6);
+      await record(db, day.add(const Duration(hours: 9)), 30);
+      final big = await record(db, day.add(const Duration(hours: 11)), 120);
+      await db.setSessionAltOffset(big, 51.5);
+      final before = await live(db);
+
+      final now = DateTime(2026, 12, 6, 18).millisecondsSinceEpoch;
+      final deletion = await db.deleteSession(big, now: now);
+      expect(deletion, isNotNull);
+      expect(await db.pointsForSession(big), isEmpty);
+      final listed = (await db.listDeleted()).single;
+      expect([listed.id, listed.wholeDay, listed.day, listed.pointCount, listed.deletedAt],
+          [deletion, false, dayKey(day), 121, now]);
+      expect(listed.firstTime, day.add(const Duration(hours: 11)).millisecondsSinceEpoch);
+      expect(listed.lastTime, day.add(const Duration(hours: 13)).millisecondsSinceEpoch);
+      expect(await db.deletedCount(), 1);
+
+      // Meanwhile another recording is made: ids move on.
+      final later = await record(db, day.add(const Duration(hours: 15)), 5);
+      expect(later, greaterThan(big));
+
+      expect(await db.restoreDeleted(deletion!), [dayKey(day)]);
+      final after = await live(db);
+      expect(after['sessions']!.where((r) => r['id'] != later).toList(), before['sessions']);
+      expect(after['points']!.where((r) => r['session_id'] != later).toList(), before['points']);
+      expect(await db.listDeleted(), isEmpty);
+      expect(await db.db.query('deleted_points'), isEmpty);
+      expect(await db.db.query('deleted_sessions'), isEmpty);
+      // Restoring again does nothing.
+      expect(await db.restoreDeleted(deletion), isEmpty);
+      expect((await db.db.rawQuery('PRAGMA integrity_check')).single.values.single, 'ok');
+      await db.close();
+    });
+
+    test('a deleted day comes back, its summary recomputed', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      await record(db, DateTime(2026, 12, 5, 10), 10);
+      await record(db, DateTime(2026, 12, 6, 9), 10);
+      await record(db, DateTime(2026, 12, 6, 13), 10);
+      await db.saveDaySummary(20261206, 22, DayStats.empty);
+      final before = await live(db);
+
+      final deletion = await db.deleteDay(20261206);
+      expect(deletion, isNotNull);
+      expect((await db.listDays()).map((d) => d.day), [20261205]);
+      expect((await db.listDeleted()).single.wholeDay, isTrue);
+      expect((await db.listDeleted()).single.pointCount, 22);
+
+      expect(await db.restoreDeleted(deletion!), [20261206]);
+      expect(await live(db), before);
+      final days = await db.listDays();
+      expect(days.map((d) => d.day), [20261206, 20261205]);
+      expect(days.first.stats, isNull);
+      await db.close();
+    });
+
+    test('deleting a day a recording runs past keeps its row, and restoring adds the points back', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final late = await record(db, DateTime(2026, 12, 5, 23, 50), 20);
+      final before = await live(db);
+      final deletion = await db.deleteDay(20261206);
+      expect(await db.db.query('sessions', where: 'id = ?', whereArgs: [late]), hasLength(1));
+      expect(await db.dayKeys(), [20261205]);
+      await db.restoreDeleted(deletion!);
+      expect(await live(db), before);
+      await db.close();
+    });
+
+    test('a day with nothing on it leaves nothing to restore', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      expect(await db.deleteDay(20261206), isNull);
+      expect(await db.listDeleted(), isEmpty);
+      await db.close();
+    });
+
+    test('what was deleted more than 30 days ago is purged, the rest kept', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final a = await record(db, DateTime(2026, 11, 1, 10), 10);
+      final b = await record(db, DateTime(2026, 11, 2, 10), 10);
+      final t0 = DateTime(2026, 11, 3).millisecondsSinceEpoch;
+      await db.deleteSession(a, now: t0);
+      final kept = await db.deleteSession(b, now: t0 + const Duration(days: 10).inMilliseconds);
+      expect(await db.purgeDeleted(now: t0 + const Duration(days: 30).inMilliseconds), 0);
+      expect(await db.purgeDeleted(now: t0 + const Duration(days: 31).inMilliseconds), 1);
+      expect((await db.listDeleted()).map((r) => r.id), [kept]);
+      expect(await db.db.rawQuery('SELECT DISTINCT deletion_id FROM deleted_points'), [
+        {'deletion_id': kept}
+      ]);
+      expect(await db.db.rawQuery('SELECT id FROM deleted_sessions'), [
+        {'id': b}
+      ]);
+      await db.close();
+    });
+
+    test('one can be deleted for good at once', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final a = await record(db, DateTime(2026, 12, 1, 10), 2);
+      final b = await record(db, DateTime(2026, 12, 2, 10), 2);
+      final gone = await db.deleteSession(a);
+      final kept = await db.deleteSession(b);
+      await db.forgetDeleted(gone!);
+      expect((await db.listDeleted()).map((r) => r.id), [kept]);
+      expect(await db.db.rawQuery('SELECT COUNT(*) AS n FROM deleted_points WHERE deletion_id = ?', [gone]), [
+        {'n': 0}
+      ]);
+      expect(await db.restoreDeleted(gone), isEmpty);
+      expect(await db.pointsForSession(a), isEmpty);
+      await db.close();
+    });
+
+    test('newest deletion first', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final a = await record(db, DateTime(2026, 12, 1, 10), 2);
+      final b = await record(db, DateTime(2026, 12, 2, 10), 2);
+      final first = await db.deleteSession(b, now: 1000);
+      final second = await db.deleteDay(20261201, now: 2000);
+      expect((await db.listDeleted()).map((r) => r.id), [second, first]);
+      expect(a, isNot(b));
       await db.close();
     });
   });
@@ -338,7 +487,7 @@ void main() {
 
       final db = AppDatabase();
       await db.open(factory: factory, path: path);
-      expect(await db.db.getVersion(), 3);
+      expect(await db.db.getVersion(), AppDatabase.schemaVersion);
       expect(await db.db.rawQuery('SELECT * FROM points ORDER BY id'), before);
       expect((await db.events()).single.message, 'from v2');
       expect(await columns(db.db, 'sessions'), contains('alt_offset'));
@@ -374,7 +523,7 @@ void main() {
       await upgraded.open(factory: factory, path: path);
       final fresh = AppDatabase();
       await fresh.open(factory: factory, path: p.join(dir.path, 'fresh.db'));
-      for (final table in ['sessions', 'points', 'day_summaries', 'events']) {
+      for (final table in ['sessions', 'points', 'day_summaries', 'events', 'deleted', 'deleted_sessions', 'deleted_points']) {
         expect(await fresh.db.rawQuery('PRAGMA table_info($table)'), await upgraded.db.rawQuery('PRAGMA table_info($table)'),
             reason: table);
       }

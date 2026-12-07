@@ -9,6 +9,7 @@ import 'day_screen.dart';
 import 'history/history_widgets.dart';
 import 'history/import_sheet.dart';
 import 'history/rated_pistes.dart';
+import 'history/recently_deleted_screen.dart';
 import 'history/season_header.dart';
 import 'history/trip_panel.dart';
 import 'theme.dart';
@@ -49,10 +50,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
   DayStats? _liveStats;
   int _liveDay = 0;
 
+  /// How many deletions can still be restored.
+  int _deletedCount = 0;
+
   @override
   void initState() {
     super.initState();
     widget.reload.addListener(_load);
+    App.instance.historyChanged.addListener(_load);
     App.instance.tracking.addListener(_onTracking);
     _load();
   }
@@ -60,6 +65,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   void dispose() {
     widget.reload.removeListener(_load);
+    App.instance.historyChanged.removeListener(_load);
     App.instance.tracking.removeListener(_onTracking);
     super.dispose();
   }
@@ -115,11 +121,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final app = App.instance;
     try {
       final days = await app.db.listDays();
+      int deleted;
+      try {
+        deleted = await app.db.deletedCount();
+      } catch (_) {
+        // Only the way to Recently deleted depends on it.
+        deleted = 0;
+      }
       if (!mounted) return;
       final listed = {for (final d in days) d.day};
       final todo = days.where(_needsSummary).length;
       setState(() {
         _days = days;
+        _deletedCount = deleted;
         _error = null;
         _computed.removeWhere((day, _) => !listed.contains(day));
         if (todo > _updating) _updating = todo;
@@ -143,6 +157,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Future<void> _import() async {
     await showImportSheet(context, pick: widget.pickImports, onImported: _load);
     if (mounted) _load();
+  }
+
+  VoidCallback? get _recentlyDeleted => _deletedCount == 0 ? null : _openRecentlyDeleted;
+
+  Future<void> _openRecentlyDeleted() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RecentlyDeletedScreen()));
+    _load();
   }
 
   Future<void> _open(int day) async {
@@ -174,7 +195,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   onAction: _load,
                 ))
           : days.isEmpty
-              ? EmptyHistory(onImport: _import)
+              ? EmptyHistory(onImport: _import, onRecentlyDeleted: _recentlyDeleted)
               : RefreshIndicator(onRefresh: _load, child: _list(days)),
     );
   }
@@ -214,7 +235,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     // Built lazily: a few seasons are a few hundred cards.
     final items = <Widget Function()>[
-      () => HistoryHeader(days: days.length, seasons: seasons.length, onImport: _import),
+      () => HistoryHeader(
+          days: days.length, seasons: seasons.length, onImport: _import, onRecentlyDeleted: _recentlyDeleted),
     ];
     if (pending.isNotEmpty) {
       items.add(() => UpdatingDays(left: pending.length, total: _updating));

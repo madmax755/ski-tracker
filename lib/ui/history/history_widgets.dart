@@ -428,10 +428,28 @@ class DayCard extends StatelessWidget {
 class EmptyHistory extends StatelessWidget {
   /// Bring in days recorded elsewhere.
   final VoidCallback? onImport;
-  const EmptyHistory({super.key, this.onImport});
+
+  /// Open Recently deleted; null when nothing is there.
+  final VoidCallback? onRecentlyDeleted;
+  const EmptyHistory({super.key, this.onImport, this.onRecentlyDeleted});
 
   @override
-  Widget build(BuildContext context) => EmptyState(
+  Widget build(BuildContext context) {
+    final empty = _empty();
+    final open = onRecentlyDeleted;
+    if (open == null) return empty;
+    return Column(
+      children: [
+        Expanded(child: empty),
+        Padding(
+          padding: const EdgeInsets.only(bottom: Space.xl),
+          child: TextButton.icon(onPressed: open, icon: const Icon(Icons.restore), label: const Text('Recently deleted')),
+        ),
+      ],
+    );
+  }
+
+  Widget _empty() => EmptyState(
         icon: Icons.downhill_skiing,
         title: 'Your season starts here',
         message: 'Press START on the Track tab when you head out. Each day lands here with its runs, vertical and top '
@@ -449,7 +467,11 @@ class HistoryHeader extends StatelessWidget {
   final int days;
   final int seasons;
   final VoidCallback onImport;
-  const HistoryHeader({super.key, required this.days, required this.seasons, required this.onImport});
+
+  /// Open Recently deleted; null when nothing is there.
+  final VoidCallback? onRecentlyDeleted;
+  const HistoryHeader(
+      {super.key, required this.days, required this.seasons, required this.onImport, this.onRecentlyDeleted});
 
   @override
   Widget build(BuildContext context) {
@@ -472,6 +494,13 @@ class HistoryHeader extends StatelessWidget {
               ],
             ),
           ),
+          if (onRecentlyDeleted != null)
+            IconButton(
+              tooltip: 'Recently deleted',
+              constraints: const BoxConstraints(minWidth: Sizes.tap + 4, minHeight: Sizes.tap + 4),
+              icon: const Icon(Icons.restore, size: 26, color: AppColors.textDim),
+              onPressed: onRecentlyDeleted,
+            ),
           IconButton(
             tooltip: 'Import GPX files',
             constraints: const BoxConstraints(minWidth: Sizes.tap + 4, minHeight: Sizes.tap + 4),

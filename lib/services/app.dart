@@ -35,6 +35,10 @@ class App {
   final RatingsService ratings;
   final HealthService health;
 
+  /// Bumped when stored days change outside History (a deletion undone,
+  /// something restored), so History reads its list again.
+  final ValueNotifier<int> historyChanged = ValueNotifier(0);
+
   App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics,
       this.weather, this.slopeStatus, this.ratings, this.health);
 
@@ -62,6 +66,8 @@ class App {
     // Phone, permissions and battery settings as they are right now; several
     // platform calls, so startup does not wait for them.
     unawaited(diagnostics.prune().then((_) => diagnostics.logEnvironment()));
+    // What was deleted more than 30 days ago goes for good.
+    unawaited(db.purgeDeleted().then((_) {}, onError: (_) {}));
     final support = await getApplicationSupportDirectory();
     final tiles = TileStore(Directory(p.join(support.path, 'tiles')));
     final pistes = PisteService(support);

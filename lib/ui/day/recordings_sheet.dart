@@ -4,13 +4,15 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/day_import.dart';
 import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
+import '../../data/database.dart';
 import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
 /// The recordings (each START to STOP) that make up [day], with a way to
 /// delete one: the accidental two minutes in the car park, the drive home.
-/// True when one was deleted.
+/// A deleted one stays listed with Undo while the sheet is open, and can be
+/// restored from Recently deleted after that. True when anything changed.
 ///
 /// [recordingNow]: today is being recorded, and nothing of it can be deleted
 /// until that is stopped.
@@ -21,8 +23,9 @@ Future<bool> showRecordingsSheet(BuildContext context,
     context,
     title: 'Recordings',
     subtitle: recordingNow
-        ? 'Each recording of this day, START to STOP. Stop recording to delete one.'
-        : 'Each recording of this day, START to STOP. Deleting one removes its GPS points from this phone.',
+        ? 'Each start to stop of this day. Stop recording to delete one.'
+        : 'Each start to stop of this day. A deleted one can be restored for '
+            '${AppDatabase.keepDeleted.inDays} days from Recently deleted in History.',
     builder: (_) => _Recordings(day: day, sessions: sessions, locked: recordingNow, onChanged: () => changed = true),
   );
   return changed;
@@ -43,7 +46,11 @@ class _Recordings extends StatefulWidget {
 
 class _RecordingsState extends State<_Recordings> {
   List<StoredSpan>? _spans;
-  bool _changed = false;
+
+  /// Deleted while this sheet is open, by recording: what it was and the
+  /// deletion that Undo restores.
+  final Map<int, ({StoredSpan span, int deletion})> _deleted = {};
+  bool _busy = false;
 
   @override
   void initState() {
@@ -54,10 +61,6 @@ class _RecordingsState extends State<_Recordings> {
   Future<void> _load() async {
     final spans = await App.instance.db.recordingSpans(widget.day);
     if (!mounted) return;
-    if (_changed && spans.isEmpty) {
-      Navigator.of(context).pop();
-      return;
-    }
     setState(() => _spans = spans);
   }
 
@@ -90,26 +93,115 @@ class _RecordingsState extends State<_Recordings> {
     final ok = await confirm(
       context,
       title: 'Delete this recording?',
-      message: '${_clock(span.firstTime)} to ${_clock(span.lastTime)}, ${span.pointCount} GPS points. '
-          '${last ? 'It is the only one of this day, so the day goes with it. ' : ''}This cannot be undone.',
+      message: 'The recording from $range and its ${span.pointCount} GPS points will be removed. '
+          '${last ? 'It is the only one of this day, so the day goes with it. ' : ''}'
+          'You can undo this, or restore it from Recently deleted in History for ${AppDatabase.keepDeleted.inDays} days.',
       action: 'Delete',
       destructive: true,
     );
-    if (!ok || !mounted) return;
-    final done = await App.instance.db.deleteSession(span.sessionId);
-    if (!mounted) return;
-    if (!done) {
-      showSnack(context, 'That recording is still running. Stop it first.');
-      return;
+    if (!ok || !mounted || _busy) return;
+    _busy = true;
+    try {
+      final deletion = await App.instance.db.deleteSession(span.sessionId);
+      if (!mounted) return;
+      if (deletion == null) {
+        showSnack(context, 'That recording is still running. Stop it first.');
+        return;
+      }
+      _deleted[span.sessionId] = (span: span, deletion: deletion);
+      widget.onChanged();
+      await _load();
+    } finally {
+      _busy = false;
     }
-    _changed = true;
-    widget.onChanged();
-    await _load();
   }
+
+  Future<void> _undo(int sessionId) async {
+    final d = _deleted[sessionId];
+    if (d == null || _busy) return;
+    _busy = true;
+    try {
+      await App.instance.db.restoreDeleted(d.deletion);
+      if (!mounted) return;
+      _deleted.remove(sessionId);
+      widget.onChanged();
+      await _load();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Widget _deletedRow(StoredSpan span) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: Space.sm),
+        child: Row(
+          children: [
+            const Icon(Icons.timeline, size: Sizes.icon, color: AppColors.textFaint),
+            const SizedBox(width: Space.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${_clock(span.firstTime)} – ${_clock(span.lastTime)}',
+                    style: AppType.heading.copyWith(
+                        fontSize: 17,
+                        fontFeatures: AppType.tabular,
+                        color: AppColors.textFaint,
+                        decoration: TextDecoration.lineThrough),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text('Deleted', style: AppType.caption),
+                ],
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => _undo(span.sessionId),
+              icon: const Icon(Icons.undo),
+              label: const Text('Undo'),
+            ),
+          ],
+        ),
+      );
+
+  Widget _liveRow(StoredSpan span) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: Space.sm),
+        child: Row(
+          children: [
+            Icon(span.active ? Icons.fiber_manual_record : Icons.timeline,
+                size: Sizes.icon, color: span.active ? AppColors.stop : AppColors.textDim),
+            const SizedBox(width: Space.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${_clock(span.firstTime)} – ${span.active ? 'now' : _clock(span.lastTime)}',
+                    style: AppType.heading.copyWith(fontSize: 17, fontFeatures: AppType.tabular),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(span.active ? 'Recording now · ${_what(span)}' : _what(span), style: AppType.caption),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: span.active || widget.locked
+                  ? 'Stop recording before deleting it'
+                  : 'Delete the recording from ${_clock(span.firstTime)}',
+              icon: const Icon(Icons.delete_outline),
+              color: AppColors.stop,
+              onPressed: span.active || widget.locked ? null : () => _delete(span),
+            ),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
-    final spans = _spans;
+    final live = _spans;
+    // What is stored, and what was deleted here, in the order they were recorded.
+    final spans = live == null
+        ? null
+        : ([...live, for (final d in _deleted.values) d.span]..sort((a, b) => a.firstTime.compareTo(b.firstTime)));
     return Container(
       child: spans == null
           ? const Padding(padding: EdgeInsets.all(Space.xl), child: Center(child: CircularProgressIndicator()))
@@ -118,39 +210,7 @@ class _RecordingsState extends State<_Recordings> {
               children: [
                 for (final (i, span) in spans.indexed) ...[
                   if (i > 0) const Hairline(),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Space.sm),
-                    child: Row(
-                      children: [
-                        Icon(span.active ? Icons.fiber_manual_record : Icons.timeline,
-                            size: Sizes.icon, color: span.active ? AppColors.stop : AppColors.textDim),
-                        const SizedBox(width: Space.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                // As the day's hero writes a span of time.
-                                '${_clock(span.firstTime)}–${span.active ? 'now' : _clock(span.lastTime)}',
-                                style: AppType.heading.copyWith(fontSize: 17, fontFeatures: AppType.tabular),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(span.active ? 'Recording now · ${_what(span)}' : _what(span), style: AppType.caption),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: span.active || widget.locked
-                              ? 'Stop recording before deleting it'
-                              : 'Delete the recording from ${_clock(span.firstTime)}',
-                          // Quiet at rest: the red is for the confirmation.
-                          icon: const Icon(Icons.delete_outline),
-                          color: AppColors.textDim,
-                          onPressed: span.active || widget.locked ? null : () => _delete(span),
-                        ),
-                      ],
-                    ),
-                  ),
+                  _deleted.containsKey(span.sessionId) ? _deletedRow(span) : _liveRow(span),
                 ],
               ],
             ),
