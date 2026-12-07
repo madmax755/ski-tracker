@@ -394,7 +394,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     final r = route;
     if (r == null) {
       notifyListeners();
-      return 'No way found by piste and lift from here.';
+      return 'No way there by piste and lift from here.';
     }
     phase = DirectionsPhase.guiding;
     focusStep = null;

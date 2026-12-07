@@ -220,6 +220,33 @@ void main() {
       await _snap(tester, 'dir_guiding_rotated_$tag');
     }, skip: skipShots != null);
 
+    testWidgets('directions: when there is no way yet ($tag)', (tester) async {
+      final s = await _app(tester, style: style, size: size, scale: scale);
+      final here = _Here(s);
+      await pumpShot(tester, const HomeShell());
+      await tester.tap(find.text('Map'));
+      here.at(_menuires.latitude, _menuires.longitude);
+      await tester.pump();
+      final dirs = _dirs(tester)..clock = () => here.now;
+      dirs.directionsToWay(_way(s, 'Plein Sud', MapWayKind.lift));
+      await tester.pump();
+      // Each reason the panel can give in place of a way.
+      for (final p in [
+        RouteProblem.building,
+        RouteProblem.noPosition,
+        RouteProblem.noMap,
+        RouteProblem.unreadable,
+        RouteProblem.noRoute,
+        RouteProblem.here,
+      ]) {
+        dirs.problem = p;
+        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        dirs.notifyListeners();
+        await _snap(tester, 'dir_problem_${p.name}_$tag');
+      }
+      expect(tester.takeException(), isNull);
+    }, skip: skipShots != null);
+
     testWidgets('directions: offered again after a restart ($tag)', (tester) async {
       final s = await _app(tester, style: style, size: size, scale: scale);
       final plein = _way(s, 'Plein Sud', MapWayKind.lift);

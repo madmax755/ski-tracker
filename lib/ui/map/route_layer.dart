@@ -15,7 +15,11 @@ import 'map_style.dart';
 /// dashed, walks dotted; behind me (while guiding) in grey.
 
 /// The route's own colour on [palette].
-Color routeColor(MapPalette palette) => palette.dark ? const Color(0xFFB58CFF) : const Color(0xFF6A2EE8);
+Color routeColor(MapPalette palette) => palette.dark ? routeInk : const Color(0xFF6A2EE8);
+
+/// The route's colour on the dark panels over the map, whatever the map style:
+/// light enough to read as text, and black reads on it.
+const Color routeInk = Color(0xFFB58CFF);
 
 /// Width of the route's core at [zoom], logical pixels.
 double routeWidth(double zoom) => (4.6 + (zoom - 12) * 0.7).clamp(4.6, 8.0);

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart' show formatAgo;
+import '../../core/friends/whereabouts.dart' show pisteColourWord;
 import '../../core/piste_chain.dart' show groundDistanceM;
 import '../../core/route_guide.dart';
 import '../../services/app.dart';
@@ -12,7 +13,6 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'chrome.dart';
 import 'directions.dart';
-import 'map_style.dart';
 import 'route_layer.dart';
 import 'route_words.dart';
 
@@ -80,7 +80,7 @@ class _PinPanel extends StatelessWidget {
     final me = c.myFix();
     final estimate = c.estimateToPoint(d.lat, d.lon);
     final away = me == null ? null : groundDistanceM(me.lat, me.lon, d.lat, d.lon);
-    final color = routeColor(MapPrefs.instance.style.palette);
+    const color = routeInk;
     final home = App.instance.settings.home;
     final isHome = home != null && groundDistanceM(home.lat, home.lon, d.lat, d.lon) < 30;
     return Column(
@@ -92,7 +92,7 @@ class _PinPanel extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: IconDisc(icon: Icons.place_rounded, color: color, size: 40),
+              child: const IconDisc(icon: Icons.place_rounded, color: color, size: 40),
             ),
             const SizedBox(width: Space.md),
             Expanded(
@@ -109,7 +109,7 @@ class _PinPanel extends StatelessWidget {
                     ),
                     Text(
                       away == null ? 'Where you are is not known' : '${friendDistance(away)} from you',
-                      style: _small,
+                      style: AppType.caption,
                     ),
                   ],
                 ),
@@ -139,10 +139,10 @@ class _PinPanel extends StatelessWidget {
             color: AppColors.text,
             selected: isHome,
             onTap: isHome
-                ? () {}
+                ? null
                 : () async {
                     await c.saveAsHome();
-                    if (context.mounted) showSnack(context, 'Saved as home. "Home" is now one tap away in Where to?');
+                    if (context.mounted) showSnack(context, 'Saved as home: one tap away in Where to.');
                   },
           ),
         ),
@@ -168,30 +168,29 @@ class _OverviewPanelState extends State<_OverviewPanel> {
     final c = widget.controller;
     final r = c.route!;
     final d = c.destination!;
-    final color = routeColor(MapPrefs.instance.style.palette);
+    const ink = routeInk;
     final arrive = c.arriveAt!;
     final hardest = hardestWord(r);
     final warnings = routeWarnings(r, blackUnavoidable: c.blackUnavoidable);
     final why = c.cannotStart;
+    final fastest = c.fastest!;
     final easiest = c.easiest;
     final screen = MediaQuery.sizeOf(context);
     final leave = c.leaveByOf(r);
     final heights = c.heightsOf(r);
     final effort = routeEffort(r, climbM: heights?.climbM, descentM: heights?.descentM);
+    final climb = climbParts(climbM: heights?.climbM, descentM: heights?.descentM);
     final unknownHours = r.route.lifts.isEmpty ? 0 : c.liftsWithoutHoursOn(r);
     final friendAge = c.destinationAgeMs;
     final hm = DateFormat('HH:mm');
     // A short screen (a small phone, or large text): fewer lines, the map
     // still in sight above the panel.
     final short = screen.height / ReadoutScale.of(context) < 640;
+    // A tile is a little under half the panel: a narrow one drops its icon.
+    final narrow = (screen.width - 56) / 2 / ReadoutScale.of(context) < 130;
     final notes = <(IconData, String, Color)>[
       if (leave != null) leaveNote(leave, c.clock(), unofficial: short),
-      if (friendAge != null)
-        (
-          Icons.person_pin_circle_outlined,
-          '${d.name}\'s position from ${formatAgo(friendAge)}${c.destinationStale ? ': where they were then' : ''}',
-          c.destinationStale ? AppColors.warning : AppColors.textDim,
-        ),
+      if (friendAge != null) friendNote(d.name, friendAge, stale: c.destinationStale),
       if (unknownHours > 0 && !App.instance.slopeStatus.board.isEmpty && !short)
         (
           Icons.help_outline_rounded,
@@ -201,6 +200,8 @@ class _OverviewPanelState extends State<_OverviewPanel> {
           AppColors.textDim,
         ),
     ];
+    final pill = c.avoidBlack || r.hasBlack || fastest.hasBlack;
+    final sameTime = easiest != null && etaWords(easiest.seconds) == etaWords(fastest.seconds);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -212,7 +213,7 @@ class _OverviewPanelState extends State<_OverviewPanel> {
               child: Semantics(
                 container: true,
                 label:
-                    '${aboutTime(r.seconds)} to ${d.name}, arriving about ${hm.format(arrive)}, '
+                    '${aboutTime(r.seconds)} to ${d.name}, arriving ${hm.format(arrive)}, '
                     '${routeDistance(r)}, $effort${hardest.isEmpty ? '' : ', hardest piste $hardest'}',
                 excludeSemantics: true,
                 child: Column(
@@ -228,52 +229,34 @@ class _OverviewPanelState extends State<_OverviewPanel> {
                             ),
                             TextSpan(
                               text: etaWords(r.seconds),
-                              style: AppType.readoutMd.copyWith(color: color),
+                              style: AppType.readoutMd.copyWith(color: ink),
                             ),
                           ],
                         ),
                         maxLines: 1,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    // Breaks between the parts, never inside one.
+                    const SizedBox(height: Space.xxs),
                     Text(
-                      [
-                        keepTogether('arrive about ${hm.format(arrive)}'),
-                        keepTogether(routeDistance(r)),
-                        if (short) keepTogether(effort.split(' · ').first),
-                      ].join(' · '),
-                      style: AppType.mono.copyWith(fontSize: 14, color: AppColors.text),
+                      joinParts(['Arrive ${hm.format(arrive)}', routeDistance(r), if (!short) liftCount(r)]),
+                      style: _value,
                     ),
-                    if (!_steps && !short) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        [for (final part in effort.split(' · ')) keepTogether(part)].join(' · '),
-                        style: AppType.mono.copyWith(fontSize: 13, color: AppColors.textDim),
-                      ),
-                    ],
-                    if (!_steps) ...[
-                      const SizedBox(height: 2),
+                    if (!_steps && !short && climb.isNotEmpty) Text(joinParts(climb), style: AppType.caption),
+                    if (!_steps)
                       Text.rich(
                         TextSpan(
                           children: [
                             TextSpan(text: 'To ${d.name}'),
                             if (hardest.isNotEmpty) ...[
-                              const TextSpan(text: ' · hardest '),
+                              const TextSpan(text: ' · '),
+                              // "up to ● red" as one piece: never "red" alone on a line.
+                              // The span scales its widget with the text already.
                               WidgetSpan(
                                 alignment: PlaceholderAlignment.middle,
-                                child: Container(
-                                  width: 10,
-                                  height: 10,
-                                  margin: const EdgeInsets.only(right: 4),
-                                  decoration: BoxDecoration(
-                                    color: difficultyColor(r.hardest),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: AppColors.text.withValues(alpha: 0.5), width: 0.8),
-                                  ),
+                                child: MediaQuery.withNoTextScaling(
+                                  child: _Hardest(r.hardest, prefix: 'up to ', style: AppType.caption),
                                 ),
                               ),
-                              TextSpan(text: hardest),
                             ],
                           ],
                         ),
@@ -281,7 +264,6 @@ class _OverviewPanelState extends State<_OverviewPanel> {
                         overflow: TextOverflow.ellipsis,
                         style: AppType.caption,
                       ),
-                    ],
                   ],
                 ),
               ),
@@ -296,38 +278,42 @@ class _OverviewPanelState extends State<_OverviewPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-              if (!_steps) ...[
-                const SizedBox(height: Space.sm),
-                if (easiest != null)
+                if (!_steps && (easiest != null || pill)) const SizedBox(height: Space.sm),
+                if (!_steps && easiest != null)
                   Padding(
                     padding: const EdgeInsets.only(right: Space.md - Space.xs),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _RouteOption(
-                            label: 'Fastest',
-                            time: etaWords(c.fastest!.seconds),
-                            icon: Icons.bolt_rounded,
-                            color: color,
-                            selected: c.choice == RouteChoice.fastest,
-                            onTap: () => c.choose(RouteChoice.fastest),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: _RouteOption(
+                              label: 'Fastest',
+                              time: etaWords(fastest.seconds),
+                              hardest: fastest.hardest,
+                              icon: Icons.bolt_rounded,
+                              selected: c.choice == RouteChoice.fastest,
+                              compact: narrow,
+                              onTap: () => c.choose(RouteChoice.fastest),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: Space.sm),
-                        Expanded(
-                          child: _RouteOption(
-                            label: 'Easiest',
-                            time: etaWords(easiest.seconds),
-                            icon: Icons.spa_outlined,
-                            color: color,
-                            selected: c.choice == RouteChoice.easiest,
-                            onTap: () => c.choose(RouteChoice.easiest),
+                          const SizedBox(width: Space.sm),
+                          Expanded(
+                            child: _RouteOption(
+                              label: 'Easiest',
+                              time: sameTime ? 'same\u00A0time' : etaWords(easiest.seconds),
+                              hardest: easiest.hardest,
+                              icon: Icons.spa_outlined,
+                              selected: c.choice == RouteChoice.easiest,
+                              compact: narrow,
+                              onTap: () => c.choose(RouteChoice.easiest),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                if (c.avoidBlack || r.hasBlack || c.fastest!.hasBlack)
+                if (!_steps && pill)
                   Padding(
                     padding: EdgeInsets.only(top: easiest == null ? 0 : Space.sm, right: Space.md - Space.xs),
                     child: Align(
@@ -342,10 +328,9 @@ class _OverviewPanelState extends State<_OverviewPanel> {
                       ),
                     ),
                   ),
-              ],
-              for (final w in warnings) RouteNote(Icons.warning_amber_rounded, w, AppColors.warning),
-              if (!_steps)
-                for (final (icon, text, tone) in notes) RouteNote(icon, text, tone),
+                for (final w in warnings) RouteNote(Icons.warning_amber_rounded, w, AppColors.warning),
+                if (!_steps)
+                  for (final (icon, text, tone) in notes) RouteNote(icon, text, tone),
               ],
             ),
           ),
@@ -361,26 +346,31 @@ class _OverviewPanelState extends State<_OverviewPanel> {
         const SizedBox(height: Space.md),
         Padding(
           padding: const EdgeInsets.only(right: Space.md - Space.xs),
+          // Start is the wider, solid one; Steps beside it, outlined.
           child: Row(
             children: [
-              SecondaryButton(
-                label: 'Steps',
-                icon: _steps ? Icons.expand_more_rounded : Icons.format_list_numbered_rounded,
-                size: ButtonSize.glove,
-                expand: false,
-                semanticLabel: _steps ? 'Hide the steps' : 'Show the ${r.steps.length} steps',
-                onPressed: () {
-                  setState(() => _steps = !_steps);
-                  if (!_steps) c.focus(null);
-                },
+              Expanded(
+                flex: 2,
+                child: SecondaryButton(
+                  label: 'Steps',
+                  // Narrow: the word alone, so it stays readable.
+                  icon: short ? null : (_steps ? Icons.expand_more_rounded : Icons.format_list_numbered_rounded),
+                  size: ButtonSize.glove,
+                  semanticLabel: _steps ? 'Hide the steps' : 'Show the ${r.steps.length} steps',
+                  onPressed: () {
+                    setState(() => _steps = !_steps);
+                    if (!_steps) c.focus(null);
+                  },
+                ),
               ),
               const SizedBox(width: Space.sm),
               Expanded(
+                flex: 3,
                 child: PrimaryButton(
                   label: 'Start',
                   icon: Icons.navigation_rounded,
                   size: ButtonSize.glove,
-                  color: color,
+                  color: ink,
                   semanticLabel: 'Start guidance',
                   onPressed: () {
                     final no = c.start();
@@ -401,13 +391,52 @@ class _OverviewPanelState extends State<_OverviewPanel> {
                       ? 'Waiting for your position…'
                       : 'No recent position: turn location on, or start recording.')
                   : [
-                      'Estimates only',
-                      if (c.pace.personal) 'based on your pace',
+                      c.pace.personal ? 'Times from your pace' : 'Times are estimates',
                       if (r.route.lifts.isNotEmpty) 'lift status unofficial',
                     ].join(' · '),
-              style: AppType.caption.copyWith(fontSize: 12.5, color: AppColors.textFaint),
+              style: AppType.caption.copyWith(fontSize: 13),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// Numbers said in a line: proportional, figures in columns.
+TextStyle get _value =>
+    AppType.body.copyWith(fontSize: 15, height: 1.3, fontWeight: FontWeight.w600, fontFeatures: AppType.tabular);
+
+/// "Where Samantha was 2 min ago", warned when it is old.
+(IconData, String, Color) friendNote(String name, int ageMs, {required bool stale}) => (
+  Icons.person_pin_circle_outlined,
+  'Where $name was ${formatAgo(ageMs)}${stale ? ': may have moved' : ''}',
+  stale ? AppColors.warning : AppColors.textDim,
+);
+
+/// "● red", "up to ● red": a piste colour as a dot and its word, one piece.
+class _Hardest extends StatelessWidget {
+  final String difficulty;
+  final String prefix;
+  final TextStyle style;
+  const _Hardest(this.difficulty, {this.prefix = '', required this.style});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (prefix.isNotEmpty) Text(prefix, style: style),
+        Container(
+          width: 10,
+          height: 10,
+          margin: const EdgeInsets.only(right: 4),
+          decoration: BoxDecoration(
+            color: difficultyColor(difficulty),
+            shape: BoxShape.circle,
+            border: Border.all(color: AppColors.text.withValues(alpha: 0.5), width: 0.8),
+          ),
+        ),
+        Text(pisteColourWord(difficulty) ?? '', style: style),
       ],
     );
   }
@@ -430,7 +459,12 @@ class _OverviewPanelState extends State<_OverviewPanel> {
   final mins = leave.at.difference(now).inMinutes;
   final closes = '${leave.liftName} ${keepTogether('closes ${leave.closes}')}';
   if (mins < 2) return (Icons.directions_run_rounded, 'Hurry: $closes', AppColors.stop);
-  return (Icons.schedule_rounded, '$closes · ${keepTogether('$mins min to spare')}', mins <= 10 ? AppColors.stop : AppColors.warning);
+  // The dot stays with the lift: never a line starting "· 6 min".
+  return (
+    Icons.schedule_rounded,
+    '$closes · ${keepTogether('$mins min to spare')}',
+    mins <= 10 ? AppColors.stop : AppColors.warning,
+  );
 }
 
 /// One line of what to know about a route, with its icon: bold in [color]
@@ -467,36 +501,53 @@ class RouteNote extends StatelessWidget {
   }
 }
 
-/// Fastest or easiest: a tile that reads at a glance, with its time.
+/// Fastest or easiest: a tile that reads at a glance, with its time and the
+/// hardest colour on that way (the reason to choose).
 class _RouteOption extends StatelessWidget {
   final String label;
   final String time;
+  final String hardest;
   final IconData icon;
-  final Color color;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Too narrow for the icon (a small phone, large text).
+  final bool compact;
   const _RouteOption({
     required this.label,
     required this.time,
+    required this.hardest,
     required this.icon,
-    required this.color,
     required this.selected,
     required this.onTap,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final fg = selected ? AppColors.onBright : AppColors.text;
+    const ink = routeInk;
+    final fg = selected ? ink : AppColors.text;
+    final meta = AppType.body.copyWith(
+      fontSize: 13.5,
+      height: 1.25,
+      fontWeight: FontWeight.w600,
+      color: AppColors.textDim,
+      fontFeatures: AppType.tabular,
+    );
+    final colour = pisteColourWord(hardest);
     return Semantics(
       button: true,
       selected: selected,
-      label: '$label, about $time',
+      label:
+          '$label, ${time.startsWith('same') ? 'same time' : 'about $time'}${colour == null ? '' : ', up to $colour'}',
       excludeSemantics: true,
       child: Material(
-        color: selected ? color : AppColors.surface,
+        // Chosen: tinted and edged in the route's colour. Start stays the
+        // only solid one on the panel.
+        color: selected ? Color.alphaBlend(ink.withValues(alpha: 0.16), AppColors.surface) : AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Radii.md),
-          side: BorderSide(color: selected ? color : AppColors.hairline, width: 1.2),
+          side: BorderSide(color: selected ? ink : AppColors.hairline, width: selected ? 2 : 1.2),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -510,8 +561,8 @@ class _RouteOption extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               child: Row(
                 children: [
-                  Icon(icon, size: 20, color: selected ? AppColors.onBright : color),
-                  const SizedBox(width: 8),
+                  // Narrow (a small phone, large text): room for the words.
+                  if (!compact) ...[Icon(icon, size: 20, color: fg), const SizedBox(width: 8)],
                   Expanded(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -528,11 +579,13 @@ class _RouteOption extends StatelessWidget {
                             color: fg,
                           ),
                         ),
-                        Text(
-                          time,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.mono.copyWith(fontSize: 13, height: 1.2, color: fg),
+                        Wrap(
+                          spacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(colour == null ? time : '$time ·', style: meta),
+                            if (colour != null) _Hardest(hardest, style: meta),
+                          ],
                         ),
                       ],
                     ),
@@ -576,13 +629,7 @@ class StepList extends StatelessWidget {
       itemCount: steps.length + 1,
       itemBuilder: (context, i) {
         if (i == steps.length) {
-          return _StepRow(
-            icon: Icons.flag_rounded,
-            color: routeColor(MapPrefs.instance.style.palette),
-            title: destination,
-            meta: 'arrive',
-            last: true,
-          );
+          return _StepRow(icon: Icons.flag_rounded, color: routeInk, title: destination, meta: 'arrive', last: true);
         }
         final s = steps[i];
         final colour = colourOf(s);
@@ -692,12 +739,8 @@ class _StepRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (onTap != null)
-                  Icon(
-                    Icons.center_focus_strong_outlined,
-                    size: 20,
-                    color: selected ? AppColors.text : AppColors.textFaint,
-                  ),
+                // Tap: shown on the map.
+                if (onTap != null) Icon(Icons.map_outlined, size: 20, color: selected ? routeInk : AppColors.textFaint),
               ],
             ),
           ),
@@ -741,52 +784,51 @@ class _ProblemPanel extends StatelessWidget {
         Icons.my_location_rounded,
         AppColors.accent,
         'Finding where you are…',
-        'The way to $to shows as soon as the phone knows.',
+        'The way to $to appears as soon as the phone knows.',
       ),
       RouteProblem.noPosition when c.watchingPosition => (
         Icons.location_searching_rounded,
         AppColors.warning,
         'No position yet',
-        'The phone has not found where you are. Under open sky it usually takes less than a minute; '
-            'check that location is on for the app, or start recording on the Track tab.',
+        'Under open sky it takes less than a minute. Check that location is on for the app, '
+            'or start recording on the Track tab.',
       ),
       RouteProblem.noPosition => (
         Icons.location_disabled_rounded,
         AppColors.textDim,
         'Where you are is not known',
-        'Allow location for the app, or start recording on the Track tab: the way to $to shows then.',
+        'Allow location for the app, or start recording on the Track tab.',
       ),
       RouteProblem.unreadable => (
         Icons.error_outline_rounded,
         AppColors.warning,
         'The piste map could not be read',
-        'Download this area again in Offline maps (Map style and layers) to get directions here.',
+        'Download this area again: Map style and layers, Offline maps.',
       ),
       RouteProblem.noMap => (
         Icons.map_outlined,
         AppColors.textDim,
         'No piste map for here',
-        'Directions need the piste map of this area saved on the phone (Map style and layers, Offline maps).',
+        'Directions need this area\'s piste map on the phone: Map style and layers, Offline maps.',
       ),
       RouteProblem.building => (
         Icons.hourglass_top_rounded,
         AppColors.accent,
-        'Reading the piste map…',
-        'The way to $to shows in a moment.',
+        'Finding the way…',
+        'The piste map is read once per area: a few seconds.',
       ),
       RouteProblem.here => (
         Icons.check_circle_rounded,
         AppColors.start,
         'You are already there',
-        'You are within about ${friendDistance(arrivedM)} of $to.',
+        'Within ${friendDistance(arrivedM)} of $to.',
       ),
       _ => (
         Icons.do_not_disturb_on_outlined,
         AppColors.warning,
-        'No way found by piste and lift from here',
-        'The piste map has no way from where you are to $to'
-            '${App.instance.slopeStatus.board.isEmpty ? '' : ' with the lifts open today'}. '
-            'Pistes mapped only as an outline are left out.',
+        'No way there by piste and lift',
+        'Not from where you are${App.instance.slopeStatus.board.isEmpty ? '' : ', with the lifts open today'}. '
+            'Pistes drawn only as an area are left out.',
       ),
     };
     return Row(
@@ -801,6 +843,7 @@ class _ProblemPanel extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.only(top: 2, bottom: Space.xs),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: AppType.heading.copyWith(fontSize: 17)),
@@ -829,6 +872,7 @@ class _ArrivedPanel extends StatelessWidget {
         const SizedBox(width: Space.md),
         Expanded(
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('You are there', style: AppType.heading.copyWith(fontSize: 17)),
@@ -838,7 +882,7 @@ class _ArrivedPanel extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.only(right: Space.sm),
-          child: SecondaryButton(label: 'Done', size: ButtonSize.compact, expand: false, onPressed: c.clear),
+          child: SecondaryButton(label: 'Done', expand: false, onPressed: c.clear),
         ),
       ],
     );
@@ -867,9 +911,10 @@ class GuidanceBanner extends StatelessWidget {
     final hm = DateFormat('HH:mm');
     final toGo = friendDistance((r.lengthM - p.alongM).clamp(0, double.infinity));
     final status = guidanceStatus(c);
-    final color = routeColor(MapPrefs.instance.style.palette);
+    const color = routeInk;
     final rerouted = c.reroutedAt != null;
     final friendAge = c.destinationAgeMs;
+    final friend = friendAge == null ? null : friendNote(c.destination!.name, friendAge, stale: c.destinationStale);
     final leave = c.spareAhead();
     final leaveSoon = leave != null && leave.at.difference(c.clock()).inMinutes <= 30 ? spareNote(leave, c.clock()) : null;
     return Semantics(
@@ -902,11 +947,12 @@ class GuidanceBanner extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // Read at arm's length: big; a long one a little smaller, never cut short.
                         Text(
                           words.now,
-                          maxLines: 2,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: AppType.title.copyWith(fontSize: 21, height: 1.15),
+                          style: AppType.title.copyWith(fontSize: words.now.length > 22 ? 20 : 23, height: 1.12),
                         ),
                         const SizedBox(height: 2),
                         Text.rich(
@@ -932,10 +978,11 @@ class GuidanceBanner extends StatelessWidget {
                               TextSpan(text: words.then),
                             ],
                           ),
-                          maxLines: 2,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           style: AppType.body.copyWith(
-                            fontSize: 15,
+                            fontSize: 16,
+                            height: 1.3,
                             color: words.nextSoon ? AppColors.text : AppColors.textDim,
                             fontWeight: words.nextSoon ? FontWeight.w700 : FontWeight.w600,
                           ),
@@ -949,31 +996,20 @@ class GuidanceBanner extends StatelessWidget {
               const SizedBox(height: Space.sm),
               Padding(
                 padding: const EdgeInsets.only(right: Space.sm),
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: Space.sm,
-                  runSpacing: Space.xxs,
-                  children: [
-                    Text(
-                      [
-                        keepTogether(aboutTime(left)),
-                        if (arrive != null) keepTogether('arrive ${hm.format(arrive)}'),
-                        keepTogether(toGo),
-                      ].join(' · '),
-                      style: AppType.mono.copyWith(fontSize: 14, color: AppColors.text),
-                    ),
-                    if (rerouted) StatusTag(label: 'RE-ROUTED', color: color),
-                  ],
+                child: Text(
+                  joinParts([aboutTime(left), if (arrive != null) 'arrive ${hm.format(arrive)}', toGo]),
+                  style: _value,
                 ),
               ),
-              if (rerouted && c.rerouteReason != null)
-                _BannerLine(c.rerouteReason!, AppColors.warning),
-              if (leaveSoon != null) _BannerLine(leaveSoon.$2, leaveSoon.$3),
-              if (friendAge != null)
+              // Said once, in words: a closed lift is a warning, a new way
+              // from where I am only news.
+              if (rerouted)
                 _BannerLine(
-                  '${c.destination!.name}\'s position from ${formatAgo(friendAge)}',
-                  c.destinationStale ? AppColors.warning : AppColors.textDim,
+                  c.rerouteReason == null ? 'Re-routed from where you are' : 'Re-routed: ${c.rerouteReason}',
+                  c.rerouteReason == null ? color : AppColors.warning,
                 ),
+              if (leaveSoon != null) _BannerLine(leaveSoon.$2, leaveSoon.$3),
+              if (friend != null) _BannerLine(friend.$2, friend.$3),
               if (status != null) _BannerLine(status, AppColors.warning),
             ],
           ),
@@ -991,7 +1027,7 @@ String? guidanceStatus(DirectionsController c) {
   if (!stale) return null;
   if (App.instance.tracking.isRecording || c.findingPosition) return 'Waiting for your position…';
   if (c.watchingPosition) return 'No position from the phone: check that location is on';
-  return 'Location is off for the app: allow it, or record, to be followed';
+  return 'Location is off for the app: allow it, or start recording';
 }
 
 class _BannerLine extends StatelessWidget {
@@ -1005,6 +1041,7 @@ class _BannerLine extends StatelessWidget {
     child: Text(text, style: AppType.body.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.25, color: color)),
   );
 }
+
 Color _onColor(Color c) => c.computeLuminance() > 0.45 ? AppColors.onBright : AppColors.text;
 
 /// Reports its child's size after layout, when it changes.

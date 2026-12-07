@@ -165,6 +165,8 @@ String _recentWords(DestinationKind k) => switch (k) {
   _ => 'Gone to lately',
 };
 
+bool _isLift(Destination d) => d.kind == DestinationKind.lift || d.kind == DestinationKind.liftTop;
+
 IconData _iconOf(Destination d) => switch (d.kind) {
   DestinationKind.village => Icons.location_city_rounded,
   DestinationKind.food => Icons.restaurant_rounded,
@@ -172,7 +174,7 @@ IconData _iconOf(Destination d) => switch (d.kind) {
   DestinationKind.home => Icons.home_rounded,
   DestinationKind.friend => Icons.person_pin_circle_rounded,
   DestinationKind.meetup => Icons.flag_rounded,
-  DestinationKind.lift || DestinationKind.liftTop => Icons.cable_rounded,
+  DestinationKind.lift || DestinationKind.liftTop => Icons.cable,
   DestinationKind.piste => Icons.downhill_skiing_rounded,
   _ => Icons.place_rounded,
 };
@@ -256,13 +258,15 @@ class _WhereToScreenState extends State<WhereToScreen> {
         ),
         if (recents.isNotEmpty) ...[
           _Label('RECENT'),
-          for (final r in recents)
+          // Built as the list below: the same marks, the same hairlines.
+          for (final (i, r) in recents.indexed)
             _PlaceRow(
               icon: _iconOf(Destination.fromSaved(r)),
-              iconColor: AppColors.textDim,
+              iconColor: _isLift(Destination.fromSaved(r)) ? AppColors.lift : AppColors.textDim,
               title: r.name,
               subtitle: _recentWords(Destination.fromSaved(r).kind),
               distanceM: _from(r.lat, r.lon),
+              divider: i > 0,
               onTap: () => Navigator.pop(context, Destination.fromSaved(r)),
             ),
           const SizedBox(height: Space.sm),
@@ -299,7 +303,7 @@ class _WhereToScreenState extends State<WhereToScreen> {
                 textInputAction: TextInputAction.search,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: 'Lift, piste, village, restaurant',
+                  hintText: 'Lift, piste or place',
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: _query.text.isEmpty
                       ? null
@@ -406,7 +410,7 @@ class _PlaceRow extends StatelessWidget {
           ),
           title: title,
           subtitle: subtitle,
-          value: distanceM == null ? null : friendDistance(distanceM!),
+          value: distanceM == null ? null : (distanceM! < 15 ? 'here' : friendDistance(distanceM!)),
           chevron: false,
           onTap: onTap,
         ),

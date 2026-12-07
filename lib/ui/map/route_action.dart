@@ -4,7 +4,6 @@ import '../../core/pistes.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'directions.dart';
-import 'map_style.dart';
 import 'route_layer.dart';
 import 'route_words.dart';
 
@@ -28,7 +27,7 @@ class RouteHereAction extends StatelessWidget {
       child: SecondaryButton(
         label: estimate == null ? 'Directions' : 'Directions · ${aboutTime(estimate.seconds)}',
         icon: Icons.directions_rounded,
-        color: routeColor(MapPrefs.instance.style.palette),
+        color: routeInk,
         onPressed: () {
           c.directionsToWay(way);
           onStart?.call();
