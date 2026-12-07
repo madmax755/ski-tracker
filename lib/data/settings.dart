@@ -112,6 +112,12 @@ class AppSettings extends ChangeNotifier {
   /// phone and the user ticked off by hand (ids from `device_guidance.dart`).
   Set<String> setupConfirmed = const {};
 
+  /// The last picture shared: its format, look and big number, by name
+  /// (`recap.format`, `recap.style`, `recap.hero`), and whether it named
+  /// the place (`recap.place`).
+  String? recapFormat, recapStyle, recapHero;
+  bool recapPlace = true;
+
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     hadStoredValues = _prefs.getKeys().any((k) => k != 'onboardingSeen');
@@ -155,6 +161,10 @@ class AppSettings extends ChangeNotifier {
     routeRecents = SavedPlace.decodeList(_prefs.getString('route.recents'));
     routeResume = _prefs.getString('route.resume');
     paceLog = PaceLog.decode(_prefs.getString('pace.days'));
+    recapFormat = _prefs.getString('recap.format');
+    recapStyle = _prefs.getString('recap.style');
+    recapHero = _prefs.getString('recap.hero');
+    recapPlace = _prefs.getBool('recap.place') ?? true;
     final g = _prefs.getString('group');
     if (g != null) {
       try {
@@ -356,5 +366,13 @@ class AppSettings extends ChangeNotifier {
     setupConfirmed = next;
     await _prefs.setStringList('setupConfirmed', next.toList()..sort());
     notifyListeners();
+  }
+
+  /// Remember the choices of the share sheet for next time.
+  Future<void> setRecapChoice({String? format, String? style, String? hero, bool? place}) async {
+    if (format != null) await _prefs.setString('recap.format', recapFormat = format);
+    if (style != null) await _prefs.setString('recap.style', recapStyle = style);
+    if (hero != null) await _prefs.setString('recap.hero', recapHero = hero);
+    if (place != null) await _prefs.setBool('recap.place', recapPlace = place);
   }
 }

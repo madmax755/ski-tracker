@@ -21,6 +21,7 @@ import 'day/segment_cards.dart';
 import 'day_screen.dart';
 import 'setup/checklist.dart';
 import 'setup_screen.dart';
+import 'share/recap_sheet.dart';
 import 'theme.dart';
 import 'track/lift_progress_view.dart';
 import 'track/run_vs_today.dart';
@@ -213,11 +214,27 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await App.instance.tracking.stop();
-      if (mounted) showSnack(context, 'Recording stopped. Your day is saved in History.');
+      final tracking = App.instance.tracking;
+      await tracking.stop();
+      if (!mounted) return;
+      // The end of a day with runs in it: offer its picture, once, where the
+      // confirmation goes anyway. It leaves by itself.
+      final day = tracking.today;
+      final runs = tracking.todayAnalysis.stats.runCount;
+      if (runs == 0) {
+        showSnack(context, 'Recording stopped. Your day is saved in History.');
+      } else {
+        showSnack(context, 'Your day is saved. Share the recap?', action: 'Share', onAction: () => _shareDay(day));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _shareDay(int day) async {
+    final a = await App.instance.tracking.analyseDay(day);
+    if (!mounted || a.isEmpty) return;
+    await showDayRecapSheet(context, day: day, profile: DayProfile.of(a.sessions), stats: a.stats);
   }
 
   /// STOP through a screen reader or keyboard, where holding is not possible.

@@ -90,7 +90,10 @@ String tripRange(Trip t) {
 class TripPanel extends StatefulWidget {
   final Trip trip;
   final ValueChanged<int> onOpenDay;
-  const TripPanel({super.key, required this.trip, required this.onOpenDay});
+
+  /// Make and offer the trip's picture; no button without it.
+  final Future<void> Function()? onShare;
+  const TripPanel({super.key, required this.trip, required this.onOpenDay, this.onShare});
 
   @override
   State<TripPanel> createState() => _TripPanelState();
@@ -98,6 +101,18 @@ class TripPanel extends StatefulWidget {
 
 class _TripPanelState extends State<TripPanel> {
   TripMetric _metric = TripMetric.vertical;
+  bool _sharing = false;
+
+  /// Reading the trip's days takes a moment: the button says so meanwhile.
+  Future<void> _share() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      await widget.onShare!();
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -209,6 +224,16 @@ class _TripPanelState extends State<TripPanel> {
           const SizedBox(height: Space.md),
           TripBars(trip: trip, metric: _metric, onOpenDay: widget.onOpenDay),
           _LastVsBefore(trip: trip, metric: _metric),
+          if (widget.onShare != null) ...[
+            const SizedBox(height: Space.md),
+            SecondaryButton(
+              label: 'Share this trip',
+              icon: Icons.ios_share,
+              color: AppColors.accent,
+              busy: _sharing,
+              onPressed: _share,
+            ),
+          ],
         ],
       ),
     );

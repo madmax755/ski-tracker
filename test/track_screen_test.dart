@@ -458,7 +458,9 @@ void main() {
     await settle(tester);
     expect(tracking.stops, 1);
     expect(find.text('START'), findsOneWidget);
-    expect(find.textContaining('Recording stopped'), findsOneWidget);
+    // A day with a run in it: its picture is offered, quietly.
+    expect(find.text('Your day is saved. Share the recap?'), findsOneWidget);
+    expect(find.widgetWithText(SnackBarAction, 'Share'), findsOneWidget);
     // Outlast the hint timer of the earlier short presses.
     await tester.pump(const Duration(seconds: 4));
   });

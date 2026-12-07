@@ -6,7 +6,6 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skitracker/core/day_import.dart';
-import 'package:skitracker/core/day_profile.dart';
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/data/database.dart';
@@ -18,7 +17,6 @@ import 'package:skitracker/ui/day/day_chart.dart';
 import 'package:skitracker/ui/day/day_map_screen.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
 import 'package:skitracker/ui/day/segment_cards.dart';
-import 'package:skitracker/ui/day/share_card.dart';
 import 'package:skitracker/ui/day_screen.dart';
 import 'package:skitracker/ui/history/history_widgets.dart';
 import 'package:skitracker/ui/history/import_sheet.dart';
@@ -438,31 +436,5 @@ void main() {
     startFakeRecording(s, live);
     await pumpShot(tester, DayScreen(key: UniqueKey(), day: live.day));
     await shot(tester, 'day_live');
-  }, skip: skipShots != null);
-
-  testWidgets('share card', (tester) async {
-    // The card at its export size: 360 x 450 at 3x is the 1080 x 1350 PNG.
-    tester.view.physicalSize = ShareCard.size * 3;
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    final s = await _app(tester);
-    final day = named(syntheticDayAnalysis());
-    s.tracking.day = day;
-    final date = dayFromKey(day.day);
-    await pumpShot(tester, ShareCard(profile: DayProfile.of(day.sessions), stats: day.stats, date: date));
-    await shot(tester, 'share_card');
-    final long = longDay(6);
-    await pumpShot(tester, ShareCard(profile: DayProfile.of(long.sessions), stats: long.stats, date: date));
-    await shot(tester, 'share_card_long');
-    final tiny = tinyDay();
-    await pumpShot(tester, ShareCard(profile: DayProfile.of(tiny.sessions), stats: tiny.stats, date: date));
-    await shot(tester, 'share_card_tiny');
-
-    // And as the user meets it: the preview sheet over the day.
-    tester.view.physicalSize = const Size(412, 892) * 2;
-    tester.view.devicePixelRatio = 2;
-    await pumpShot(tester, DayScreen(day: day.day));
-    await tester.tap(find.byTooltip('Share a picture of this day'));
-    await shot(tester, 'share_sheet');
   }, skip: skipShots != null);
 }

@@ -26,7 +26,7 @@ import 'day/pistes_card.dart';
 import 'day/recordings_sheet.dart';
 import 'day/runs_compared.dart';
 import 'day/segment_cards.dart';
-import 'day/share_card.dart';
+import 'share/recap_sheet.dart';
 import 'ski_map.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -306,7 +306,7 @@ class _DayScreenState extends State<DayScreen> {
   void _shareCard() {
     final a = _analysis;
     if (a == null || a.isEmpty) return;
-    showShareCardSheet(context, profile: _profile, stats: a.stats, date: _date);
+    showDayRecapSheet(context, day: widget.day, profile: _profile, stats: a.stats);
   }
 
   @override

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,13 +27,15 @@ import 'package:skitracker/ui/day/pistes_card.dart';
 import 'package:skitracker/ui/day/run_chart.dart';
 import 'package:skitracker/ui/day/runs_compared.dart';
 import 'package:skitracker/ui/day/segment_cards.dart';
-import 'package:skitracker/ui/day/share_card.dart';
 import 'package:skitracker/ui/day_screen.dart';
 import 'package:skitracker/ui/history/history_widgets.dart';
 import 'package:skitracker/ui/history/rated_pistes.dart';
 import 'package:skitracker/ui/history/season_header.dart';
 import 'package:skitracker/ui/history/trip_panel.dart';
 import 'package:skitracker/ui/history_screen.dart';
+import 'package:skitracker/ui/share/recap_cards.dart';
+import 'package:skitracker/ui/share/recap_model.dart';
+import 'package:skitracker/ui/share/recap_sheet.dart';
 import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/widgets.dart' show SectionHeader;
 
@@ -119,6 +120,15 @@ void main() {
       dir.deleteSync(recursive: true);
     });
     return out;
+  }
+
+  /// The share sheet reads the day's history and places from disk first.
+  Future<void> openShare(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Share a picture of this day'));
+    for (int i = 0; i < 4; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
   }
 
   /// One frame to start the animations a change set off, one to finish them.
@@ -353,15 +363,33 @@ void main() {
       final app = await makeApp(tester);
       await pumpDay(tester, app, named(syntheticDay()));
 
-      await tester.tap(find.byTooltip('Share a picture of this day'));
-      await settle(tester);
+      await openShare(tester);
       expect(find.text('Share your day'), findsOneWidget);
-      expect(find.byType(ShareCard), findsOneWidget);
+      expect(find.byType(DayRecapCard), findsOneWidget);
       expect(find.text('Share picture'), findsOneWidget);
+      expect(find.text('Save'), findsOneWidget);
+      expect(tester.getSize(find.byType(DayRecapCard)), RecapFormat.portrait.size);
+      // The choices change the preview, and are remembered.
+      await tester.tap(find.text('Story'));
+      await tester.tap(find.text('Snow'));
+      await tester.ensureVisible(find.text('Top speed').last);
+      await tester.tap(find.text('Top speed').last);
+      await settle(tester);
+      final card = tester.widget<DayRecapCard>(find.byType(DayRecapCard));
+      expect((card.format, card.style, card.hero), (RecapFormat.story, RecapStyle.snow, RecapHero.topSpeed));
+      expect(tester.getSize(find.byType(DayRecapCard)), RecapFormat.story.size);
+      expect(app.app.settings.recapFormat, 'story');
+      expect(app.app.settings.recapStyle, 'snow');
+      expect(app.app.settings.recapHero, 'topSpeed');
       expect(tester.takeException(), isNull);
       await tester.tapAt(const Offset(10, 10));
       await settle(tester);
-      expect(find.byType(ShareCard), findsNothing);
+      expect(find.byType(DayRecapCard), findsNothing);
+      // Next time it opens as it was left.
+      await openShare(tester);
+      expect(tester.widget<DayRecapCard>(find.byType(DayRecapCard)).format, RecapFormat.story);
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
 
       await tester.tap(find.byTooltip('More'));
       await settle(tester);
@@ -537,36 +565,40 @@ void main() {
             expect(tester.takeException(), isNull, reason: '$name, scrolled $i');
           }
         }
-        await tester.tap(find.byTooltip('Share a picture of this day'));
-        await settle(tester);
+        await openShare(tester);
+        expect(find.byType(DayRecapCard), findsOneWidget);
         expect(tester.takeException(), isNull, reason: 'share sheet');
       });
     }
   });
 
-  testWidgets('the share picture is a 1080 x 1350 PNG whatever the text size', (tester) async {
+  testWidgets('the share pictures are 1080 wide in each format, whatever the text size', (tester) async {
     await makeApp(tester, textScale: 1.3);
     final day = named(syntheticDay());
-    final key = GlobalKey();
-    await tester.pumpWidget(MaterialApp(
-      theme: buildTheme(),
-      home: Center(
-        child: RepaintBoundary(
-          key: key,
-          child: ShareCard(profile: DayProfile.of(day.sessions), stats: day.stats, date: dayFromKey(day.day)),
-        ),
-      ),
-    ));
-    expect(tester.takeException(), isNull);
-    expect(tester.getSize(find.byType(ShareCard)), ShareCard.size);
-    final image = await tester.runAsync(() async {
-      final png = await renderShareCard(key);
-      final codec = await ui.instantiateImageCodec(png);
-      return (await codec.getNextFrame()).image;
-    });
-    expect((image!.width, image.height), (1080, 1350));
-    image.dispose();
-    expect((key.currentContext!.findRenderObject()! as RenderRepaintBoundary).size, ShareCard.size);
+    final profile = DayProfile.of(day.sessions);
+    final recap = DayRecap(date: dayFromKey(day.day), stats: day.stats, profile: profile, place: 'Les Menuires', tripDay: 3);
+    for (final (format, pixels) in const [
+      (RecapFormat.portrait, (1080, 1350)),
+      (RecapFormat.story, (1080, 1920)),
+      (RecapFormat.square, (1080, 1080)),
+    ]) {
+      for (final style in RecapStyle.values) {
+        final key = GlobalKey();
+        await tester.pumpWidget(MaterialApp(
+          theme: buildTheme(),
+          home: Center(child: RepaintBoundary(key: key, child: DayRecapCard(recap: recap, format: format, style: style))),
+        ));
+        expect(tester.takeException(), isNull, reason: '$format $style');
+        expect(tester.getSize(find.byType(DayRecapCard)), format.size);
+        final image = await tester.runAsync(() async {
+          final png = await renderRecap(key);
+          final codec = await ui.instantiateImageCodec(png);
+          return (await codec.getNextFrame()).image;
+        });
+        expect((image!.width, image.height), pixels, reason: '$format $style');
+        image.dispose();
+      }
+    }
   });
 
   group('history', () {
@@ -729,6 +761,20 @@ void main() {
       await tester.tapAt(bars.centerLeft + Offset(bars.width / 4, 0));
       await settle(tester);
       expect(tester.widget<DayScreen>(find.byType(DayScreen)).day, days[1].day);
+      expect(tester.takeException(), isNull);
+      await tester.pageBack();
+      await settle(tester);
+
+      // The trip as a picture: its days read, then the sheet.
+      await tester.tap(find.text('Share this trip'));
+      for (int i = 0; i < 4; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(find.text('Share your trip'), findsOneWidget);
+      final card = tester.widget<TripRecapCard>(find.byType(TripRecapCard));
+      expect(card.recap.days.map((d) => d.day), [days[1].day, days[0].day]);
+      expect(card.recap.days.every((d) => d.profile != null), isTrue);
       expect(tester.takeException(), isNull);
     });
 
