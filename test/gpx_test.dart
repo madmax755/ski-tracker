@@ -18,7 +18,7 @@ void main() {
     final root = doc.rootElement;
     expect(root.name.local, 'gpx');
     expect(root.getAttribute('version'), '1.1');
-    expect(root.getAttribute('creator'), 'Fall Line');
+    expect(root.getAttribute('creator'), 'Fall Line: Ski Tracker');
     expect(root.getAttribute('xmlns'), 'http://www.topografix.com/GPX/1/1');
     expect(doc.findAllElements('metadata').single.findElements('name').single.innerText, 'Mon 7 Dec');
     expect(doc.findAllElements('trk').single.findElements('name').single.innerText, 'Morning <1> & "more"');

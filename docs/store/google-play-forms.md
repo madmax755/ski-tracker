@@ -1,14 +1,14 @@
 # Google Play Console forms
 
 ## App content → Privacy policy
-URL of the hosted `privacy-policy.md`.
+https://ski-tracker.maxkendall.com/privacy
 
 ## App content → Ads
 No ads.
 
 ## App content → App access
 All functionality is available without an account. For friends features, give reviewers a group
-code: `[GROUP CODE]`.
+code: `4XXD-1VFT`.
 
 ## App content → Target audience
 18 and over is simplest (13+ is possible; not directed at children).

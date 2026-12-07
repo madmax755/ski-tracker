@@ -114,3 +114,20 @@ The directory is writable only by `ski-tracker-gha`. Do not point `/ios/` at `/o
 | Deploy server, publish SideStore source | `server1`, user `ski-tracker-gha` | `self-hosted`, `server1`, `ski-tracker` |
 
 The action-runner box also hosts the Sterling (DealerOS) and Groundwork runners; do not change those. The ski-tracker runners are a separate user and separate directories under `/home/ski-tracker-runner`. Flutter 3.50.2, JDK 21 and the Android SDK live in `/opt/ski-tracker-ci` and are shared by the two `ski-tracker-linux` runners, with `PUB_CACHE` and `GRADLE_USER_HOME` there too so later builds stay warm.
+
+## Privacy policy
+
+Public URL: `https://ski-tracker.maxkendall.com/privacy` (and `/privacy/`). Contact email
+`kendallmdk2005@gmail.com`.
+
+| What | Where |
+|------|--------|
+| HTML | `/var/www/ski-tracker-public/privacy/index.html` (mode 644, directory 755) |
+| Source in repo | `docs/privacy/index.html` (from `docs/privacy-policy.md`) |
+| Publish | `tool/publish-privacy.sh` (from the checkout, copies the HTML to server1) |
+| nginx | `/privacy` 301s to `/privacy/`; `/privacy/` is an alias to that directory (headers re-stated, cache 300s) |
+
+`/privacy/` is static; it does not go through the Node friend server. After editing the HTML, run
+`tool/publish-privacy.sh`. The nginx location is in `sites-available/ski-tracker.maxkendall.com`.
+A `<!--email_off-->` comment around the contact address stops Cloudflare email obfuscation.
+

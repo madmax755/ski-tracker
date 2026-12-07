@@ -48,9 +48,9 @@ String inviteShareText(GroupCredentials c, {bool withLink = true}) {
   final name = c.groupName.trim();
   final group = name.isEmpty ? 'my ski group' : 'my ski group "$name"';
   if (!withLink) {
-    return 'Join $group on Fall Line: open Friends, tap "Join with a code" and enter the code $code';
+    return 'Join $group on Fall Line: Ski Tracker: open Friends, tap "Join with a code" and enter the code $code';
   }
-  return 'Join $group on Fall Line: ${inviteUrl(c)}\n'
+  return 'Join $group on Fall Line: Ski Tracker: ${inviteUrl(c)}\n'
       'Or open Friends, tap "Join with a code" and enter the code $code';
 }
 

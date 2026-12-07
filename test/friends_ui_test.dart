@@ -312,7 +312,7 @@ void main() {
   testWidgets('joining: a pasted invitation is understood', (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.getData') {
-        return {'text': 'Join my ski group "Menuires crew" on Fall Line: https://ski-tracker.maxkendall.com/j/7KQ2-M4XD'};
+        return {'text': 'Join my ski group "Menuires crew" on Fall Line: Ski Tracker: https://ski-tracker.maxkendall.com/j/7KQ2-M4XD'};
       }
       return null;
     });

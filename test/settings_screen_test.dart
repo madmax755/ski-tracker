@@ -78,7 +78,7 @@ void main() {
         'DIRECTIONS', 'Prefer the easiest way', 'Avoid blacks', 'Tick at each step', 'Home',
         'FRIENDS', 'Name', 'Share my position', 'No group yet',
         'YOUR DATA', 'Export all days', 'Share diagnostics',
-        'ABOUT', 'Fall Line', 'How it works', 'What leaves this phone', 'Map and data credits', 'Open-source licences',
+        'ABOUT', 'Fall Line: Ski Tracker', 'How it works', 'What leaves this phone', 'Map and data credits', 'Open-source licences',
         'Advanced',
       ];
       double last = double.negativeInfinity;
@@ -580,7 +580,7 @@ void main() {
       await settleFilesUntil(tester, () => shared.isNotEmpty);
       expect(shared, hasLength(1));
       final args = (shared.single.arguments as Map).cast<String, Object?>();
-      expect(args['subject'], 'Fall Line: 1 recorded day');
+      expect(args['subject'], 'Fall Line: Ski Tracker: 1 recorded day');
       expect((args['paths'] as List).single, matches(RegExp(r'ski-tracker-export-.*\.zip$')));
       expect(File((args['paths'] as List).single as String).existsSync(), isTrue);
       // Back to rest, ready for another go.
@@ -612,7 +612,7 @@ void main() {
       await settleFilesUntil(tester, () => shared.isNotEmpty);
       expect(shared, hasLength(1));
       final args = (shared.single.arguments as Map).cast<String, Object?>();
-      expect(args['subject'], 'Fall Line diagnostics');
+      expect(args['subject'], 'Fall Line: Ski Tracker diagnostics');
       final file = File((args['paths'] as List).single as String);
       expect(file.path, matches(RegExp(r'ski-tracker-diagnostics-.*\.txt$')));
       expect(file.readAsStringSync(), contains('Stored: 1 days, 5 points'));

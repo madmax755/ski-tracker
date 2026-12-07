@@ -27,17 +27,17 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Fall Line shows your heart rate along each run, if you switch that on in Settings.</string>
+	<string>Fall Line: Ski Tracker shows your heart rate along each run, if you switch that on in Settings.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Fall Line saves your ski days to Health as workouts, if you switch that on in Settings.</string>
+	<string>Fall Line: Ski Tracker saves your ski days to Health as workouts, if you switch that on in Settings.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Fall Line uses your location to record your ski day: speed, runs, lifts and your track on the map.</string>
+	<string>Fall Line: Ski Tracker uses your location to record your ski day: speed, runs, lifts and your track on the map.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Fall Line keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
+	<string>Fall Line: Ski Tracker keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
-	<string>Fall Line keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
+	<string>Fall Line: Ski Tracker keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Fall Line reads the barometer while recording, to measure your height on the mountain more precisely than GPS can.</string>
+	<string>Fall Line: Ski Tracker reads the barometer while recording, to measure your height on the mountain more precisely than GPS can.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

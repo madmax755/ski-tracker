@@ -17,11 +17,19 @@ What is ready in the repository, and what only the account holder can do. Text m
   [`apple-app-store-forms.md`](apple-app-store-forms.md).
 - In the app, Settings → "What leaves this phone" lists every server and what it is told.
 
+- **Reviewer demo group.** Join code `4XXD-1VFT` (invite: https://ski-tracker.maxkendall.com/j/4XXD-1VFT),
+  group name "Review demo", members Max, Alex, Sam and Jules around Les Menuires. Positions go stale
+  after 2 hours and the group itself after 14 days without activity; re-seed if a review is later.
+- **Store assets** (icon, feature graphic, screenshots): [`assets/`](assets/) and
+  `/workspace/ski-tracker-dist/store/` on the build machine.
+
+
 ## Only you can do
 
-1. **Host the privacy policy.** Easiest: repository Settings → Pages → deploy from branch `main`,
-   folder `/docs`; the policy is then at `https://<user>.github.io/<repo>/privacy-policy`. (The
-   repository must be public, or use any other web host.) Put a contact email in it first.
+1. **Privacy policy.** Hosted at https://ski-tracker.maxkendall.com/privacy (contact:
+   kendallmdk2005@gmail.com). The Markdown source is [`../privacy-policy.md`](../privacy-policy.md);
+   the public page is [`../privacy/index.html`](../privacy/index.html), published with
+   `tool/publish-privacy.sh`.
 2. **Google Play:** create the developer account, create the app with package
    `com.maxkendall.skitracker`, enrol in Play App Signing with the existing upload key, fill the
    forms from `google-play-forms.md`, record the background-location video, and run the closed test

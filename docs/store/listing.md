@@ -1,6 +1,6 @@
 # Store listing
 
-**Name:** Fall Line (store title: "Fall Line: Ski Tracker & Piste Maps")  
+**Name:** Fall Line: Ski Tracker  
 **Short description (80 characters max, Google):** Record your ski days: runs, lifts, speed, maps, friends and directions.  
 **Subtitle (30 characters max, Apple):** Runs, lifts, maps and friends  
 **Category:** Sports (Google) / Sports, secondary Navigation (Apple)  
@@ -8,7 +8,7 @@
 
 ## Full description
 
-Fall Line records your day on the mountain and tells runs from lifts by itself. Press start in the
+Fall Line: Ski Tracker records your day on the mountain and tells runs from lifts by itself. Press start in the
 morning, put the phone in your pocket, and look at the day on the way home.
 
 **Your day, run by run**

@@ -1,5 +1,5 @@
 'use strict';
-// Fall Line friend-location server.
+// Fall Line: Ski Tracker friend-location server.
 // Zero npm dependencies: node:http, node:crypto, node:fs, node:path only. Node 20+.
 //
 // See README.md for the HTTP API.
@@ -516,7 +516,7 @@ function buildInvitePage(appUrl = '') {
 <meta name="theme-color" content="#061a26">
 <title>${title}</title>
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Fall Line">
+<meta property="og:site_name" content="Fall Line: Ski Tracker">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
 <meta name="description" content="${description}">
@@ -538,8 +538,8 @@ ${script ? `<script>${INVITE_JS}</script>` : ''}
 
   // [code] is always a normalised XXXX-XXXX code: letters and digits only.
   const forCode = (code) => page({
-    title: 'Join my ski group on Fall Line',
-    description: `See each other on the piste map. In Fall Line open Friends, tap Join with a code and enter ${code}.`,
+    title: 'Join my ski group on Fall Line: Ski Tracker',
+    description: `See each other on the piste map. In Fall Line: Ski Tracker open Friends, tap Join with a code and enter ${code}.`,
     script: true,
     body: `<h1>You&#8217;re invited to a ski group</h1>
 <p class="lead">Join to see each other on the piste map: who is skiing, who is on a lift, and where to meet.</p>
@@ -559,8 +559,8 @@ ${privacy}`,
   });
 
   const invalid = page({
-    title: 'Invite link not recognised · Fall Line',
-    description: 'This Fall Line invite link is incomplete.',
+    title: 'Invite link not recognised · Fall Line: Ski Tracker',
+    description: 'This Fall Line: Ski Tracker invite link is incomplete.',
     script: false,
     body: `<h1>This invite link is incomplete</h1>
 <p class="lead">A group code has 8 letters and digits, like <b>7KQ2-M4XD</b>. Part of the link seems to be missing:
@@ -574,12 +574,12 @@ ${appLink}`,
   });
 
   const limited = page({
-    title: 'Try again in a few minutes · Fall Line',
+    title: 'Try again in a few minutes · Fall Line: Ski Tracker',
     description: 'Too many requests.',
     script: false,
     body: `<h1>Try again in a few minutes</h1>
 <p class="lead">This page was opened too many times from your network in a short while.
-The code is the last part of the link you were sent: you can type it into Fall Line directly.</p>`,
+The code is the last part of the link you were sent: you can type it into Fall Line: Ski Tracker directly.</p>`,
   });
 
   const headers = {

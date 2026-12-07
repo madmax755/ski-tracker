@@ -6,7 +6,7 @@
 // it to prove that a current client behaves against an old server and that
 // snapshots move between the two versions in both directions.
 //
-// Ski Tracker friend-location server.
+// Fall Line: Ski Tracker friend-location server.
 // Zero npm dependencies: node:http, node:crypto, node:fs, node:path only. Node 20+.
 //
 // See README.md for the HTTP API.
