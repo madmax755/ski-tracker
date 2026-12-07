@@ -14,7 +14,8 @@ enum PillSize {
 }
 
 /// A rounded tag with a tinted fill and edge: a state or a category, never an
-/// action (for actions use a button). Write [label] in capitals.
+/// action (for actions use a button). Write [label] in capitals, units
+/// excepted ("+1,200 m", "3 h ago").
 class Pill extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -58,7 +59,7 @@ class Pill extends StatelessWidget {
   }
 }
 
-/// The badge for what someone is doing: SKIING / ON A LIFT / IDLE, in the
+/// The badge for what someone is doing: SKIING / ON A LIFT / STOPPED, in the
 /// activity's colour. Cross-fades when the activity changes.
 class ActivityBadge extends StatelessWidget {
   final Activity activity;
@@ -80,7 +81,7 @@ class ActivityBadge extends StatelessWidget {
   }
 }
 
-/// A small status light. With [pulse] it breathes (recording, live), unless
+/// A small status light. With [pulse] its glow breathes (recording, live), unless
 /// animations are disabled or the widget is on a hidden tab.
 class StatusDot extends StatefulWidget {
   final Color color;
@@ -135,7 +136,9 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
           height: widget.size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: widget.color.withValues(alpha: 1 - 0.5 * t),
+            // The dot itself stays at full strength (a faded red reads as brown);
+            // only its glow breathes.
+            color: widget.color,
             boxShadow: widget.pulse
                 ? [BoxShadow(color: widget.color.withValues(alpha: 0.6 * (1 - t)), blurRadius: 8, spreadRadius: 1)]
                 : null,

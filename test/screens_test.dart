@@ -132,9 +132,9 @@ void main() {
         await pump(tester, const SettingsScreen(), size);
         expect(tester.takeException(), isNull);
         for (final row in [
-          'RECORDING', 'Background recording', 'Altitude', 'UNITS AND VIBRATION', 'Miles and mph', 'Vibration',
-          'LIFTS AND WEATHER', 'Open lifts and pistes', 'Mountain weather', 'HEALTH', 'Health Connect',
-          'MAP', 'Offline maps', 'FRIENDS', 'Name', 'Share my position',
+          'RECORDING', 'Background recording', 'Vibration', 'FRIENDS', 'Name', 'Share my position',
+          'MAP', 'Offline maps', 'LIFTS AND WEATHER', 'Open lifts and pistes', 'Mountain weather',
+          'UNITS AND HEIGHTS', 'Miles and mph', 'Altitude', 'HEALTH', 'Health Connect',
           'YOUR DATA', 'Export all days', 'Share diagnostics',
           'ABOUT', 'What leaves this phone', 'Map and data credits', 'Open-source licences', 'Advanced',
         ]) {

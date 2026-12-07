@@ -184,7 +184,8 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
                   height: mapHeight,
                   child: Stack(
                     children: [
-                      SkiMap(controller: _map, onMapReady: _onMapReady),
+                      // The credit kept inside the frame and clear of its corners.
+                      SkiMap(controller: _map, onMapReady: _onMapReady, overlayPadding: const EdgeInsets.fromLTRB(6, 0, 10, 4)),
                       // The frame: what you see is what is saved.
                       Positioned.fill(
                         child: IgnorePointer(
@@ -311,13 +312,13 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
                         ? 'Zoom in on one resort or valley. A download is limited to ${RegionPlan.maxTiles} map '
                             'tiles to stay light on the free map servers.'
                         : noBase
-                            ? 'Every piste and lift in the frame and ${plan.terrainTiles} relief tiles. '
+                            ? 'Every piste and lift in the frame, and the relief. '
                                 'The street map underneath is not part of the download: the usage policy of '
                                 '${_host(App.instance.settings.baseTileUrl)} does not allow saving areas. '
                                 'The parts of it you look at while online are kept.'
-                            : '${plan.baseTiles} base map tiles (zoom ${OfflineRegions.baseMinZoom}–${_detail.maxZoom}), '
-                                '${plan.terrainTiles} relief tiles, and every piste and lift in the frame. '
-                                'Pistes and lifts stay sharp at any zoom; ${_detail == RegionDetail.standard ? 'the base map gets soft when zoomed right in' : 'the base map is stored down to street level'}.',
+                            // What a skier decides on: how much, and how sharp.
+                            : 'The map, the relief, and every piste and lift in the frame. Pistes and lifts stay sharp '
+                                'at any zoom; ${_detail == RegionDetail.standard ? 'the map gets soft when zoomed right in' : 'the map is kept down to street level'}.',
                 style: AppType.caption,
               ),
               const SizedBox(height: Space.md),
@@ -327,6 +328,16 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
               if (!noBase) ...[
                 SegmentedButton<RegionDetail>(
                   showSelectedIcon: false,
+                  // The chosen one lit, the other quiet: the theme's own
+                  // reads the other way round over this panel.
+                  style: ButtonStyle(
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                        (s) => s.contains(WidgetState.selected) ? AppColors.accent.withValues(alpha: 0.18) : Colors.transparent),
+                    foregroundColor: WidgetStateProperty.resolveWith(
+                        (s) => s.contains(WidgetState.selected) ? AppColors.accent : AppColors.textDim),
+                    side: WidgetStateProperty.resolveWith((s) => BorderSide(
+                        color: s.contains(WidgetState.selected) ? AppColors.accent.withValues(alpha: 0.6) : AppColors.textFaint)),
+                  ),
                   segments: [
                     for (final d in RegionDetail.values) ButtonSegment(value: d, label: Text(d.label)),
                   ],

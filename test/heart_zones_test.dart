@@ -230,7 +230,7 @@ void main() {
       expect(find.text('185 bpm, estimated from age 35'), findsOneWidget);
 
       await openSheet(tester);
-      await tester.tap(find.text('Clear'));
+      await tester.tap(find.text('Clear maximum heart rate'));
       await s.settle(tester);
       expect(app.settings.heartMax, isNull);
       expect(tester.takeException(), isNull);

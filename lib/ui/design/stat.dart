@@ -189,7 +189,7 @@ class _StatBody extends StatelessWidget {
     final text = value ?? format!(number!);
     final style = valueStyle.copyWith(color: color ?? AppColors.text);
     return Semantics(
-      label: '$label: $text${unit == null ? '' : ' $unit'}',
+      label: '$label: $text${unit == null ? '' : unit == '%' ? '%' : ' $unit'}',
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
@@ -231,7 +231,8 @@ class _StatBody extends StatelessWidget {
                   else
                     Text(text, maxLines: 1, style: style),
                   if (unit != null) ...[
-                    SizedBox(width: unitSize >= 16 ? 5 : 4),
+                    // "41%", "12 km/h".
+                    if (unit != '%') SizedBox(width: unitSize >= 16 ? 5 : 4),
                     Text(unit!, style: AppType.unit.copyWith(fontSize: unitSize)),
                   ],
                 ],
@@ -257,7 +258,7 @@ class StatGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final height = size.height * ReadoutScale.of(context);
-    return Column(
+    final grid = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         for (int i = 0; i < tiles.length; i += columns) ...[
@@ -277,6 +278,7 @@ class StatGrid extends StatelessWidget {
         ],
       ],
     );
+    return SameLabelSize(child: grid);
   }
 }
 
@@ -315,8 +317,9 @@ class StatStrip extends StatelessWidget {
         ],
       ),
     );
-    if (!framed) return row;
-    return SurfaceCard(tint: tint, padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), child: row);
+    // One label size along the strip.
+    if (!framed) return SameLabelSize(child: row);
+    return SurfaceCard(tint: tint, padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), child: SameLabelSize(child: row));
   }
 }
 
@@ -380,7 +383,8 @@ class SplitBar extends StatelessWidget {
                     }),
             ),
             const SizedBox(height: Space.sm + 2),
-            Row(
+            SameLabelSize(
+                child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (final p in parts)
@@ -414,7 +418,7 @@ class SplitBar extends StatelessWidget {
                     ),
                   ),
               ],
-            ),
+            )),
           ],
         ),
       ),

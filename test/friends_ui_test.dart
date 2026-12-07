@@ -92,8 +92,8 @@ void main() {
     expect(find.text('3,480'), findsOneWidget);
     // Everyone below the leader with how far behind they are; a tie with
     // me shows the same gap.
-    expect(find.text('\u2212360'), findsNWidgets(2));
-    expect(find.text('\u2212830'), findsOneWidget);
+    expect(find.text('\u2212360\u00A0m'), findsNWidgets(2));
+    expect(find.text('\u2212830\u00A0m'), findsOneWidget);
     await tester.ensureVisible(find.text('Top speed'));
     await tester.tap(find.text('Top speed'));
     await frames(tester);

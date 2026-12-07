@@ -175,12 +175,22 @@ class _ChecklistView extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(Space.xs, 0, Space.xs, Space.md),
           child: Text(g.intro, style: base.merge(AppType.caption).copyWith(fontSize: 15)),
         ),
-        for (final c in list.manual) ...[
-          CheckCard(
-            item: c,
-            busy: fixing == c.id,
-            onFix: fixing == null ? () => onFix(c) : null,
-            onConfirm: (done) => onConfirm(c, done),
+        for (final c in list.manual)
+          if (c.state != CheckState.done) ...[
+            CheckCard(
+              item: c,
+              busy: fixing == c.id,
+              onFix: fixing == null ? () => onFix(c) : null,
+              onConfirm: (done) => onConfirm(c, done),
+            ),
+            const SizedBox(height: Space.sm + 2),
+          ],
+        // Ticked off: together in one quiet card, like the checks above,
+        // each with a way to take the tick back.
+        if (manualDone > 0) ...[
+          _DoneChecks(
+            items: [for (final c in list.manual) if (c.state == CheckState.done) c],
+            onUndo: (c) => onConfirm(c, false),
           ),
           const SizedBox(height: Space.sm + 2),
         ],
@@ -250,8 +260,9 @@ class _SummaryPanel extends StatelessWidget {
             : s.toCheck > 0
                 ? (s.verdict, Icons.radio_button_unchecked, AppColors.idle)
                 : (s.verdict, Icons.check_circle_outline, AppColors.start);
-    final headline = doubt ? 'Everything looks set' : s.headline;
-    final detail = doubt
+    final headline = doubt && s.complete ? 'Everything looks set' : s.headline;
+    // With steps still open, the banner above already says why they matter.
+    final detail = doubt && s.complete
         ? 'But a recent recording was still interrupted. Go through the phone settings below once more.'
         : s.detail;
     final base = DefaultTextStyle.of(context).style;
@@ -272,9 +283,11 @@ class _SummaryPanel extends StatelessWidget {
           children: [
             Align(
               alignment: Alignment.centerLeft,
-              child: ExcludeSemantics(child: Pill(label: pill, icon: icon, color: color, size: PillSize.large)),
+              // The headline under it is the loud part; the pill is the
+              // verdict word, the same as on the Track screen.
+              child: ExcludeSemantics(child: Pill(label: pill, icon: icon, color: color)),
             ),
-            const SizedBox(height: Space.md + 2),
+            const SizedBox(height: Space.md),
             Text(headline, style: base.merge(AppType.title)),
             const SizedBox(height: Space.xs),
             Text(detail, style: base.merge(AppType.body).copyWith(color: AppColors.textDim)),
@@ -347,10 +360,12 @@ class _Legend extends StatelessWidget {
 }
 
 /// The checks that are already as they should be, as one quiet card: a tick,
-/// what is set, and what it does for the recording.
+/// what is set, and what it does for the recording. By-hand steps ticked off
+/// by the user can be taken back with [onUndo].
 class _DoneChecks extends StatelessWidget {
   final List<CheckItem> items;
-  const _DoneChecks({required this.items});
+  final ValueChanged<CheckItem>? onUndo;
+  const _DoneChecks({required this.items, this.onUndo});
 
   @override
   Widget build(BuildContext context) {
@@ -376,10 +391,22 @@ class _DoneChecks extends StatelessWidget {
                       children: [
                         Text(items[i].title, style: base.merge(AppType.heading).copyWith(fontSize: 16)),
                         const SizedBox(height: Space.xxs),
-                        Text(items[i].protects, style: base.merge(AppType.caption).copyWith(fontSize: 14)),
+                        Text(
+                          // Not counted in "N OF M": say why.
+                          items[i].optional
+                              ? 'Optional. ${items[i].protects}'
+                              : items[i].manual
+                                  ? 'Ticked off by you. ${items[i].protects}'
+                                  : items[i].protects,
+                          style: base.merge(AppType.caption).copyWith(fontSize: 14),
+                        ),
                       ],
                     ),
                   ),
+                  if (onUndo != null && items[i].manual) ...[
+                    const SizedBox(width: Space.xs),
+                    UndoTickButton(onPressed: () => onUndo!(items[i])),
+                  ],
                 ],
               ),
             ),

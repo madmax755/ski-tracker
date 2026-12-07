@@ -23,6 +23,7 @@ import 'map/me_layer.dart';
 import 'map/piste_layer.dart';
 import 'map/piste_scene.dart';
 import 'map/route_action.dart';
+import 'map/route_panel.dart' show MeasureSize;
 import 'map/slope_view.dart';
 import 'map/track_layer.dart';
 import 'theme.dart';
@@ -112,6 +113,14 @@ class SkiMap extends StatefulWidget {
   /// sets it back to null.
   final ValueNotifier<MapWay?>? showWay;
 
+  /// The height of the card of a tapped piste or lift as laid out (0 with
+  /// none), for a host whose own controls must keep clear of it.
+  final ValueChanged<double>? onCardHeight;
+
+  /// The height of the legend in the bottom corner (with any notice on it),
+  /// as laid out, for a host whose labels must keep clear of it.
+  final ValueChanged<double>? onLegendHeight;
+
   const SkiMap({
     super.key,
     required this.controller,
@@ -139,6 +148,8 @@ class SkiMap extends StatefulWidget {
     this.liveStatus = true,
     this.onLongPress,
     this.showWay,
+    this.onCardHeight,
+    this.onLegendHeight,
   });
 
   @override
@@ -160,6 +171,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
 
   /// A piste or lift of the map the user tapped.
   MapWay? _tapped;
+
+  /// The host has been told of a card that has since closed.
+  bool _cardReported = false;
 
   // flutter_map asks for a tile once. When tiles were refused for want of a
   // connection, the layers are told to load again once there is one: here,
@@ -415,6 +429,14 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
       builder: (context, _) {
         final prefs = MapPrefs.instance;
         final palette = prefs.style.palette;
+        if (_tapped == null && _cardReported) {
+          _cardReported = false;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _tapped == null) widget.onCardHeight?.call(0);
+          });
+        } else if (_tapped != null) {
+          _cardReported = true;
+        }
         // The opening camera depends on what the map remembers.
         if (!prefs.loaded) return ColoredBox(color: palette.background, child: const SizedBox.expand());
         final settings = app.settings;
@@ -591,24 +613,27 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
               Positioned(
                 left: Space.sm + pad.left,
                 bottom: MapAttribution.height + Space.xs + pad.bottom,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ValueListenableBuilder<_MapNotice?>(
-                      valueListenable: _notice,
-                      builder: (context, notice, _) => notice == null ? const SizedBox.shrink() : _noticePill(notice),
-                    ),
-                    MapLegend(
-                      palette: palette,
-                      showSpeed: hasRuns,
-                      showPistes: scene != null,
-                      showClosed: closed.isNotEmpty,
-                      showRated: index != null && !widget.preview && _starredWays(index).isNotEmpty,
-                      open: prefs.legendOpen,
-                      onToggle: () => prefs.setLegendOpen(!prefs.legendOpen),
-                    ),
-                  ],
+                child: MeasureSize(
+                  onSize: (s) => widget.onLegendHeight?.call(s.height),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ValueListenableBuilder<_MapNotice?>(
+                        valueListenable: _notice,
+                        builder: (context, notice, _) => notice == null ? const SizedBox.shrink() : _noticePill(notice),
+                      ),
+                      MapLegend(
+                        palette: palette,
+                        showSpeed: hasRuns,
+                        showPistes: scene != null,
+                        showClosed: closed.isNotEmpty,
+                        showRated: index != null && !widget.preview && _starredWays(index).isNotEmpty,
+                        open: prefs.legendOpen,
+                        onToggle: () => prefs.setLegendOpen(!prefs.legendOpen),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             if (_tapped != null)
@@ -616,7 +641,12 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 left: Space.sm + pad.left,
                 right: Space.sm + pad.right,
                 top: Space.xs + pad.top,
-                child: _wayCard(_tapped!, palette),
+                child: MeasureSize(
+                  onSize: (s) {
+                    if (mounted && _tapped != null) widget.onCardHeight?.call(s.height);
+                  },
+                  child: _wayCard(_tapped!, palette),
+                ),
               ),
           ],
         );
@@ -626,10 +656,12 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
 
   Widget _noticePill(_MapNotice notice) {
     final offline = notice == _MapNotice.offline;
+    // "Map offline": the map's own state, not the friends' sync, which says
+    // "Offline" in its own bar.
     return MapPill(
-      icon: offline ? Icons.signal_wifi_off_outlined : Icons.cloud_off_outlined,
+      icon: offline ? Icons.cloud_off_outlined : Icons.offline_pin_outlined,
       iconColor: AppColors.textDim,
-      label: offline ? 'Offline · saved maps' : 'Saved maps only',
+      label: offline ? 'Map offline' : 'Saved maps only',
       maxLabelWidth: 150,
       onTap: () => showSnack(
         context,
@@ -714,9 +746,11 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     final age = status == null ? 0 : SlopeClock.now().millisecondsSinceEpoch - status.checkedAt;
     return MapInfoCard(
       color: lift ? AppColors.lift : difficultyColor(way.detail),
-      icon: lift ? Icons.cable : Icons.downhill_skiing,
+      icon: lift ? AppIcons.lift : Icons.downhill_skiing,
       title: way.name.isEmpty ? kind : way.name,
       kind: way.name.isEmpty ? null : kind,
+      // A lift has two numbers at most: no empty third column.
+      factColumns: lift ? 2 : 3,
       facts: wayFacts(
         lift: lift,
         lengthM: chain?.lengthM,

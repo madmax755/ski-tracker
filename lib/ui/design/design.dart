@@ -13,7 +13,7 @@
 ///  * rows.dart       SectionHeader, ListRow, RowGroup
 ///  * feedback.dart   InlineBanner, EmptyState
 ///  * sheet.dart      showAppSheet, SheetScaffold
-///  * motion.dart     SwapFade, EaseSize, PulseRing
+///  * motion.dart     SwapFade, EaseSize, GlowRing
 ///  * fit.dart        ShrinkToFit
 ///  * animated_number.dart  AnimatedNumber
 ///  * haptics.dart    Haptics

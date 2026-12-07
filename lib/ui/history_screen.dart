@@ -12,6 +12,7 @@ import 'history/rated_pistes.dart';
 import 'history/recently_deleted_screen.dart';
 import 'history/season_header.dart';
 import 'history/trip_panel.dart';
+import 'share/recap_sheet.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -216,7 +217,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final seasons = groupSeasons(entries);
     final records = personalRecords(entries);
     final skiDays = entries.where((e) => e.isSkiDay).length;
-    final best = records.where((r) => r.kind == RecordKind.vertical).firstOrNull?.value ?? 0;
+    // With one day there is no best to measure a day against.
+    final best = skiDays < 2 ? 0.0 : records.where((r) => r.kind == RecordKind.vertical).firstOrNull?.value ?? 0;
     final recordsOf = <int, List<RecordKind>>{};
     // With a single day every number is a "record": say nothing until there
     // is something to beat.
@@ -229,7 +231,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final trip = seasons.isEmpty ? null : latestTrip(seasons.first.days, today: today);
     Widget tripPanel() => Padding(
           padding: const EdgeInsets.only(bottom: Space.xl),
-          child: TripPanel(key: ValueKey(trip!.first), trip: trip, onOpenDay: _open),
+          child: TripPanel(
+            key: ValueKey(trip!.first),
+            trip: trip,
+            onOpenDay: _open,
+            onShare: () => showTripRecapSheet(context, trip: trip, history: [
+              for (final e in entries)
+                if (!pending.contains(e.day)) e,
+            ]),
+          ),
         );
 
     // Built lazily: a few seasons are a few hundred cards.

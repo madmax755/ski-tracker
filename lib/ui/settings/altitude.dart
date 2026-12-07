@@ -21,7 +21,7 @@ String altitudeModeLabel() {
 String altitudeSummary() {
   final s = App.instance.settings;
   if (s.geoidOffsetIsManual) return '${s.geoidOffsetM.toStringAsFixed(0)} m is subtracted from every GPS height';
-  return _android ? 'Heights are shown above sea level, worked out for where you are' : 'Heights are shown above sea level';
+  return _android ? 'Above sea level, worked out for where you are' : 'Above sea level, as the phone reports it';
 }
 
 /// Ask for a fixed altitude correction and store it. An empty answer goes

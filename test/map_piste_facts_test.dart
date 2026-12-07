@@ -114,7 +114,7 @@ void main() {
     await tapWay(tester, controller, piece);
     await settle(tester);
     expect(detail(tester), wayFacts(lift: false, lengthM: chain.lengthM, verticalM: expected).join(' · '));
-    expect(detail(tester), matches(RegExp(r'^Length 2\.9 km · Drop \d+ m · Avg grade \d+ %$')));
+    expect(detail(tester), matches(RegExp(r'^Length 2\.9 km · Vertical \d+ m · Avg slope \d+%$')));
     // With its profile, top to bottom.
     final profile = card(tester).profile!;
     expect(profile.heightM.first - profile.heightM.last, closeTo(expected!, 15));

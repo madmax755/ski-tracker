@@ -377,8 +377,8 @@ void main() {
       expect(m.snow(0.3), '<1');
       expect(m.snow(11.6), '12');
       expect(m.snowUnit, 'cm');
-      expect(m.height(1837), '1850');
-      expect(m.elevation(3195), '3195');
+      expect(m.height(1837), '1,850');
+      expect(m.elevation(3195), '3,195');
       expect(m.snowDepth(1.234), '123 cm');
       expect(m.visibility(640), '650 m');
       expect(m.visibility(4200), '4 km');
@@ -406,7 +406,7 @@ void main() {
       expect(m.spokenSnow(0.3), 'under 1 centimetre');
       expect(m.spokenSnow(1), '1 centimetre');
       expect(m.spokenSnow(12), '12 centimetres');
-      expect(m.spokenHeight(3200), '3200 metres');
+      expect(m.spokenHeight(3200), '3,200 metres');
     });
 
     test('imperial is the same code path with other numbers', () {
@@ -416,7 +416,7 @@ void main() {
       expect(i.windUnit, 'mph');
       expect(i.snow(25.4), '10');
       expect(i.snowUnit, 'in');
-      expect(i.height(3048), '10000');
+      expect(i.height(3048), '10,000');
       expect(i.heightUnit, 'ft');
       expect(i.snowDepth(1.27), '50 in');
       expect(i.visibility(8046), '5 mi');

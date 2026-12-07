@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/format.dart' show formatMetres;
 import '../../core/friends/whereabouts.dart' show pisteColourWord;
 import '../../core/pistes.dart';
 import '../../core/route_guide.dart';
@@ -12,6 +13,10 @@ import '../theme.dart';
 
 /// "about 25 min".
 String aboutTime(double seconds) => 'about ${etaText(seconds)}';
+
+/// Parts said in a row, "35 min · 16:22 · 7.6 km": a line breaks only
+/// after a dot, never inside a part nor before its dot.
+String joinParts(Iterable<String> parts) => [for (final p in parts) p.replaceAll(' ', '\u00A0')].join('\u00A0· ');
 
 /// "red", "black", "" (unknown).
 String colourOf(RouteStep s) => s.kind == StepKind.ski ? pisteColourWord(s.detail) ?? '' : '';
@@ -71,11 +76,12 @@ IconData stepIcon(RouteStep s) => switch (s.kind) {
 
 /// A lift by how it carries people: a cabin, a chair, a drag; a funicular.
 IconData liftIcon(String aerialway) => aerialway == 'funicular'
-    ? Icons.tram_rounded
+    ? Icons.directions_railway_rounded
     : switch (liftClass(aerialway)) {
-        LiftClass.cabin => Icons.cable,
+        LiftClass.cabin => AppIcons.lift,
         LiftClass.chair => Icons.chair_alt_rounded,
-        LiftClass.surface => Icons.drag_indicator_rounded,
+        // Not the six-dot "drag" handle: that means "reorder" everywhere.
+        LiftClass.surface => AppIcons.lift,
       };
 
 /// What the guidance banner says now and next.
@@ -124,11 +130,11 @@ Color stepColor(RouteStep s) => switch (s.kind) {
   StepKind.walk => AppColors.textDim,
 };
 
-/// The hardest colour on the way in a word ("Red"), '' with no piste.
+/// The hardest colour on the way in a word ("red"), '' with no piste.
 String hardestWord(PlannedRoute r) {
   final h = r.hardest;
   if (h.isEmpty) return '';
-  return _cap(pisteColourWord(h) ?? '');
+  return pisteColourWord(h) ?? '';
 }
 
 /// What to know before setting off, most serious first.
@@ -148,15 +154,21 @@ List<String> routeWarnings(PlannedRoute r, {bool blackUnavoidable = false}) {
   return out;
 }
 
-/// "2 lifts · ↑ 640 m · ↓ 820 m": what the way asks of legs and lifts.
-String routeEffort(PlannedRoute r, {double? climbM, double? descentM}) {
+/// "2 lifts", "no lift".
+String liftCount(PlannedRoute r) {
   final lifts = r.steps.where((s) => s.isLift).length;
-  return [
-    lifts == 0 ? 'no lift' : (lifts == 1 ? '1 lift' : '$lifts lifts'),
-    if (climbM != null && climbM >= 20) '↑ ${(climbM / 10).round() * 10} m',
-    if (descentM != null && descentM >= 20) '↓ ${(descentM / 10).round() * 10} m',
-  ].join(' · ');
+  return lifts == 0 ? 'no lift' : (lifts == 1 ? '1 lift' : '$lifts lifts');
 }
+
+/// "2 lifts · 1,040 m up · 820 m down": what the way asks of legs and lifts.
+String routeEffort(PlannedRoute r, {double? climbM, double? descentM}) =>
+    joinParts([liftCount(r), ...climbParts(climbM: climbM, descentM: descentM)]);
+
+/// "1,040 m up", "820 m down": up and down on the way, when worth saying.
+List<String> climbParts({double? climbM, double? descentM}) => [
+  if (climbM != null && climbM >= 20) '${formatMetres((climbM / 10).round() * 10.0)} m up',
+  if (descentM != null && descentM >= 20) '${formatMetres((descentM / 10).round() * 10.0)} m down',
+];
 
 /// "3.4 km" in the user's unit.
 String routeDistance(PlannedRoute r) => friendDistance(r.lengthM);

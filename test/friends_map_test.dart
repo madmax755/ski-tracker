@@ -123,6 +123,10 @@ void main() {
     expect(bar(tester).selectedId, 'jo');
     expect(off(tester, where('jo')), centred(raised: true));
 
+    // The one who went quiet: an age says "ago", on the chip, so it is not
+    // read as a time to get there.
+    expect(find.descendant(of: find.byType(MapFriendsBar), matching: find.text('12\u00A0min\u00A0ago')), findsOneWidget);
+
     // A tap on the bare map lets go of them.
     await tester.tapAt(const Offset(40, 500));
     await frames(tester);

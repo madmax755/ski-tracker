@@ -177,72 +177,125 @@ class SegmentedControl<T> extends StatelessWidget {
 
   const SegmentedControl({super.key, required this.options, required this.value, required this.onChanged});
 
+  /// Below this the labels would be too small to read: the options wrap as
+  /// [ChoicePill]s instead.
+  static const double minScale = 0.8;
+
+  static const _label = TextStyle(fontSize: 15, height: 1.2, fontWeight: FontWeight.w700);
+
+  /// The one factor every label is drawn at in [width]: the smallest any of
+  /// them needs, so "Top speed" is never smaller than "Vertical".
+  double _scale(BuildContext context, double width) {
+    final scaler = MediaQuery.textScalerOf(context);
+    // Bar edge and padding, then each segment's own edge and padding.
+    final room = (width - 8) / options.length - 2 - 2 * Space.sm;
+    var scale = 1.0;
+    for (final o in options) {
+      final tp = TextPainter(
+        text: TextSpan(text: o.label, style: DefaultTextStyle.of(context).style.merge(AppType.body).merge(_label)),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final natural = tp.width + (o.icon == null ? 0 : 18 + 6);
+      tp.dispose();
+      if (natural > room) scale = scale < room / natural ? scale : room / natural;
+    }
+    return scale;
+  }
+
   @override
   Widget build(BuildContext context) {
     final enabled = onChanged != null;
-    return Container(
-      constraints: const BoxConstraints(minHeight: Sizes.tap),
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceLow,
-        borderRadius: BorderRadius.circular(Radii.md),
-        border: Border.all(color: AppColors.hairline),
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final o in options)
-              Expanded(
-                child: Semantics(
-                  container: true,
-                  button: true,
-                  inMutuallyExclusiveGroup: true,
-                  selected: o.value == value,
-                  enabled: enabled,
-                  child: AnimatedContainer(
-                    duration: Motion.of(context, Motion.fast),
-                    curve: Motion.standard,
-                    constraints: const BoxConstraints(minHeight: Sizes.tap - 8),
-                    decoration: BoxDecoration(
-                      color: o.value == value ? AppColors.surfaceHigh : Colors.transparent,
-                      borderRadius: BorderRadius.circular(Radii.sm),
-                      border: Border.all(color: o.value == value ? AppColors.tintEdge(AppColors.accent) : Colors.transparent),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: InkWell(
-                        onTap: enabled && o.value != value
-                            ? () {
-                                Haptics.tick();
-                                onChanged!(o.value);
-                              }
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 6),
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (o.icon != null) ...[
-                                    Icon(o.icon,
-                                        size: 18, color: o.value == value ? AppColors.accent : AppColors.textDim),
-                                    const SizedBox(width: 6),
-                                  ],
-                                  Text(
-                                    o.label,
-                                    maxLines: 1,
-                                    style: AppType.body.copyWith(
-                                      fontSize: 15,
-                                      height: 1.2,
-                                      fontWeight: FontWeight.w700,
-                                      color: o.value == value ? AppColors.text : AppColors.textDim,
+    return LayoutBuilder(builder: (context, box) {
+      final scale = box.maxWidth.isFinite ? _scale(context, box.maxWidth) : 1.0;
+      if (scale < minScale) {
+        return Semantics(
+          container: true,
+          child: Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              for (final o in options)
+                ChoicePill(
+                    label: o.label,
+                    icon: o.icon,
+                    selected: o.value == value,
+                    onTap: enabled
+                        ? () {
+                            if (o.value != value) onChanged!(o.value);
+                          }
+                        : null),
+            ],
+          ),
+        );
+      }
+      return Container(
+        constraints: const BoxConstraints(minHeight: Sizes.tap),
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceLow,
+          borderRadius: BorderRadius.circular(Radii.md),
+          border: Border.all(color: AppColors.hairline),
+        ),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final o in options)
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    button: true,
+                    inMutuallyExclusiveGroup: true,
+                    selected: o.value == value,
+                    enabled: enabled,
+                    child: AnimatedContainer(
+                      duration: Motion.of(context, Motion.fast),
+                      curve: Motion.standard,
+                      constraints: const BoxConstraints(minHeight: Sizes.tap - 8),
+                      decoration: BoxDecoration(
+                        color: o.value == value ? AppColors.surfaceHigh : Colors.transparent,
+                        borderRadius: BorderRadius.circular(Radii.sm),
+                        border:
+                            Border.all(color: o.value == value ? AppColors.tintEdge(AppColors.accent) : Colors.transparent),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          onTap: enabled && o.value != value
+                              ? () {
+                                  Haptics.tick();
+                                  onChanged!(o.value);
+                                }
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 6),
+                            child: Center(
+                              // Every label at the same [scale]; the FittedBox
+                              // only catches rounding.
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (o.icon != null) ...[
+                                      Icon(o.icon,
+                                          size: 18 * scale,
+                                          color: o.value == value ? AppColors.accent : AppColors.textDim),
+                                      SizedBox(width: 6 * scale),
+                                    ],
+                                    Text(
+                                      o.label,
+                                      maxLines: 1,
+                                      style: AppType.body.merge(_label).copyWith(
+                                            fontSize: 15 * scale,
+                                            color: o.value == value ? AppColors.text : AppColors.textDim,
+                                          ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -251,11 +304,11 @@ class SegmentedControl<T> extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 

@@ -112,8 +112,9 @@ class DayHero extends StatelessWidget {
           const SizedBox(height: Space.lg),
           SplitBar(parts: [
             SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
-            SplitPart(label: 'Lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
-            SplitPart(label: 'Idle', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
+            // The words of the Track tab's same bar.
+            SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
+            SplitPart(label: 'Stopped', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
           ]),
         ],
       ),
@@ -201,7 +202,8 @@ class _Live extends StatelessWidget {
   }
 }
 
-/// The supporting numbers of the day.
+/// The supporting numbers of the day: one quiet card, the same strip as the
+/// season's totals, so they do not compete with the hero above.
 class DayNumbers extends StatelessWidget {
   final DayStats stats;
 
@@ -214,42 +216,31 @@ class DayNumbers extends StatelessWidget {
     final s = stats;
     final avg = s.skiMs > 0 ? s.skiDistanceM / (s.skiMs / 1000) : 0.0;
     const size = StatSize.compact;
-    return LayoutBuilder(
-      builder: (context, box) {
-        // Narrow tiles keep their whole label and give up the icon.
-        IconData? icon(IconData i) => box.maxWidth / ReadoutScale.of(context) >= 300 ? i : null;
-        return StatGrid(
-          size: size,
-          tiles: [
-            StatTile.number(
-                label: 'Lifts',
-                number: s.liftCount.toDouble(),
-                format: _count,
-                icon: icon(Icons.cable),
-                color: AppColors.lift,
-                size: size),
-            StatTile.number(
-                label: 'Highest', number: s.maxAltitudeM, format: formatMetres, unit: 'm', icon: icon(Icons.terrain), size: size),
-            StatTile.number(label: 'Avg speed', number: avg, format: formatSpeed, unit: speedUnit, icon: icon(Icons.speed), size: size),
-            if (longestRunM != null)
-              StatTile.number(
-                  label: 'Longest run',
-                  number: longestRunM!,
-                  format: formatDistance,
-                  unit: distanceUnit,
-                  icon: icon(Icons.straighten),
-                  size: size)
-            else
-              StatTile.number(
-                  label: 'Lift vertical',
-                  number: s.liftVerticalM,
-                  format: formatMetres,
-                  unit: 'm',
-                  icon: icon(Icons.north_east),
-                  size: size),
-          ],
-        );
-      },
+    final cells = <Widget>[
+      InlineStat.number(
+          label: s.liftCount == 1 ? 'Lift' : 'Lifts', number: s.liftCount.toDouble(), format: _count, color: AppColors.lift, size: size),
+      InlineStat.number(label: 'Highest', number: s.maxAltitudeM, format: formatMetres, unit: 'm', size: size),
+      InlineStat.number(label: 'Avg speed', number: avg, format: formatSpeed, unit: speedUnit, size: size),
+      if (longestRunM != null)
+        InlineStat.number(label: 'Longest run', number: longestRunM!, format: formatDistance, unit: distanceUnit, size: size)
+      else
+        InlineStat.number(label: 'Lift vertical', number: s.liftVerticalM, format: formatMetres, unit: 'm', size: size),
+    ];
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (box.maxWidth / ReadoutScale.of(context) >= 420) return StatStrip(framed: false, stats: cells);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StatStrip(framed: false, stats: cells.sublist(0, 2)),
+              const SizedBox(height: Space.md),
+              StatStrip(framed: false, stats: cells.sublist(2)),
+            ],
+          );
+        },
+      ),
     );
   }
 }

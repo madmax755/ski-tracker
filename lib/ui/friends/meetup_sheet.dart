@@ -145,7 +145,6 @@ class _MeetupDetails extends StatelessWidget {
           meetupEta(m, lat: lat, lon: lon, onLift: onLift, me: isMe),
     );
     final eta = arrivals.where((a) => a.isMe).firstOrNull?.eta;
-    final headline = time == null ? 'No time set' : '${formatTimeOfDay(time)} · ${formatUntil(time, DateTime.now())}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -160,12 +159,22 @@ class _MeetupDetails extends StatelessWidget {
                   children: [
                     Text('MEET-UP', style: AppType.monoLabel.copyWith(color: meetupColor)),
                     const SizedBox(height: Space.xxs),
-                    Text(
-                      headline,
-                      style: time == null
-                          ? AppType.heading.copyWith(color: AppColors.textDim)
-                          : AppType.mono.copyWith(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.text),
-                    ),
+                    // The time as a read-out, how far off it is in words.
+                    if (time == null)
+                      Text('No time set', style: AppType.heading.copyWith(color: AppColors.textDim))
+                    else
+                      Text.rich(
+                        TextSpan(
+                          text: formatTimeOfDay(time),
+                          style: AppType.readoutSm.copyWith(fontSize: 26, color: AppColors.text),
+                          children: [
+                            TextSpan(
+                              text: '  ${keepTogether(formatUntil(time, DateTime.now()))}',
+                              style: factText(size: 16, color: meetupColor, weight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -186,7 +195,7 @@ class _MeetupDetails extends StatelessWidget {
             ),
           if (where != null)
             FactRow(
-              icon: where.kind == WhereKind.piste ? Icons.downhill_skiing : Icons.cable,
+              icon: where.kind == WhereKind.piste ? Icons.downhill_skiing : AppIcons.lift,
               label: where.kind == WhereKind.piste ? 'On' : 'At',
               value: where.text,
             ),

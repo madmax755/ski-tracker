@@ -28,6 +28,8 @@ void main() {
     await shot(tester, 'settings_scrolled');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
     await shot(tester, 'settings_scrolled_2');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await shot(tester, 'settings_scrolled_3');
     await tester.tap(find.text('Map and data credits'));
     await shot(tester, 'settings_credits');
     await tester.tapAt(const Offset(200, 20));
@@ -61,6 +63,11 @@ void main() {
     await pumpShot(tester, const HomeShell());
     await tester.tap(find.text('Settings'));
     await shot(tester, 'settings_all_set');
+    // Vibration off: the step tick under Directions says it needs it.
+    await tester.tap(find.text('Vibration'));
+    await settleShot(tester);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -1000));
+    await shot(tester, 'settings_vibration_off');
   }, skip: skipShots != null);
 
   testWidgets('settings: health on, maximum heart rate', (tester) async {
@@ -71,7 +78,8 @@ void main() {
     await pumpShot(tester, const HomeShell());
     await tester.tap(find.text('Settings'));
     await settleShot(tester);
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await tester.scrollUntilVisible(find.text('Maximum heart rate'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.runAsync(() => Scrollable.ensureVisible(tester.element(find.text('Maximum heart rate')), alignment: 0.4));
     await shot(tester, 'settings_heart_unset');
     await tester.runAsync(() => app.app.settings.setHeartAge(40));
     await settleShot(tester);

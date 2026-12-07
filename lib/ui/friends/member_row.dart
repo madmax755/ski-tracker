@@ -17,19 +17,9 @@ class WhereGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!where.isPiste) {
-      return Icon(Icons.cable, size: 15, color: dim ? AppColors.textDim : AppColors.lift);
+      return Icon(AppIcons.lift, size: 15, color: dim ? AppColors.textDim : AppColors.lift);
     }
-    final c = difficultyColor(where.difficulty);
-    return Container(
-      width: 11,
-      height: 11,
-      decoration: BoxDecoration(
-        color: dim ? c.withValues(alpha: 0.6) : c,
-        shape: BoxShape.circle,
-        // A black piste would vanish on the panel without an edge.
-        border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 0.8),
-      ),
-    );
+    return DifficultyDot(where.difficulty, size: 11, dim: dim);
   }
 }
 
@@ -121,8 +111,7 @@ class FriendRow extends StatelessWidget {
                   f.activityPhrase,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppType.body.copyWith(
-                      fontSize: 15, height: 1.25, fontWeight: FontWeight.w700, color: f.where == null ? f.color : AppColors.text),
+                  style: AppType.body.copyWith(fontSize: 15, height: 1.25, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -136,12 +125,10 @@ class FriendRow extends StatelessWidget {
           headline = Text('No position shared yet', style: AppType.caption.copyWith(fontSize: 15, height: 1.25));
       }
 
-      final alt = f.member.position?.alt;
       final meta = <String>[
         if (!live && f.where != null) 'near ${f.where!.text}',
         if (!wide && rel != null) rel.distanceM < 15 ? 'right here' : keepTogether('${rel.away} ${rel.compass}'),
         if (live && age != null) keepTogether(formatAgo(age)),
-        if (live && f.where == null && alt != null) '${formatMetres(alt)} m',
       ];
 
       return Opacity(
@@ -167,9 +154,10 @@ class FriendRow extends StatelessWidget {
                         Row(
                           children: [
                             Flexible(
+                              // Two lines before a long name is cut.
                               child: Text(
                                 f.name,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppType.heading.copyWith(
                                     height: 1.2, fontWeight: FontWeight.w800, color: live ? AppColors.text : AppColors.textDim),

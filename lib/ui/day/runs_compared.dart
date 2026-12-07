@@ -307,7 +307,7 @@ class _ColumnsPainter extends CustomPainter {
           scaler);
       final cx = slot * (i + 0.5);
       final box = Offset((cx - tp.width / 2).clamp(0.0, w - tp.width), plotHeight + 4) & tp.size;
-      if (taken.any((t) => t.inflate(3).overlaps(box))) continue;
+      if (taken.any((t) => t.inflate(6).overlaps(box))) continue;
       taken.add(box);
       tp.paint(canvas, box.topLeft);
     }

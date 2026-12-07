@@ -70,13 +70,13 @@ void main() {
       await open(tester, prefs: {'displayName': 'Max'});
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
       const expected = [
-        'RECORDING', 'Background recording', 'Altitude',
-        'UNITS AND VIBRATION', 'Miles and mph', 'Vibration',
-        'LIFTS AND WEATHER', 'Open lifts and pistes', 'Mountain weather',
-        'HEALTH', 'Health Connect',
+        'RECORDING', 'Background recording', 'Vibration',
+        'FRIENDS', 'Name', 'Share my position', 'No group yet',
         'MAP', 'Offline maps',
         'DIRECTIONS', 'Prefer the easiest way', 'Avoid blacks', 'Tick at each step', 'Home',
-        'FRIENDS', 'Name', 'Share my position', 'No group yet',
+        'LIFTS AND WEATHER', 'Open lifts and pistes', 'Mountain weather',
+        'UNITS AND HEIGHTS', 'Miles and mph', 'Altitude',
+        'HEALTH', 'Health Connect',
         'YOUR DATA', 'Export all days', 'Share diagnostics',
         'ABOUT', 'Fall Line: Ski Tracker', 'How it works', 'What leaves this phone', 'Map and data credits', 'Open-source licences',
         'Advanced',
@@ -90,7 +90,7 @@ void main() {
         last = y;
       }
       expect(tester.takeException(), isNull);
-      expect(find.text('1.2.3 (45)'), findsOneWidget);
+      expect(find.text('Version 1.2.3 (45) · No account, no adverts'), findsOneWidget);
       // The developer's knobs are not on this page any more.
       expect(find.textContaining('https://'), findsNothing);
       // Saving maps has its own screen now, and the piste overlay lives in
@@ -204,6 +204,9 @@ void main() {
     testWidgets('altitude: explained in a sheet that leads to the fixed value in Advanced', (tester) async {
       final app = await open(tester);
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      await reveal(tester, find.text('Altitude'));
+      await tester.ensureVisible(find.text('Altitude'));
+      await settle(tester);
       await tester.tap(find.text('Altitude'));
       await settle(tester);
       expect(find.text('Automatic'), findsOneWidget);
@@ -321,7 +324,7 @@ void main() {
       final app = await open(tester);
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
       await reveal(tester, switchOf('Mountain weather'));
-      expect(find.textContaining("Sends the ski area's position, rounded to about 1 km, to Open-Meteo."), findsOneWidget);
+      expect(find.textContaining("Sends Open\u2011Meteo the ski area's position, to about 1 km."), findsOneWidget);
       expect(tester.widget<Switch>(switchOf('Mountain weather')).value, isTrue);
       await tester.tap(switchOf('Mountain weather'));
       await settle(tester);
@@ -366,6 +369,14 @@ void main() {
       expect(app.settings.hapticsEnabled, isFalse);
       expect((await SharedPreferences.getInstance()).getBool('hapticsEnabled'), isFalse);
       expect(tester.widget<Switch>(switchOf('Vibration')).value, isFalse);
+      // The step tick goes through Vibration: it shows off, and cannot be
+      // switched, until Vibration is back on.
+      await reveal(tester, switchOf('Tick at each step'));
+      expect(tester.widget<Switch>(switchOf('Tick at each step')).onChanged, isNull);
+      expect(find.text('Needs Vibration, under Recording'), findsOneWidget);
+      await reveal(tester, switchOf('Vibration'), up: true);
+      await tester.ensureVisible(switchOf('Vibration'));
+      await settle(tester);
       await tester.tap(switchOf('Vibration'));
       await settle(tester);
       expect(Haptics.enabled, isTrue);
@@ -387,8 +398,9 @@ void main() {
       await reveal(tester, find.text('What leaves this phone'));
       await tester.tap(find.text('What leaves this phone'));
       await settle(tester);
-      expect(find.text('TO API.OPEN-METEO.COM'), findsOneWidget);
-      expect(find.text('TO TILE.OPENSTREETMAP.ORG'), findsOneWidget);
+      // Host names as they are written, not in capitals.
+      expect(find.textContaining('api.open-meteo.com', findRichText: true), findsOneWidget);
+      expect(find.textContaining('tile.openstreetmap.org', findRichText: true), findsOneWidget);
       expect(find.text('You are not in a group: nothing is sent.'), findsOneWidget);
       // Health data, and the way worked out for directions.
       expect(find.text('STAYS ON THIS PHONE'), findsNWidgets(2));
@@ -573,7 +585,7 @@ void main() {
       final shared = mockTempDirAndShare(tester, out);
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
       await reveal(tester, find.text('Export all days'));
-      expect(find.text('One zip file with a GPX track for every recorded day, to keep or send'), findsOneWidget);
+      expect(find.text('One zip with a GPX track of every recorded day'), findsOneWidget);
       await tester.tap(find.text('Export all days'));
       await tester.pump();
       expect(find.text('Preparing…'), findsOneWidget);
@@ -584,7 +596,7 @@ void main() {
       expect((args['paths'] as List).single, matches(RegExp(r'ski-tracker-export-.*\.zip$')));
       expect(File((args['paths'] as List).single as String).existsSync(), isTrue);
       // Back to rest, ready for another go.
-      expect(find.text('One zip file with a GPX track for every recorded day, to keep or send'), findsOneWidget);
+      expect(find.text('One zip with a GPX track of every recorded day'), findsOneWidget);
     });
 
     testWidgets('export with nothing recorded says so and shares nothing', (tester) async {
@@ -629,7 +641,7 @@ void main() {
       await settleFiles(tester, rounds: 20);
       expect(find.textContaining('Could not export'), findsOneWidget);
       expect(shared, isEmpty);
-      expect(find.text('One zip file with a GPX track for every recorded day, to keep or send'), findsOneWidget);
+      expect(find.text('One zip with a GPX track of every recorded day'), findsOneWidget);
     });
   });
 

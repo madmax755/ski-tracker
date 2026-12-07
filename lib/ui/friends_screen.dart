@@ -343,8 +343,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
               where: index == null
                   ? null
                   : describeWhereabouts(index, lat: meetup.lat, lon: meetup.lon, state: 'idle', pisteRangeM: 80),
-              // My own way is in the panel already: the strip is for the group.
-              arrivals: arrivals.any((a) => !a.isMe) ? arrivals : const [],
+              arrivals: arrivals,
               eta: arrivals.where((a) => a.isMe).firstOrNull?.eta,
               serverNowMs: engine.serverNowMs,
               setByMe: meetup.setById == creds.memberId,
@@ -413,7 +412,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
                   onDetails: () => _details(f.id),
                 ),
               ),
-          if (boardOffered) ...[
+          // A board of one ranks me against nobody.
+          if (boardOffered && friends.isNotEmpty) ...[
             const SizedBox(height: Space.lg),
             const SectionHeader('TODAY'),
             LeaderboardPanel(
@@ -445,11 +445,16 @@ class _FriendsScreenState extends State<FriendsScreen> {
             ),
           ),
           const SizedBox(height: Space.md),
-          SecondaryButton(
-            label: 'Leave group',
-            icon: Icons.logout,
-            color: AppColors.stop,
-            onPressed: _busy ? null : _leave,
+          // Used once a trip: in reach, but not the loudest thing on the page.
+          Center(
+            child: SecondaryButton(
+              label: 'Leave group',
+              icon: Icons.logout,
+              color: AppColors.stop,
+              size: ButtonSize.compact,
+              expand: false,
+              onPressed: _busy ? null : _leave,
+            ),
           ),
           if (oldServer) ...[
             const SizedBox(height: Space.lg),

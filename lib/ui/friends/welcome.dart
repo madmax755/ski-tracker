@@ -105,7 +105,7 @@ class _Preview extends StatelessWidget {
                 clipBehavior: Clip.none,
                 children: [
                   Positioned.fill(child: CustomPaint(painter: _SlopePainter())),
-                  at(0.30, 0.40, const FriendAvatar(initials: 'SA', color: AppColors.lift, size: 38, badge: Icons.cable)),
+                  at(0.30, 0.40, const FriendAvatar(initials: 'SA', color: AppColors.lift, size: 38, badge: AppIcons.lift)),
                   at(0.30, 0.67, const _Tag('On Masse 1')),
                   at(0.66, 0.34, const FriendAvatar(initials: 'JO', color: AppColors.skiing, size: 38, badge: Icons.downhill_skiing)),
                   at(0.69, 0.61, const _Tag('350 m · NE')),
@@ -134,7 +134,7 @@ class _Tag extends StatelessWidget {
         borderRadius: BorderRadius.circular(Radii.sm - 2),
         border: Border.all(color: AppColors.hairline),
       ),
-      child: Text(text, style: AppType.mono.copyWith(fontSize: 12, color: AppColors.text)),
+      child: Text(text, style: factText(size: 12, color: AppColors.text, weight: FontWeight.w700)),
     );
   }
 }

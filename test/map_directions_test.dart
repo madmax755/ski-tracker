@@ -130,9 +130,9 @@ void main() {
       final r = dirs.route!;
       expect(r.steps.last.kind, isNot(StepKind.lift));
       expect(find.textContaining(RegExp(r'^about \d+ min$'), findRichText: true), findsOneWidget);
-      expect(find.textContaining(RegExp('arrive.about')), findsOneWidget);
+      expect(find.textContaining(RegExp(r'Arrive.\d')), findsOneWidget);
       expect(find.text('Start'), findsOneWidget);
-      expect(find.textContaining('Estimates only'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Times (are estimates|from your pace)')), findsOneWidget);
       final layer = tester.widget<RouteLayer>(find.byType(RouteLayer));
       expect(layer.route, same(r));
       // The legend makes way for the panel.
@@ -184,7 +184,7 @@ void main() {
       await tester.tap(find.textContaining('Directions to here').first);
       await settle(tester);
       expect(dirs.problem, RouteProblem.noRoute);
-      expect(find.text('No way found by piste and lift from here'), findsOneWidget);
+      expect(find.text('No way there by piste and lift'), findsOneWidget);
       expect(find.byType(RouteLayer), findsNothing);
       expect(find.text('Start'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -236,7 +236,7 @@ void main() {
       await settle(tester);
       expect(dirs.choice, RouteChoice.easiest);
       expect(tester.widget<RouteLayer>(find.byType(RouteLayer)).route, same(dirs.easiest));
-      expect(find.textContaining('Blue'), findsWidgets);
+      expect(find.textContaining('blue'), findsWidgets);
 
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('route.easy'), isTrue);
@@ -290,7 +290,7 @@ void main() {
       await settle(tester);
       expect(dirs.progress!.step, liftStep);
       expect(dirs.remainingS, lessThan(r.seconds));
-      expect(find.text('RE-ROUTED'), findsNothing);
+      expect(find.textContaining('Re-routed'), findsNothing);
 
       // Away from it for three fixes: planned again from here, said quietly.
       final first = dirs.route;
@@ -302,7 +302,7 @@ void main() {
       await settle(tester);
       expect(dirs.phase, DirectionsPhase.guiding);
       expect(dirs.route, isNot(same(first)));
-      expect(find.text('RE-ROUTED'), findsOneWidget);
+      expect(find.textContaining('Re-routed'), findsOneWidget);
 
       // There.
       now = now.add(const Duration(minutes: 10));

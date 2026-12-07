@@ -21,15 +21,15 @@ HeartZone? _topZone(Segment run) {
   return zoneTimes(series, run.startTime, run.endTime, max).top;
 }
 
-String _clock(int ms) => DateFormat('HH:mm').format(DateTime.fromMillisecondsSinceEpoch(ms));
-
-/// Duration of a run or lift with seconds: "3m 12s", "45s", "1h 02m".
-String formatShortDuration(int ms) {
-  final s = (ms / 1000).round();
-  if (s >= 3600) return formatDuration(ms);
-  if (s >= 60) return '${s ~/ 60}m ${(s % 60).toString().padLeft(2, '0')}s';
-  return '${s}s';
+/// The watch's heart rate over [run]; null without a watch or readings.
+({int avg, int max, int samples})? _heartOf(Segment run) {
+  final health = App.instance.health;
+  if (!health.enabled) return null;
+  final h = health.dayOf(dayKey(DateTime.fromMillisecondsSinceEpoch(run.startTime))).between(run.startTime, run.endTime);
+  return h == null || h.samples < 2 ? null : h;
 }
+
+String _clock(int ms) => DateFormat('HH:mm').format(DateTime.fromMillisecondsSinceEpoch(ms));
 
 /// A run: number, piste, the numbers of the descent, and when selected its
 /// own speed and altitude profile.
@@ -75,7 +75,7 @@ class RunCard extends StatelessWidget {
     final label = StringBuffer('Run $number');
     if (name != null) label.write(', $name');
     if (colour.isNotEmpty) label.write(', $colour piste');
-    label.write(', started ${_clock(run.startTime)}, ${formatShortDuration(run.movingMs)}, '
+    label.write(', started ${_clock(run.startTime)}, ${formatRunTimeSpoken(run.movingMs)}, '
         '${formatMetres(run.verticalDropM)} metres vertical, ${formatDistance(run.distanceM)} $distanceUnitSpoken, '
         'top speed ${formatSpeed(run.maxSpeed)}, average ${formatSpeed(run.avgSpeed)} $speedUnitSpoken');
     for (final b in bestOf) {
@@ -184,13 +184,16 @@ class _RunFigures extends StatelessWidget {
     const size = StatSize.compact;
     final cells = <Widget>[
       InlineStat(label: 'Vertical', value: formatMetres(run.verticalDropM), unit: 'm', size: size),
-      InlineStat(label: 'Top speed', value: formatSpeed(run.maxSpeed), unit: speedUnit, color: speedColor(run.maxSpeed), size: size),
+      // White like every other stat cell: a green 32.7 beside a green piste
+      // dot reads as the piste's colour. The chart carries the speed scale.
+      InlineStat(label: 'Top speed', value: formatSpeed(run.maxSpeed), unit: speedUnit, size: size),
       InlineStat(label: 'Distance', value: formatDistance(run.distanceM), unit: distanceUnit, size: size),
-      InlineStat(label: 'Time', value: formatShortDuration(run.movingMs), size: size),
+      InlineStat(label: 'Time', value: formatRunTime(run.movingMs), size: size),
     ];
     return LayoutBuilder(builder: (context, box) {
       final columns = box.maxWidth / ReadoutScale.of(context) >= 330 ? 4 : 2;
-      return Column(
+      return SameLabelSize(
+          child: Column(
         children: [
           for (int i = 0; i < cells.length; i += columns) ...[
             if (i > 0) const SizedBox(height: Space.sm + 2),
@@ -205,50 +208,8 @@ class _RunFigures extends StatelessWidget {
             ),
           ],
         ],
-      );
+      ));
     });
-  }
-}
-
-/// The numbers of a run. Also on the Track screen, for the run just skied.
-class RunStats extends StatelessWidget {
-  final Segment run;
-  const RunStats(this.run, {super.key});
-
-  /// The numbers of the run, three to a row (two when the card is narrow
-  /// or the text large).
-  @override
-  Widget build(BuildContext context) {
-    const size = StatSize.compact;
-    final cells = <Widget>[
-      InlineStat(label: 'Vertical', value: formatMetres(run.verticalDropM), unit: 'm', size: size),
-      InlineStat(label: 'Distance', value: formatDistance(run.distanceM), unit: distanceUnit, size: size),
-      InlineStat(label: 'Time', value: formatShortDuration(run.movingMs), size: size),
-      InlineStat(label: 'Max speed', value: formatSpeed(run.maxSpeed), unit: speedUnit, color: speedColor(run.maxSpeed), size: size),
-      InlineStat(label: 'Avg speed', value: formatSpeed(run.avgSpeed), unit: speedUnit, size: size),
-      InlineStat(label: 'Start', value: _clock(run.startTime), size: size),
-    ];
-    return LayoutBuilder(
-      builder: (context, box) {
-        final columns = box.maxWidth / ReadoutScale.of(context) >= 280 ? 3 : 2;
-        return Column(
-          children: [
-            for (int i = 0; i < cells.length; i += columns) ...[
-              if (i > 0) const SizedBox(height: Space.sm + 2),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (int c = 0; c < columns; c++) ...[
-                    if (c > 0) const SizedBox(width: Space.md),
-                    Expanded(child: i + c < cells.length ? cells[i + c] : const SizedBox.shrink()),
-                  ],
-                ],
-              ),
-            ],
-          ],
-        );
-      },
-    );
   }
 }
 
@@ -280,12 +241,15 @@ class RunDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = profile;
     final stopped = run.durationMs - run.movingMs;
+    // Where the top speed was is on the chart, flagged.
+    final heart = _heartOf(run);
     final facts = [
       (label: 'From', value: '${formatMetres(run.startAlt)} m to ${formatMetres(run.endAlt)} m'),
-      (label: 'Top speed at', value: '${formatDistance(p.topSpeedDistance)} $distanceUnit'),
-      if (showAverage) (label: 'Average', value: '${formatSpeed(run.avgSpeed)} $speedUnit'),
-      (label: 'Average slope', value: '${(p.gradient * 100).round()} %'),
+      if (showAverage) (label: 'Avg speed', value: '${formatSpeed(run.avgSpeed)} $speedUnit'),
+      (label: 'Avg slope', value: '${(p.gradient * 100).round()}%'),
       if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
+      // The peak is named in the chart's heart lane.
+      if (heart != null) (label: 'Heart avg', value: '${heart.avg} bpm'),
       if (_topZone(run) case final z?) (label: 'Top zone', value: z.label),
     ];
     return Padding(
@@ -359,7 +323,7 @@ class LiftRow extends StatelessWidget {
         button: true,
         selected: selected,
         label: '${lift.name ?? 'Lift'}, ${_clock(lift.startTime)}, ${down ? 'down' : 'up'} ${formatMetres(lift.verticalGainM.abs())} metres '
-            'in ${formatShortDuration(lift.durationMs)}',
+            'in ${formatRunTimeSpoken(lift.durationMs)}',
         hint: 'Double tap to show on the map',
         onTap: onTap,
         excludeSemantics: true,
@@ -394,13 +358,17 @@ class LiftRow extends StatelessWidget {
                     const SizedBox(width: Space.xs),
                     Text('${formatMetres(lift.verticalGainM.abs())} m', style: figures.copyWith(color: AppColors.text)),
                     const SizedBox(width: Space.md),
+                    // "8:02" with no label could be a time of day.
+                    const Icon(Icons.timer_outlined, size: Sizes.iconSm, color: AppColors.textDim),
+                    const SizedBox(width: Space.xs),
                   ];
+                  final time = formatRunTime(lift.durationMs);
                   // The figures beside the name, or under it when the name
                   // would be squeezed to a few letters.
                   final beside = box.maxWidth / scale >= 300;
                   return Row(
                     children: [
-                      const Icon(Icons.cable, size: Sizes.icon, color: AppColors.lift),
+                      const Icon(AppIcons.lift, size: Sizes.icon, color: AppColors.lift),
                       const SizedBox(width: 20),
                       Expanded(
                         child: beside
@@ -414,7 +382,7 @@ class LiftRow extends StatelessWidget {
                                   FittedBox(
                                     fit: BoxFit.scaleDown,
                                     alignment: Alignment.centerLeft,
-                                    child: Row(children: [...climb, Text(formatShortDuration(lift.durationMs), style: figures)]),
+                                    child: Row(children: [...climb, Text(time, style: figures)]),
                                   ),
                                 ],
                               ),
@@ -424,8 +392,8 @@ class LiftRow extends StatelessWidget {
                         ...climb,
                         ConstrainedBox(
                           // Durations line up down the list.
-                          constraints: BoxConstraints(minWidth: 56 * scale),
-                          child: Text(formatShortDuration(lift.durationMs), textAlign: TextAlign.end, style: figures),
+                          constraints: BoxConstraints(minWidth: 36 * scale),
+                          child: Text(time, textAlign: TextAlign.end, style: figures),
                         ),
                       ],
                     ],

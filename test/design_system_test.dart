@@ -25,7 +25,7 @@ Widget gallery({VoidCallback? onTap}) {
             ]),
             AnimatedNumber(value: 112.3, format: (v) => v.toStringAsFixed(1), style: AppType.readoutXl),
             const Wrap(spacing: 8, runSpacing: 8, children: [
-              Pill(label: 'PAUSED', icon: Icons.pause),
+              Pill(label: 'STOPPED', icon: Icons.pause),
               Pill(label: 'A VERY LONG CATEGORY NAME', color: AppColors.warning),
               ActivityBadge(Activity.skiing, size: PillSize.small),
             ]),
@@ -61,7 +61,7 @@ Widget gallery({VoidCallback? onTap}) {
         child: SplitBar(parts: [
           SplitPart(label: 'Skiing', amount: 80, text: '1h 20m', color: AppColors.skiing),
           SplitPart(label: 'On lifts', amount: 0, text: '0s', color: AppColors.lift),
-          SplitPart(label: 'Idle', amount: 1, text: '1m', color: AppColors.textFaint),
+          SplitPart(label: 'Stopped', amount: 1, text: '1m', color: AppColors.textFaint),
         ]),
       ),
       const SizedBox(height: 8),
@@ -83,7 +83,7 @@ Widget gallery({VoidCallback? onTap}) {
       const SizedBox(height: 8),
       HoldButton(label: 'STOP', hint: 'HOLD TO STOP', icon: Icons.stop_rounded, onConfirmed: onTap),
       const SizedBox(height: 8),
-      PulseRing(color: AppColors.stop, child: SurfaceCard(tint: AppColors.stop, child: const Text('Live'))),
+      GlowRing(color: AppColors.stop, child: SurfaceCard(tint: AppColors.stop, child: const Text('Live'))),
       const SizedBox(height: 8),
       ListRow(
         card: true,
@@ -164,7 +164,7 @@ Widget gallery({VoidCallback? onTap}) {
       ]),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        ChoicePill(label: 'At the lift', icon: Icons.cable, selected: true, onTap: onTap),
+        ChoicePill(label: 'At the lift', icon: AppIcons.lift, selected: true, onTap: onTap),
         ChoicePill(label: 'A restaurant with a very long name indeed', onTap: onTap),
         ChoicePill(label: 'Filter', round: true, onTap: onTap),
         const ChoicePill(label: 'Unavailable'),

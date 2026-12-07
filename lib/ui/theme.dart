@@ -127,13 +127,23 @@ ThemeData buildTheme() {
         side: BorderSide(color: AppColors.hairline),
       ),
     ),
+    // A light knob on the cyan track (a black one read as a hole), a dim one
+    // when off; disabled, both fade.
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? AppColors.onBright : AppColors.textDim),
-      trackColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? AppColors.accent : AppColors.surfaceHigh),
-      trackOutlineColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? Colors.transparent : AppColors.textFaint),
+      thumbColor: WidgetStateProperty.resolveWith((s) {
+        final on = s.contains(WidgetState.selected);
+        if (s.contains(WidgetState.disabled)) return on ? AppColors.textDim : AppColors.textFaint;
+        return on ? AppColors.text : AppColors.textDim;
+      }),
+      trackColor: WidgetStateProperty.resolveWith((s) {
+        final on = s.contains(WidgetState.selected);
+        if (s.contains(WidgetState.disabled)) return on ? AppColors.accent.withValues(alpha: 0.35) : AppColors.surface;
+        return on ? AppColors.accent : AppColors.surfaceHigh;
+      }),
+      trackOutlineColor: WidgetStateProperty.resolveWith((s) {
+        if (s.contains(WidgetState.selected)) return Colors.transparent;
+        return s.contains(WidgetState.disabled) ? AppColors.hairline : AppColors.textFaint;
+      }),
     ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(
       color: AppColors.accent,
@@ -227,6 +237,33 @@ Color difficultyColor(String? d) => switch (d) {
       'expert' || 'freeride' || 'extreme' => const Color(0xFFFFB020),
       _ => AppColors.textDim,
     };
+
+/// Piste difficulty dot in the European colour, the same wherever a piste is
+/// named. A black piste is a dark core with a light rim: a white dot reads
+/// as no colour, a plain black one vanishes on the dark panels.
+class DifficultyDot extends StatelessWidget {
+  final String? difficulty;
+  final double size;
+
+  /// Quieter, for someone not sharing live.
+  final bool dim;
+  const DifficultyDot(this.difficulty, {super.key, this.size = 12, this.dim = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final black = difficulty == 'advanced';
+    final c = black ? Colors.black : difficultyColor(difficulty);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: dim ? c.withValues(alpha: 0.6) : c,
+        shape: BoxShape.circle,
+        border: black ? Border.all(color: const Color(0xFFE8E8E8), width: size >= 12 ? 1.5 : 1.2) : null,
+      ),
+    );
+  }
+}
 
 /// French piste colour name for an OSM difficulty.
 String difficultyName(String? d) => switch (d) {

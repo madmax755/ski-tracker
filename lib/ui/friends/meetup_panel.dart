@@ -23,7 +23,8 @@ class MeetupPanel extends StatelessWidget {
   /// The lift or piste it is on, used as its name when it was set without one.
   final Whereabouts? where;
 
-  /// The group's distances to it, nearest first; empty hides the strip.
+  /// The group's distances to it, nearest first; without anyone but me the
+  /// strip is left out.
   final List<Arrival> arrivals;
 
   /// My way there by piste and lift, said under the read-outs; null (no
@@ -154,7 +155,7 @@ class MeetupPanel extends StatelessWidget {
             const SizedBox(height: Space.md),
             MeetupVerdict(eta: e),
           ],
-          if (arrivals.isNotEmpty) ...[
+          if (arrivals.any((a) => !a.isMe)) ...[
             const SizedBox(height: Space.md),
             MeetupArrivals(arrivals: arrivals),
           ],
@@ -183,7 +184,13 @@ class MeetupPanel extends StatelessWidget {
                 Expanded(
                   child: PrimaryButton(label: 'Show on map', icon: Icons.map_outlined, color: meetupColor, onPressed: onShowOnMap),
                 ),
-              const SizedBox(width: Space.xs),
+              // The way there on one side, changing the point on the other.
+              Container(
+                width: 1,
+                height: 28,
+                margin: const EdgeInsets.symmetric(horizontal: Space.xs),
+                color: AppColors.hairline,
+              ),
               IconButton(
                 tooltip: 'Change the meet-up point',
                 constraints: const BoxConstraints(minWidth: Sizes.tap, minHeight: Sizes.tap),

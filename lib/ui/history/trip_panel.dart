@@ -90,7 +90,10 @@ String tripRange(Trip t) {
 class TripPanel extends StatefulWidget {
   final Trip trip;
   final ValueChanged<int> onOpenDay;
-  const TripPanel({super.key, required this.trip, required this.onOpenDay});
+
+  /// Make and offer the trip's picture; no button without it.
+  final Future<void> Function()? onShare;
+  const TripPanel({super.key, required this.trip, required this.onOpenDay, this.onShare});
 
   @override
   State<TripPanel> createState() => _TripPanelState();
@@ -98,6 +101,18 @@ class TripPanel extends StatefulWidget {
 
 class _TripPanelState extends State<TripPanel> {
   TripMetric _metric = TripMetric.vertical;
+  bool _sharing = false;
+
+  /// Reading the trip's days takes a moment: the button says so meanwhile.
+  Future<void> _share() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      await widget.onShare!();
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +124,8 @@ class _TripPanelState extends State<TripPanel> {
     final unit = _unit(_metric);
     const size = StatSize.compact;
     // The numbers follow the bars: the trip's total and a day's share of it,
-    // or for speed the fastest moment and the average of the days' tops.
+    // or for speed the fastest moment and the days' tops averaged ("Per day"
+    // too: "Average" would read as an average speed).
     final stats = <Widget>[
       switch (_metric) {
         TripMetric.vertical => InlineStat(label: 'Vertical', value: formatMetres(total), unit: unit, size: size),
@@ -122,7 +138,7 @@ class _TripPanelState extends State<TripPanel> {
         ),
       },
       InlineStat(
-        label: _metric == TripMetric.topSpeed ? 'Average' : 'Per day',
+        label: 'Per day',
         value: _format(_metric, total / values.length),
         unit: unit,
         color: AppColors.skiing,
@@ -155,13 +171,22 @@ class _TripPanelState extends State<TripPanel> {
                         // The number of days only when it fits: the bars
                         // show them too.
                         final full = '${days == 1 ? '1 DAY' : '$days DAYS'} · ${tripRange(trip)}';
-                        final painter = _text(full, style, MediaQuery.textScalerOf(context));
+                        var painter = _text(full, style, MediaQuery.textScalerOf(context));
                         final text = painter.width <= room ? full : tripRange(trip);
+                        if (text != full) {
+                          painter.dispose();
+                          painter = _text(text, style, MediaQuery.textScalerOf(context));
+                        }
+                        // A rule squeezed to a stub reads as a stray hyphen.
+                        final rule = box.maxWidth - painter.width - Space.md >= 24;
                         painter.dispose();
                         return Row(
                           children: [
-                            const Expanded(child: Hairline()),
-                            const SizedBox(width: Space.md),
+                            if (rule) ...[
+                              const Expanded(child: Hairline()),
+                              const SizedBox(width: Space.md),
+                            ] else
+                              const Spacer(),
                             ConstrainedBox(
                               constraints: BoxConstraints(maxWidth: room),
                               child: ShrinkToFit(
@@ -199,6 +224,16 @@ class _TripPanelState extends State<TripPanel> {
           const SizedBox(height: Space.md),
           TripBars(trip: trip, metric: _metric, onOpenDay: widget.onOpenDay),
           _LastVsBefore(trip: trip, metric: _metric),
+          if (widget.onShare != null) ...[
+            const SizedBox(height: Space.md),
+            SecondaryButton(
+              label: 'Share this trip',
+              icon: Icons.ios_share,
+              color: AppColors.accent,
+              busy: _sharing,
+              onPressed: _share,
+            ),
+          ],
         ],
       ),
     );
@@ -220,9 +255,9 @@ class _LastVsBefore extends StatelessWidget {
     // Compared as shown: 77.4 against 77.4 is level, whatever the decimals.
     final shown = _format(metric, diff.abs());
     final level = double.tryParse(shown.replaceAll(',', '')) == 0;
-    String name(int day) => DateFormat('EEE d').format(dayFromKey(day)).toUpperCase();
+    String name(int day) => DateFormat('EEE d').format(dayFromKey(day));
     final up = diff > 0;
-    final text = level ? 'SAME' : '${up ? '+' : '-'}$shown ${_unit(metric)}';
+    final text = level ? 'SAME' : '${formatSigned(diff, (v) => _format(metric, v))} ${_unit(metric)}';
     return Semantics(
       label:
           '${DateFormat('EEEE').format(dayFromKey(last.day))} against ${DateFormat('EEEE').format(dayFromKey(before.day))}: '
@@ -236,7 +271,7 @@ class _LastVsBefore extends StatelessWidget {
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('${name(last.day)} VS ${name(before.day)}', style: AppType.monoLabel.copyWith(letterSpacing: 1)),
+            Text('${name(last.day)} vs ${name(before.day)}', style: AppType.caption.copyWith(fontWeight: FontWeight.w600)),
             Pill(
               label: text,
               icon: level

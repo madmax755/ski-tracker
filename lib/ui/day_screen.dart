@@ -26,7 +26,7 @@ import 'day/pistes_card.dart';
 import 'day/recordings_sheet.dart';
 import 'day/runs_compared.dart';
 import 'day/segment_cards.dart';
-import 'day/share_card.dart';
+import 'share/recap_sheet.dart';
 import 'ski_map.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -306,7 +306,7 @@ class _DayScreenState extends State<DayScreen> {
   void _shareCard() {
     final a = _analysis;
     if (a == null || a.isEmpty) return;
-    showShareCardSheet(context, profile: _profile, stats: a.stats, date: _date);
+    showDayRecapSheet(context, day: widget.day, profile: _profile, stats: a.stats);
   }
 
   @override
@@ -394,7 +394,8 @@ class _DayScreenState extends State<DayScreen> {
           if (_pistesOf(profile) case final pistes when pistes.isNotEmpty || PistesCard.hasColours(profile)) ...[
             const SizedBox(height: Space.xl),
             SectionHeader('PISTES',
-                trailing: pistes.isEmpty ? null : '${pistes.length} ${pistes.length == 1 ? 'PISTE' : 'PISTES'}'),
+                // The count alone: the title names them already.
+                trailing: pistes.isEmpty ? null : '${pistes.length}'),
             PistesCard(profile: profile, pistes: pistes),
           ],
           const SizedBox(height: Space.xl),
@@ -525,7 +526,7 @@ class _DayScreenState extends State<DayScreen> {
         padding: const EdgeInsets.fromLTRB(14, Space.xs, Space.xxs, Space.xs),
         child: Row(
           children: [
-            Icon(isRun ? Icons.downhill_skiing : Icons.cable, size: Sizes.icon, color: color),
+            Icon(isRun ? Icons.downhill_skiing : AppIcons.lift, size: Sizes.icon, color: color),
             const SizedBox(width: Space.md),
             Expanded(
               child: ExcludeSemantics(

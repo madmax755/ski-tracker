@@ -195,7 +195,7 @@ class _TodayPainter extends CustomPainter {
         topRight: const Radius.circular(3),
       );
       final now = identical(r, latest);
-      canvas.drawRRect(rect, Paint()..color = now ? AppColors.skiing : AppColors.skiing.withValues(alpha: 0.42));
+      canvas.drawRRect(rect, Paint()..color = now ? AppColors.skiing : AppColors.skiing.withValues(alpha: 0.55));
     }
 
     // The newest run's vertical over its bar; the best one's too when that

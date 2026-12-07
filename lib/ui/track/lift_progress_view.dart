@@ -64,15 +64,19 @@ class LiftProgressTracker {
   }
 }
 
-/// "Top in about 3 min": how long until [at] from [nowMs], as said aloud.
+/// "Top in ~3 min": how long until [at] from [nowMs]. The tilde is the
+/// card's mark for an estimate, as on the vertical to climb.
 String arrivalPhrase(String where, int at, int nowMs) {
   final s = (at - nowMs) / 1000;
   if (s <= 15) return 'Nearly there';
   if (s <= 50) return '$where in under a minute';
   final min = (s / 60).round();
-  if (min < 60) return '$where in about $min min';
-  return '$where in about ${min ~/ 60} h ${(min % 60).toString().padLeft(2, '0')}';
+  if (min < 60) return '$where in ~$min min';
+  return '$where in ~${min ~/ 60} h ${(min % 60).toString().padLeft(2, '0')} min';
 }
+
+/// [arrivalPhrase] as said aloud.
+String _spokenArrival(String phrase) => phrase.replaceAll('~', 'about ').replaceAll(' min', ' minutes');
 
 /// The lift being ridden, from its bottom station to its top: when the top
 /// is reached, a bar along the line with the rider on it and its
@@ -110,8 +114,8 @@ class LiftProgressView extends StatelessWidget {
     final vertical = p.verticalToGoM;
     final spoken = [
       '$percent percent of the way ${down ? 'down' : 'up'}',
-      if (headline != null) headline.replaceAll(' min', ' minutes'),
-      if (then != null) then.replaceAll(' min', ' minutes'),
+      if (headline != null) _spokenArrival(headline),
+      if (then != null) _spokenArrival(then),
     ].join(', ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -137,7 +141,8 @@ class LiftProgressView extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: Space.sm),
-                    Text('$percent%', maxLines: 1, style: AppType.readoutSm.copyWith(color: AppColors.lift)),
+                    // The bar says it already: the figure is for reading off.
+                    Text('$percent%', maxLines: 1, style: AppType.mono.copyWith(fontSize: 16)),
                   ],
                 ),
               ),
@@ -160,12 +165,12 @@ class LiftProgressView extends StatelessWidget {
           framed: false,
           stats: [
             InlineStat.number(
-                label: down ? 'Descent' : 'Climb', number: lift.verticalGainM.abs(), format: formatMetres, unit: 'm'),
+                label: down ? 'Descended' : 'Climbed', number: lift.verticalGainM.abs(), format: formatMetres, unit: 'm'),
             InlineStat.number(label: 'To go', number: toGo, format: formatDistance, unit: distanceUnit),
             if (vertical != null && (vertical < 0) == down)
               InlineStat(label: down ? 'To descend' : 'To climb', value: '~${formatMetres(vertical.abs())}', unit: 'm')
             else
-              InlineStat(label: 'Time', value: formatClock(lift.durationMs)),
+              InlineStat(label: 'Time', value: formatRunTime(lift.durationMs)),
           ],
         ),
       ],

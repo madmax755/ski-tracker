@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -6,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/services/diagnostics.dart';
 import 'package:skitracker/services/permissions.dart';
+import 'package:skitracker/ui/setup/location_disclosure.dart';
 import 'package:skitracker/ui/setup_screen.dart';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -98,4 +100,19 @@ void main() {
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
     await shot(tester, 'setup_small_2');
   }, skip: skipShots != null);
+
+  for (final (name, size, scale) in [
+    ('location_disclosure', const Size(412, 892), 1.0),
+    ('location_disclosure_small', const Size(320, 568), 1.3),
+  ]) {
+    testWidgets('the location disclosure ($name)', (tester) async {
+      shotPhone(tester, size: size);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await makeShotApp(tester);
+      await pumpShot(tester, const SizedBox.expand());
+      unawaited(discloseLocation(tester.element(find.byType(SizedBox).last)));
+      await shot(tester, name);
+    }, skip: skipShots != null);
+  }
 }

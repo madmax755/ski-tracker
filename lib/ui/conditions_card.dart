@@ -329,14 +329,15 @@ class _Summary extends StatelessWidget {
       ),
       InlineStat(label: 'Base', value: u.temp(base.tempC)),
       InlineStat(
-        label: 'Snow 24 h',
+        label: 'Fresh snow',
         value: u.snow(fresh),
         unit: u.snowUnit,
         color: (fresh ?? 0) >= 1 ? AppColors.accent : null,
       ),
-      InlineStat(label: 'Next 24 h', value: u.snow(now.expectedSnowTopCm), unit: u.snowUnit),
+      InlineStat(label: 'Snow to come', value: u.snow(now.expectedSnowTopCm), unit: u.snowUnit),
     ];
-    final range = '${u.elevation(now.place.baseElevationM)}–${u.elevation(now.place.topElevationM)} ${u.heightUnit}'.toUpperCase();
+    // Units keep their case: "M" would be megametres.
+    final range = '${u.elevation(now.place.baseElevationM)}–${u.elevation(now.place.topElevationM)} ${u.heightUnit}';
     return Semantics(
       container: true,
       button: true,
@@ -366,7 +367,7 @@ class _Summary extends StatelessWidget {
                   pill: staleFor == null
                       ? null
                       : Pill(
-                          label: formatAgo(staleFor!.inMilliseconds).toUpperCase(),
+                          label: formatAgo(staleFor!.inMilliseconds),
                           icon: offline ? Icons.cloud_off : Icons.history,
                           color: AppColors.warning,
                         ),
@@ -477,7 +478,7 @@ class _Outlook extends StatelessWidget {
 
 /// The card's title line, as on the run card: tick, name, a short read-out.
 class _Header extends StatelessWidget {
-  /// The elevations the forecast is for ("1450–3200 M").
+  /// The elevations the forecast is for ("1450–3200 m").
   final String range;
 
   /// Takes the place of [range] when there is something to flag.
@@ -650,8 +651,8 @@ class _HourStrip extends StatelessWidget {
                       SizedBox(height: rowHeight * 2 + Space.xxs),
                       legend('TOP'),
                       legend('BASE'),
-                      legend(u.windUnit.toUpperCase()),
-                      if (anySnow) legend(u.snowUnit.toUpperCase()),
+                      legend(u.windUnit),
+                      if (anySnow) legend(u.snowUnit),
                     ],
                   ),
                 ),

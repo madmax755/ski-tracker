@@ -27,7 +27,8 @@ import 'friend_view.dart';
 /// (the engine's `statusOf`) their quick status. [nowMs] is the clock the
 /// trails fade against (default: the phone's). [keepClear] is the room the
 /// host's own controls take at the map's edges (a bar at the top, buttons on
-/// the right): the selected friend's label stays out of it.
+/// the right, a legend at the bottom): the selected friend's label stays out
+/// of it.
 ///
 /// The discs are laid out on the screen, so they stay upright on a turned map.
 List<Widget> friendMapLayers({
@@ -282,8 +283,8 @@ const double _discSelected = 46;
 const double _calloutWidth = 250;
 
 /// About as tall as the selected friend's label gets (name, where, how far,
-/// status), for deciding whether it fits above the disc.
-const double _calloutHeight = 96;
+/// how fresh), for deciding whether it fits above the disc.
+const double _calloutHeight = 104;
 
 /// Friends closer together than this on screen are fanned out.
 const double _crowdPx = 42;
@@ -452,7 +453,18 @@ class FriendMarkersLayer extends StatelessWidget {
       }
       final sel = order.where((i) => shown[i].id == selectedId).firstOrNull;
       if (sel != null) {
-        selectedOnTop.add(callout(shown[sel], Offset(rowX, rowY + _discSelected / 2 + 6), above: false));
+        // Below the row, unless the host's controls at the bottom are
+        // there: then above the crowd, if that is clear of the top bar.
+        final belowY = rowY + _discSelected / 2 + 6;
+        var top = double.infinity;
+        for (final i in group) {
+          top = math.min(top, at[i].dy);
+        }
+        final aboveY = top - 12;
+        final fitsBelow = belowY + _calloutHeight <= size.height - keepClear.bottom;
+        final fitsAbove = aboveY - _calloutHeight >= keepClear.top;
+        final above = !fitsBelow && fitsAbove;
+        selectedOnTop.add(callout(shown[sel], Offset(rowX, above ? aboveY : belowY), above: above));
       }
     }
 
@@ -629,7 +641,8 @@ class _SoloMarker extends StatelessWidget {
     final f = friend;
     final first = f.name.trim().split(RegExp(r'\s+')).first;
     final shortName = first.length > 10 ? '${first.substring(0, 9)}…' : first;
-    final tag = f.isLive ? shortName : '$shortName · ${_shortAge(f.ageMs)}';
+    // "ago", or "12 min" under a disc reads as how far away they are.
+    final tag = f.isLive ? shortName : '$shortName · ${_shortAge(f.ageMs)} ago';
     // The disc must sit exactly on the position whatever hangs above and
     // below it, so the label and the tag are hung outside its box.
     return SizedBox(
@@ -672,19 +685,21 @@ class _Callout extends StatelessWidget {
   Widget build(BuildContext context) {
     final f = friend;
     final age = f.ageMs;
+    // What and where first, then where that is from me, then how fresh a
+    // live position is (a stale one says it in its first line).
+    final ago = age == null ? null : keepTogether(formatAgo(age));
     final where = f.isLive
         ? f.activityPhrase
-        : f.where == null
-            ? 'Last seen here'
-            : 'Last seen near ${f.where!.text}';
+        : [
+            ago == null ? 'Last seen' : 'Last seen $ago',
+            if (f.where != null) 'near ${f.where!.text}',
+          ].join(' ');
     final lines = <String>[
       where,
-      [
-        if (age != null) formatAgo(age),
-        if (f.relative != null) f.relative!.sentence,
-      ].join(' · '),
+      if (f.relative != null) f.relative!.sentence,
+      if (f.isLive && ago != null) 'Updated $ago',
       if (f.status != null) '“${f.status!.text}”',
-    ].where((s) => s.isNotEmpty).toList();
+    ];
     return ExcludeSemantics(
       child: Container(
         constraints: BoxConstraints(maxWidth: maxWidth),

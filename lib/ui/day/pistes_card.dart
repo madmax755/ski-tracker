@@ -267,9 +267,11 @@ class _PisteRow extends StatelessWidget {
             child: Text(p.name,
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.body.copyWith(fontWeight: FontWeight.w700, height: 1.2)),
           ),
-          const SizedBox(width: Space.sm),
-          Text('×${p.times}',
-              style: monoStyle(size: 13, weight: FontWeight.w800, color: p.times > 1 ? AppColors.skiing : AppColors.textDim)),
+          // Only a piste skied more than once says so: "×1" on every row is noise.
+          if (p.times > 1) ...[
+            const SizedBox(width: Space.sm),
+            Text('×${p.times}', style: monoStyle(size: 13, weight: FontWeight.w800, color: AppColors.skiing)),
+          ],
         ],
       ),
     );

@@ -106,21 +106,13 @@ class _PlaceRow extends StatelessWidget {
         width: 24,
         child: Center(
           child: p.isLift
-              ? const Icon(Icons.cable, color: AppColors.lift)
-              : Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: difficultyColor(p.detail),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.text.withValues(alpha: 0.5), width: 0.8),
-                  ),
-                ),
+              ? const Icon(AppIcons.lift, color: AppColors.lift)
+              : DifficultyDot(p.detail, size: 14),
         ),
       ),
       title: p.name,
       subtitle: kind,
-      value: p.distanceM == null ? null : friendDistance(p.distanceM!),
+      value: p.distanceM == null ? null : (p.distanceM! < 15 ? 'here' : friendDistance(p.distanceM!)),
       chevron: false,
       onTap: onTap,
     );

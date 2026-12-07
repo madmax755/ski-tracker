@@ -1,11 +1,29 @@
 /// Display formatting helpers (pure Dart).
+///
+/// The words every screen uses for the same thing:
+///  * Vertical   height a run lost (and a piste's, on the map card); a day's
+///               or a season's total of it.
+///  * Climb      height a lift gained; Descent for a lift that goes down.
+///               A lift being ridden counts Climbed / To climb.
+///  * Distance   how far something ridden or skied went; Length is a mapped
+///               piste's or lift's own, nobody's ride.
+///  * Top speed  the fastest moment (never Max); Avg speed; Avg slope.
+///  * Time       how long a run or lift took: [formatRunTime], "4:18".
+///               Longer spans (recording, breaks, time on lifts):
+///               [formatDuration], "12 min", "1h 45m".
+///  * Stopped    not moving, wherever a state is shown (not Idle, Paused or
+///               Standing).
+/// Heights carry thousands separators ([formatMetres]); differences carry a
+/// sign with a true minus ([formatSigned]); "41%" has no space; units are
+/// written as they are ("m", "km/h"), never in capitals.
 String formatDuration(int ms) {
   if (ms < 0) ms = 0;
   final totalMin = ms ~/ 60000;
   final h = totalMin ~/ 60;
   final m = totalMin % 60;
   if (h > 0) return '${h}h ${m.toString().padLeft(2, '0')}m';
-  if (totalMin > 0) return '${m}m';
+  // "12 min", not "12m": beside "350 m" that read as metres.
+  if (totalMin > 0) return '$m min';
   return '${ms ~/ 1000}s';
 }
 
@@ -17,6 +35,39 @@ String formatClock(int ms) {
   final m = (s % 3600) ~/ 60;
   final sec = (s % 60).toString().padLeft(2, '0');
   return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
+}
+
+/// How long a run or lift took: "4:18" (a stopwatch: never read as metres
+/// beside "350 m"), "1h 02m" from an hour on.
+String formatRunTime(int ms) => ms >= 3600000 ? formatDuration(ms) : formatClock(ms);
+
+/// [formatRunTime] for a screen reader: "4 minutes 18 seconds".
+String formatRunTimeSpoken(int ms) {
+  if (ms < 0) ms = 0;
+  final s = ms ~/ 1000;
+  String unit(int n, String w) => '$n $w${n == 1 ? '' : 's'}';
+  final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
+  if (h > 0) return m == 0 ? unit(h, 'hour') : '${unit(h, 'hour')} ${unit(m, 'minute')}';
+  if (m == 0) return unit(sec, 'second');
+  return sec == 0 ? unit(m, 'minute') : '${unit(m, 'minute')} ${unit(sec, 'second')}';
+}
+
+/// A difference with its sign: "+120", "−120" (a true minus), "0".
+/// [format] is given the size of the difference.
+String formatSigned(num v, String Function(double) format) {
+  final text = format(v.abs().toDouble());
+  return v > 0 ? '+$text' : v < 0 ? '−$text' : text;
+}
+
+/// "12,345": thousands set apart with commas, a true minus.
+String groupThousands(int v) {
+  final s = v.abs().toString();
+  final b = StringBuffer(v < 0 ? '−' : '');
+  for (int i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
 }
 
 double msToKmh(double ms) => ms * 3.6;
@@ -54,16 +105,8 @@ String formatDistance(double metres) {
 /// The speed colour scale runs to 80 km/h: its middle and top as labels.
 ({String mid, String top}) get speedScaleLabels => useMiles ? (mid: '25', top: '50+') : (mid: '40', top: '80+');
 
-String formatMetres(double metres) {
-  final v = metres.round();
-  final s = v.abs().toString();
-  final b = StringBuffer(v < 0 ? '-' : '');
-  for (int i = 0; i < s.length; i++) {
-    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
-    b.write(s[i]);
-  }
-  return b.toString();
-}
+/// Whole metres: "2,456".
+String formatMetres(double metres) => groupThousands(metres.round());
 
 /// "just now", "45 s ago", "2 min ago", "3 h ago", "2 d ago".
 String formatAgo(int ageMs) {
