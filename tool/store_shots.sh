@@ -16,15 +16,16 @@ render() {
   mkdir -p "$out"
   echo "Rendering $name at ${width_px}x${height_px} (dp ${width_dp}x${height_dp}, dpr $dpr)"
   SHOT_DIR="$(cd "$out" && pwd)" SHOT_WIDTH_DP="$width_dp" SHOT_HEIGHT_DP="$height_dp" SHOT_DPR="$dpr" \
-    flutter test \
+    flutter test --reporter compact \
       test/shots/track_shots_test.dart \
       test/shots/map_shots_test.dart \
       test/shots/friends_shots_test.dart \
       test/shots/friends_map_shots_test.dart \
       test/shots/day_history_shots_test.dart \
       test/shots/directions_shots_test.dart \
-      test/shots/settings_shots_test.dart
+      test/shots/settings_shots_test.dart     || echo "Some $name tests failed; keeping the PNGs that were written."
 }
+
 
 render play-phone 1080 2340 412
 render iphone-6.9 1320 2868 440

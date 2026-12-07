@@ -162,12 +162,16 @@ Future<ShotApp> makeShotApp(WidgetTester tester, {GroupCredentials? group}) asyn
   return out;
 }
 
-/// A 412 x 892 dp phone at 2x, unless SHOT_WIDTH_DP / SHOT_HEIGHT_DP / SHOT_DPR are set.
+/// A 412 x 892 dp phone at 2x. When SHOT_WIDTH_DP / SHOT_HEIGHT_DP / SHOT_DPR
+/// are set they replace only this default size, so small/tall variants stay as they are.
 void shotPhone(WidgetTester tester, {Size size = const Size(412, 892)}) {
+  const designed = Size(412, 892);
   final w = double.tryParse(Platform.environment['SHOT_WIDTH_DP'] ?? '');
   final h = double.tryParse(Platform.environment['SHOT_HEIGHT_DP'] ?? '');
-  final dpr = double.tryParse(Platform.environment['SHOT_DPR'] ?? '') ?? 2;
-  final logical = (w != null && h != null) ? Size(w, h) : size;
+  final envDpr = double.tryParse(Platform.environment['SHOT_DPR'] ?? '');
+  final useEnv = w != null && h != null && size == designed;
+  final logical = useEnv ? Size(w, h) : size;
+  final dpr = useEnv ? (envDpr ?? 2.0) : 2.0;
   tester.view.physicalSize = logical * dpr;
   tester.view.devicePixelRatio = dpr;
   addTearDown(tester.view.reset);
