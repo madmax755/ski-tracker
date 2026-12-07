@@ -74,10 +74,18 @@ class SpeedLegend extends StatelessWidget {
   }
 }
 
-void showSnack(BuildContext context, String message) {
+/// Show [message] at the bottom of the screen. With [action] (e.g. "Undo")
+/// it stays a little longer and runs [onAction] when tapped.
+void showSnack(BuildContext context, String message, {String? action, VoidCallback? onAction}) {
   final m = ScaffoldMessenger.maybeOf(context);
   m?.hideCurrentSnackBar();
-  m?.showSnackBar(SnackBar(content: Text(message)));
+  m?.showSnackBar(SnackBar(
+    content: Text(message),
+    duration: action == null ? const Duration(milliseconds: 4000) : const Duration(seconds: 8),
+    action: action == null || onAction == null ? null : SnackBarAction(label: action, onPressed: onAction),
+    // With an action it would otherwise stay until dismissed.
+    persist: false,
+  ));
 }
 
 Future<bool> confirm(BuildContext context,

@@ -66,6 +66,28 @@ class SessionSummary {
       {this.altOffset});
 }
 
+/// What a deletion took away, kept in the recently deleted tables until it is
+/// restored or [AppDatabase.keepDeleted] has passed.
+class DeletedRow {
+  final int id;
+
+  /// When it was deleted.
+  final int deletedAt;
+
+  /// A whole day ([day]) rather than one recording on it.
+  final bool wholeDay;
+
+  /// The day it was deleted from (the first, for a recording past midnight).
+  final int day;
+  final int firstTime;
+  final int lastTime;
+  final int pointCount;
+  const DeletedRow(this.id, this.deletedAt, this.wholeDay, this.day, this.firstTime, this.lastTime, this.pointCount);
+
+  /// When it is deleted for good.
+  int get expiresAt => deletedAt + AppDatabase.keepDeleted.inMilliseconds;
+}
+
 /// What [AppDatabase.importRecordings] did with one file.
 class ImportWrite {
   /// Every day the file has fixes on, and whether they were stored.
@@ -88,7 +110,11 @@ class AppDatabase {
   /// 1: sessions, points, day_summaries.
   /// 2: points.pressure, day_summaries.analysis_version, events.
   /// 3: sessions.alt_offset.
-  static const int schemaVersion = 3;
+  /// 4: deleted, deleted_sessions, deleted_points (recently deleted).
+  static const int schemaVersion = 4;
+
+  /// How long a deleted recording or day can still be restored.
+  static const Duration keepDeleted = Duration(days: 30);
 
   /// The diagnostics log is cut back to this many lines.
   static const int maxEvents = 4000;
@@ -201,6 +227,44 @@ class AppDatabase {
         // NULL for recordings made before the offset was written down.
         await db.execute('ALTER TABLE sessions ADD COLUMN alt_offset REAL');
       }
+    }
+    if (oldVersion < 4) {
+      // Recently deleted: what a deletion took, row for row with its original
+      // ids, so that restoring it puts back exactly what was there.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS deleted(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          deleted_at INTEGER NOT NULL,
+          whole_day INTEGER NOT NULL,
+          day INTEGER NOT NULL,
+          first_t INTEGER NOT NULL,
+          last_t INTEGER NOT NULL,
+          point_count INTEGER NOT NULL
+        )''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS deleted_sessions(
+          deletion_id INTEGER NOT NULL,
+          id INTEGER NOT NULL,
+          started_at INTEGER NOT NULL,
+          ended_at INTEGER,
+          alt_offset REAL
+        )''');
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS deleted_points(
+          deletion_id INTEGER NOT NULL,
+          id INTEGER NOT NULL,
+          session_id INTEGER NOT NULL,
+          day INTEGER NOT NULL,
+          t INTEGER NOT NULL,
+          lat REAL NOT NULL,
+          lon REAL NOT NULL,
+          alt REAL NOT NULL,
+          speed REAL NOT NULL,
+          accuracy REAL NOT NULL,
+          heading REAL NOT NULL,
+          pressure REAL NOT NULL
+        )''');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_deleted_points ON deleted_points(deletion_id)');
     }
   }
 
@@ -332,24 +396,82 @@ class AppDatabase {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
 
-  Future<void> deleteDay(int day) async {
-    await db.transaction((txn) async {
-      await txn.delete('points', where: 'day = ?', whereArgs: [day]);
-      await txn.delete('day_summaries', where: 'day = ?', whereArgs: [day]);
-      await txn.rawDelete(
-          'DELETE FROM sessions WHERE ended_at IS NOT NULL AND id NOT IN (SELECT DISTINCT session_id FROM points)');
+  static const _pointRowColumns =
+      'id, session_id, day, t, lat, lon, alt, speed, accuracy, heading, pressure';
+
+  /// Move the points matching [where] (and the sessions in [sessions]) to the
+  /// recently deleted tables as one deletion. The caller deletes them from
+  /// `points` and `sessions`. Null, and nothing written, when there are no
+  /// such points.
+  static Future<int?> _keepDeleted(Transaction txn,
+      {required bool wholeDay, required String where, required List<Object?> args, required List<int> sessions, required int now}) async {
+    final r = (await txn.rawQuery(
+            'SELECT MIN(day) AS day, MIN(t) AS t0, MAX(t) AS t1, COUNT(*) AS n FROM points WHERE $where', args))
+        .first;
+    if ((r['n'] as int) == 0) return null;
+    final id = await txn.insert('deleted', {
+      'deleted_at': now,
+      'whole_day': wholeDay ? 1 : 0,
+      'day': r['day'],
+      'first_t': r['t0'],
+      'last_t': r['t1'],
+      'point_count': r['n'],
     });
+    await txn.rawInsert(
+        'INSERT INTO deleted_points(deletion_id, $_pointRowColumns) SELECT ?, $_pointRowColumns FROM points WHERE $where',
+        [id, ...args]);
+    for (final s in sessions) {
+      await txn.rawInsert(
+          'INSERT INTO deleted_sessions(deletion_id, id, started_at, ended_at, alt_offset) '
+          'SELECT ?, id, started_at, ended_at, alt_offset FROM sessions WHERE id = ?',
+          [id, s]);
+    }
+    return id;
   }
 
-  /// Append a line to the diagnostics log.
+  /// Remove the points of [day] and the finished recordings left with none.
+  /// They are kept as recently deleted ([restoreDeleted]); returns that
+  /// deletion's id, or null if the day had no points. [now] is for tests.
+  Future<int?> deleteDay(int day, {int? now}) => db.transaction((txn) async {
+        // The finished recordings that have points on this day and nowhere else.
+        final gone = await txn.rawQuery('''
+          SELECT s.id AS id FROM sessions s
+          WHERE s.ended_at IS NOT NULL
+            AND EXISTS (SELECT 1 FROM points p WHERE p.session_id = s.id AND p.day = ?)
+            AND NOT EXISTS (SELECT 1 FROM points p WHERE p.session_id = s.id AND p.day != ?)''', [day, day]);
+        final id = await _keepDeleted(txn,
+            wholeDay: true,
+            where: 'day = ?',
+            args: [day],
+            sessions: [for (final r in gone) r['id'] as int],
+            now: now ?? DateTime.now().millisecondsSinceEpoch);
+        await txn.delete('points', where: 'day = ?', whereArgs: [day]);
+        await txn.delete('day_summaries', where: 'day = ?', whereArgs: [day]);
+        await txn.rawDelete(
+            'DELETE FROM sessions WHERE ended_at IS NOT NULL AND id NOT IN (SELECT DISTINCT session_id FROM points)');
+        return id;
+      });
+
   /// Remove one finished recording: its points and its row, nothing else.
   /// A day left with no points loses its summary too (a day that keeps some
-  /// is recomputed when next looked at). False, and nothing done, for a
-  /// recording that is still running or is not there.
-  Future<bool> deleteSession(int id) => db.transaction((txn) async {
+  /// is recomputed when next looked at). It is kept as recently deleted
+  /// ([restoreDeleted]); returns that deletion's id. Null, and nothing done,
+  /// for a recording that is still running or is not there. [now] is for tests.
+  Future<int?> deleteSession(int id, {int? now}) => db.transaction((txn) async {
         final rows = await txn.query('sessions', columns: ['ended_at'], where: 'id = ?', whereArgs: [id]);
-        if (rows.isEmpty || rows.first['ended_at'] == null) return false;
+        if (rows.isEmpty || rows.first['ended_at'] == null) return null;
         final days = await txn.rawQuery('SELECT DISTINCT day FROM points WHERE session_id = ?', [id]);
+        final kept = await _keepDeleted(txn,
+            wholeDay: false,
+            where: 'session_id = ?',
+            args: [id],
+            sessions: [id],
+            now: now ?? DateTime.now().millisecondsSinceEpoch);
+        if (kept == null) {
+          // A recording without a single fix: nothing worth keeping.
+          await txn.delete('sessions', where: 'id = ?', whereArgs: [id]);
+          return null;
+        }
         await txn.delete('points', where: 'session_id = ?', whereArgs: [id]);
         await txn.delete('sessions', where: 'id = ?', whereArgs: [id]);
         for (final d in days) {
@@ -358,9 +480,65 @@ class AppDatabase {
             await txn.delete('day_summaries', where: 'day = ?', whereArgs: [d['day']]);
           }
         }
-        return true;
+        return kept;
       });
 
+  /// What can still be restored, most recently deleted first.
+  Future<List<DeletedRow>> listDeleted() async {
+    final rows = await db.query('deleted', orderBy: 'deleted_at DESC, id DESC');
+    return [
+      for (final r in rows)
+        DeletedRow(r['id'] as int, r['deleted_at'] as int, r['whole_day'] == 1, r['day'] as int, r['first_t'] as int,
+            r['last_t'] as int, r['point_count'] as int),
+    ];
+  }
+
+  /// How many deletions can still be restored.
+  Future<int> deletedCount() async =>
+      (await db.rawQuery('SELECT COUNT(*) AS n FROM deleted')).first['n'] as int;
+
+  /// Put deletion [id] back exactly as it was, with its original ids. The
+  /// days it touches are recomputed when next looked at. Returns those days
+  /// (empty if [id] is not there, e.g. already restored).
+  Future<List<int>> restoreDeleted(int id) => db.transaction((txn) async {
+        final days = [
+          for (final r in await txn.rawQuery(
+              'SELECT DISTINCT day FROM deleted_points WHERE deletion_id = ? ORDER BY day', [id]))
+            r['day'] as int,
+        ];
+        // A recording that also has points on another day kept its row.
+        await txn.rawInsert(
+            'INSERT OR IGNORE INTO sessions(id, started_at, ended_at, alt_offset) '
+            'SELECT id, started_at, ended_at, alt_offset FROM deleted_sessions WHERE deletion_id = ?',
+            [id]);
+        await txn.rawInsert(
+            'INSERT OR IGNORE INTO points($_pointRowColumns) '
+            'SELECT $_pointRowColumns FROM deleted_points WHERE deletion_id = ?',
+            [id]);
+        for (final d in days) {
+          await txn.delete('day_summaries', where: 'day = ?', whereArgs: [d]);
+        }
+        await _dropDeleted(txn, 'id = ?', [id]);
+        return days;
+      });
+
+  /// Delete deletion [id] for good, without waiting for [purgeDeleted].
+  Future<void> forgetDeleted(int id) => db.transaction((txn) => _dropDeleted(txn, 'id = ?', [id]));
+
+  /// Delete for good what was deleted more than [keepDeleted] before [now].
+  /// Returns how many deletions went.
+  Future<int> purgeDeleted({int? now}) => db.transaction((txn) async {
+        final cutoff = (now ?? DateTime.now().millisecondsSinceEpoch) - keepDeleted.inMilliseconds;
+        return _dropDeleted(txn, 'deleted_at < ?', [cutoff]);
+      });
+
+  static Future<int> _dropDeleted(Transaction txn, String where, List<Object?> args) async {
+    await txn.rawDelete('DELETE FROM deleted_points WHERE deletion_id IN (SELECT id FROM deleted WHERE $where)', args);
+    await txn.rawDelete('DELETE FROM deleted_sessions WHERE deletion_id IN (SELECT id FROM deleted WHERE $where)', args);
+    return txn.rawDelete('DELETE FROM deleted WHERE $where', args);
+  }
+
+  /// Append a line to the diagnostics log.
   Future<void> insertEvent(int t, String source, String kind, String message) =>
       db.insert('events', {'t': t, 'src': source, 'kind': kind, 'msg': message});
 
