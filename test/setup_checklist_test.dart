@@ -69,7 +69,7 @@ void main() {
       expect(open.summary.ready, isTrue);
       expect(open.summary.complete, isFalse);
       expect(open.summary.label, '2 settings to check');
-      expect(open.summary.headline, '2 phone settings to check by hand');
+      expect(open.summary.headline, '2 settings to check');
 
       final half = build(phone, confirmed: {'lock-recents'});
       expect(half.summary.label, '1 setting to check');

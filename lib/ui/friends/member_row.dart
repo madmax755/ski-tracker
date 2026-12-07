@@ -17,19 +17,9 @@ class WhereGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!where.isPiste) {
-      return Icon(Icons.cable, size: 15, color: dim ? AppColors.textDim : AppColors.lift);
+      return Icon(AppIcons.lift, size: 15, color: dim ? AppColors.textDim : AppColors.lift);
     }
-    final c = difficultyColor(where.difficulty);
-    return Container(
-      width: 11,
-      height: 11,
-      decoration: BoxDecoration(
-        color: dim ? c.withValues(alpha: 0.6) : c,
-        shape: BoxShape.circle,
-        // A black piste would vanish on the panel without an edge.
-        border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 0.8),
-      ),
-    );
+    return DifficultyDot(where.difficulty, size: 11, dim: dim);
   }
 }
 

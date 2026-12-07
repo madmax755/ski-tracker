@@ -260,13 +260,7 @@ class _SummaryPanel extends StatelessWidget {
             : s.toCheck > 0
                 ? (s.verdict, Icons.radio_button_unchecked, AppColors.idle)
                 : (s.verdict, Icons.check_circle_outline, AppColors.start);
-    // The short label as the headline: "1 setting to check" fits one line,
-    // and the sentence under it already says "by hand".
-    final headline = doubt && s.complete
-        ? 'Everything looks set'
-        : s.toFix == 0 && s.toCheck > 0
-            ? s.label
-            : s.headline;
+    final headline = doubt && s.complete ? 'Everything looks set' : s.headline;
     // With steps still open, the banner above already says why they matter.
     final detail = doubt && s.complete
         ? 'But a recent recording was still interrupted. Go through the phone settings below once more.'

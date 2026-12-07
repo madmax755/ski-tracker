@@ -94,7 +94,8 @@ String formatGuidancePath(List<String> path) => path.join(' › ');
 
 const _swipeAndroid = 'Swiping $guidanceAppName away from the recent-apps view does not stop the recording: '
     'it runs as its own service, and its notification stays. '
-    'If the notification is gone after a swipe, the phone closed the app: do the steps above.';
+    'If the notification is gone after a swipe, the phone closed the app: go through the phone settings '
+    'under Background recording.';
 
 const _forceStop = '"Force stop" on the app\'s page in Settings ends the recording. So does switching the phone off.';
 
@@ -290,7 +291,7 @@ const _genericAndroid = DeviceGuidance(
 const _iphone = DeviceGuidance(
   maker: 'iPhone',
   intro: 'An iPhone keeps recording with the screen locked as long as the app is not closed. '
-      'There is little to set, but two things are worth knowing before the first lift.',
+      'There is little to set; what there is, and what to avoid, is below.',
   steps: [
     GuidanceStep(
       id: 'ios-background-refresh',

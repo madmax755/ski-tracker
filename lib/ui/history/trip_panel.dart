@@ -232,7 +232,7 @@ class _LastVsBefore extends StatelessWidget {
     final level = double.tryParse(shown.replaceAll(',', '')) == 0;
     String name(int day) => DateFormat('EEE d').format(dayFromKey(day));
     final up = diff > 0;
-    final text = level ? 'SAME' : '${up ? '+' : '\u2212'}$shown ${_unit(metric)}';
+    final text = level ? 'SAME' : '${formatSigned(diff, (v) => _format(metric, v))} ${_unit(metric)}';
     return Semantics(
       label:
           '${DateFormat('EEEE').format(dayFromKey(last.day))} against ${DateFormat('EEEE').format(dayFromKey(before.day))}: '

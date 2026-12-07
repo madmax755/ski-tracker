@@ -295,25 +295,25 @@ double wayLengthM(MapWay way) {
   return total;
 }
 
-/// One number on a map card: "LENGTH 2.7 mi".
+/// One number on a map card: "LENGTH 2.7 mi", "AVG SLOPE 27%".
 class MapFact {
   final String label, value;
   final String? unit;
   const MapFact(this.label, this.value, [this.unit]);
 
   @override
-  String toString() => unit == null ? '$label $value' : '$label $value $unit';
+  String toString() => unit == null ? '$label $value' : unit == '%' ? '$label $value%' : '$label $value $unit';
 }
 
 /// The numbers of a tapped piste or lift: its length when there is one worth
-/// giving, the drop or climb when the relief knows it, and a piste's average
-/// gradient with both. Length first, so that a drop arriving late is added
+/// giving, the vertical or climb when the relief knows it, and a piste's average
+/// slope with both. Length first, so that a drop arriving late is added
 /// after it and moves nothing.
 List<MapFact> wayFacts({required bool lift, double? lengthM, double? verticalM}) {
   final length = lengthM != null && lengthM >= 100 ? lengthM : null;
   return [
     if (length != null) MapFact('Length', formatDistance(length), distanceUnit),
-    if (verticalM != null) MapFact(lift ? 'Climb' : 'Drop', formatMetres(verticalM), 'm'),
-    if (!lift && verticalM != null && length != null) MapFact('Avg grade', '${(verticalM / length * 100).round()}', '%'),
+    if (verticalM != null) MapFact(lift ? 'Climb' : 'Vertical', formatMetres(verticalM), 'm'),
+    if (!lift && verticalM != null && length != null) MapFact('Avg slope', '${(verticalM / length * 100).round()}', '%'),
   ];
 }

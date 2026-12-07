@@ -8,8 +8,6 @@ import '../map/chrome.dart';
 import '../ski_map.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'day_style.dart';
-import 'segment_cards.dart';
 
 /// Title and one-line summary of a run or lift, as shown wherever one is
 /// highlighted.
@@ -23,7 +21,7 @@ import 'segment_cards.dart';
   }
   return (
     title: seg.name ?? 'Lift',
-    detail: '${formatMetres(seg.verticalGainM.abs())} m ${seg.verticalGainM < 0 ? 'down' : 'up'} · ${formatShortDuration(seg.durationMs)}',
+    detail: '${formatMetres(seg.verticalGainM.abs())} m ${seg.verticalGainM < 0 ? 'down' : 'up'} in ${formatRunTime(seg.durationMs)}',
   );
 }
 

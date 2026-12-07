@@ -309,7 +309,7 @@ void main() {
     }
     await tester.scrollUntilVisible(find.byType(TodayChart), 300, scrollable: find.byType(Scrollable).first);
     expect(find.bySemanticsLabel(RegExp('^Vertical per run: run 1 .*, run 3 .*Average')), findsOneWidget);
-    expect(find.text('STANDING'), findsOneWidget);
+    expect(find.text('STOPPED'), findsOneWidget);
     expect(find.text('HIGHEST'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -340,7 +340,7 @@ void main() {
       expect(find.text('TO CLIMB'), findsOneWidget);
       expect(find.textContaining(RegExp(r'^~2[01]\d$')), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp(r'^60 percent of the way up, Top in about 2 minutes$', multiLine: true)), findsOneWidget);
-      expect(find.text('LENGTH'), findsNothing);
+      expect(find.text('CLIMB'), findsNothing);
 
       // In miles, the distance left in miles.
       useMiles = true;
@@ -380,7 +380,7 @@ void main() {
       await settle(tester);
       expect(find.text('THIS LIFT'), findsOneWidget);
       expect(find.byType(LiftBar), findsNothing);
-      expect(find.text('LENGTH'), findsOneWidget);
+      expect(find.text('CLIMB'), findsOneWidget);
       expect(find.textContaining('Top in'), findsNothing);
       // A map of somewhere else.
       app.app.pistes.index = PisteIndex([
@@ -389,7 +389,7 @@ void main() {
       setRecording(app, m.live, activity: Activity.lift, speed: 5);
       await settle(tester);
       expect(find.byType(LiftBar), findsNothing);
-      expect(find.text('LENGTH'), findsOneWidget);
+      expect(find.text('CLIMB'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

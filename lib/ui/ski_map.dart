@@ -117,6 +117,10 @@ class SkiMap extends StatefulWidget {
   /// none), for a host whose own controls must keep clear of it.
   final ValueChanged<double>? onCardHeight;
 
+  /// The height of the legend in the bottom corner (with any notice on it),
+  /// as laid out, for a host whose labels must keep clear of it.
+  final ValueChanged<double>? onLegendHeight;
+
   const SkiMap({
     super.key,
     required this.controller,
@@ -145,6 +149,7 @@ class SkiMap extends StatefulWidget {
     this.onLongPress,
     this.showWay,
     this.onCardHeight,
+    this.onLegendHeight,
   });
 
   @override
@@ -608,24 +613,27 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
               Positioned(
                 left: Space.sm + pad.left,
                 bottom: MapAttribution.height + Space.xs + pad.bottom,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ValueListenableBuilder<_MapNotice?>(
-                      valueListenable: _notice,
-                      builder: (context, notice, _) => notice == null ? const SizedBox.shrink() : _noticePill(notice),
-                    ),
-                    MapLegend(
-                      palette: palette,
-                      showSpeed: hasRuns,
-                      showPistes: scene != null,
-                      showClosed: closed.isNotEmpty,
-                      showRated: index != null && !widget.preview && _starredWays(index).isNotEmpty,
-                      open: prefs.legendOpen,
-                      onToggle: () => prefs.setLegendOpen(!prefs.legendOpen),
-                    ),
-                  ],
+                child: MeasureSize(
+                  onSize: (s) => widget.onLegendHeight?.call(s.height),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ValueListenableBuilder<_MapNotice?>(
+                        valueListenable: _notice,
+                        builder: (context, notice, _) => notice == null ? const SizedBox.shrink() : _noticePill(notice),
+                      ),
+                      MapLegend(
+                        palette: palette,
+                        showSpeed: hasRuns,
+                        showPistes: scene != null,
+                        showClosed: closed.isNotEmpty,
+                        showRated: index != null && !widget.preview && _starredWays(index).isNotEmpty,
+                        open: prefs.legendOpen,
+                        onToggle: () => prefs.setLegendOpen(!prefs.legendOpen),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             if (_tapped != null)
@@ -738,7 +746,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     final age = status == null ? 0 : SlopeClock.now().millisecondsSinceEpoch - status.checkedAt;
     return MapInfoCard(
       color: lift ? AppColors.lift : difficultyColor(way.detail),
-      icon: lift ? Icons.cable : Icons.downhill_skiing,
+      icon: lift ? AppIcons.lift : Icons.downhill_skiing,
       title: way.name.isEmpty ? kind : way.name,
       kind: way.name.isEmpty ? null : kind,
       // A lift has two numbers at most: no empty third column.

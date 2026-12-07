@@ -13,7 +13,7 @@ void main() {
   test('formatting helpers', () {
     expect(formatDuration(0), '0s');
     expect(formatDuration(45 * 1000), '45s');
-    expect(formatDuration(5 * 60 * 1000), '5m');
+    expect(formatDuration(5 * 60 * 1000), '5 min');
     expect(formatDuration((2 * 60 + 7) * 60 * 1000), '2h 07m');
     expect(formatKmh(10), '36.0');
     expect(formatKm(12345), '12.3');

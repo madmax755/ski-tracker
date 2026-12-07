@@ -89,7 +89,7 @@ class _ValleyStatusChipState extends State<ValleyStatusChip> {
                         if (opens != null)
                           _Opens(opens)
                         else ...[
-                          _Count(icon: Icons.cable, open: lifts, total: v.lifts.length),
+                          _Count(icon: AppIcons.lift, open: lifts, total: v.lifts.length),
                           if (v.pistes.isNotEmpty) ...[
                             const SizedBox(width: 10),
                             _Count(icon: Icons.downhill_skiing, open: pistes, total: v.pistes.length),
@@ -141,7 +141,7 @@ class _Opens extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.cable, size: 15, color: AppColors.textDim),
+        const Icon(AppIcons.lift, size: 15, color: AppColors.textDim),
         const SizedBox(width: 4),
         Text.rich(
           TextSpan(children: [

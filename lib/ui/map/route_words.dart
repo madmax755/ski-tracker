@@ -76,12 +76,12 @@ IconData stepIcon(RouteStep s) => switch (s.kind) {
 
 /// A lift by how it carries people: a cabin, a chair, a drag; a funicular.
 IconData liftIcon(String aerialway) => aerialway == 'funicular'
-    ? Icons.tram_rounded
+    ? Icons.directions_railway_rounded
     : switch (liftClass(aerialway)) {
-        LiftClass.cabin => Icons.cable,
+        LiftClass.cabin => AppIcons.lift,
         LiftClass.chair => Icons.chair_alt_rounded,
         // Not the six-dot "drag" handle: that means "reorder" everywhere.
-        LiftClass.surface => Icons.cable,
+        LiftClass.surface => AppIcons.lift,
       };
 
 /// What the guidance banner says now and next.

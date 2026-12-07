@@ -69,11 +69,22 @@ abstract final class AppColors {
   /// Lift lines on the map.
   static const liftLine = Color(0xFF8E99A6);
 
+  /// Directions: the route on a dark map, and every directions accent on
+  /// the dark panels (whatever the map style). Black reads on it.
+  static const route = Color(0xFFB58CFF);
+
   /// Translucent fill for a tinted panel, pill or banner in [color].
   static Color tintFill(Color color) => color.withValues(alpha: 0.14);
 
   /// Border for a tinted panel, pill or banner in [color].
   static Color tintEdge(Color color) => color.withValues(alpha: 0.75);
+}
+
+/// Icons that mean one thing everywhere.
+abstract final class AppIcons {
+  /// A lift (a cabin on its cable): Track, Day, map cards and legend,
+  /// friends. Not Icons.cable, which is a power lead.
+  static const lift = Icons.tram;
 }
 
 /// Spacing scale (dp). Gaps between and inside components come from here.

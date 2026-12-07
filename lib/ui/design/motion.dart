@@ -60,80 +60,28 @@ class SwapFade extends StatelessWidget {
   }
 }
 
-/// A ring with a glow around [child] that breathes while [active]: "this is
-/// live". Still (a steady ring) when inactive, when animations are disabled,
-/// and when the widget sits on a hidden tab.
-class PulseRing extends StatefulWidget {
+/// A steady ring with a soft glow around [child]: the one big action of a
+/// screen (START). It does not breathe: a live state is told by a pulsing
+/// [StatusDot], not by a button.
+class GlowRing extends StatelessWidget {
   final Widget child;
   final Color color;
-  final bool active;
 
   /// Corner radius of the ring (the child's radius plus the 4 dp gap).
   final double radius;
 
-  const PulseRing({super.key, required this.child, required this.color, this.active = true, this.radius = 28});
-
-  @override
-  State<PulseRing> createState() => _PulseRingState();
-}
-
-class _PulseRingState extends State<PulseRing> with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(vsync: this, duration: Motion.pulse);
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(PulseRing old) {
-    super.didUpdateWidget(old);
-    _sync();
-  }
-
-  void _sync() {
-    final run = widget.active && !Motion.reduced(context) && Visibility.of(context);
-    if (run && !_pulse.isAnimating) {
-      _pulse.repeat(reverse: true);
-    } else if (!run && _pulse.isAnimating) {
-      _pulse
-        ..stop()
-        ..value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
+  const GlowRing({super.key, required this.child, required this.color, this.radius = 28});
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.color;
-    final active = widget.active;
-    return AnimatedBuilder(
-      animation: _pulse,
-      builder: (context, child) {
-        final t = Curves.easeInOut.transform(_pulse.value);
-        return Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.radius),
-            border: Border.all(color: color.withValues(alpha: active ? 0.35 + 0.55 * t : 0.35), width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: color.withValues(alpha: active ? 0.18 + 0.32 * t : 0.14),
-                blurRadius: active ? 14 + 18 * t : 18,
-                spreadRadius: active ? 1 + 3 * t : 0,
-              ),
-            ],
-          ),
-          child: child,
-        );
-      },
-      child: widget.child,
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: color.withValues(alpha: 0.35), width: 2),
+        boxShadow: [BoxShadow(color: color.withValues(alpha: 0.14), blurRadius: 18)],
+      ),
+      child: child,
     );
   }
 }

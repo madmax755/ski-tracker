@@ -106,16 +106,8 @@ class _PlaceRow extends StatelessWidget {
         width: 24,
         child: Center(
           child: p.isLift
-              ? const Icon(Icons.cable, color: AppColors.lift)
-              : Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: difficultyColor(p.detail),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.text.withValues(alpha: 0.5), width: 0.8),
-                  ),
-                ),
+              ? const Icon(AppIcons.lift, color: AppColors.lift)
+              : DifficultyDot(p.detail, size: 14),
         ),
       ),
       title: p.name,

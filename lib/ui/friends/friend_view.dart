@@ -83,11 +83,11 @@ class FriendView {
 
   bool get lowBattery => isLive && member.battery != null && member.battery! <= lowBatteryPercent;
 
-  /// "Skiing", "On a lift", "Idle"; null when the state is unknown.
+  /// "Skiing", "On a lift", "Stopped"; null when the state is unknown.
   String? get stateText => switch (activity) {
         Activity.skiing => 'Skiing',
         Activity.lift => 'On a lift',
-        Activity.idle => 'Idle',
+        Activity.idle => 'Stopped',
         null => null,
       };
 

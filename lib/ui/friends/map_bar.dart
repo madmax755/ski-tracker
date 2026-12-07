@@ -58,6 +58,20 @@ class MapFriendsBar extends StatefulWidget {
 class _MapFriendsBarState extends State<MapFriendsBar> {
   final _chips = <String, GlobalKey>{};
   final _meetupChip = GlobalKey();
+  late final ScrollController _scroll = ScrollController()..addListener(_checkMore);
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// More chips off the right edge?
+  void _checkMore() {
+    if (!mounted || !_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
+    final more = _scroll.position.extentAfter > 1;
+    if (more != _moreRight) setState(() => _moreRight = more);
+  }
 
   @override
   void didUpdateWidget(MapFriendsBar old) {
@@ -98,24 +112,40 @@ class _MapFriendsBarState extends State<MapFriendsBar> {
           onTap: () => widget.onFriend(f),
         ),
     ];
+    // A row in a scroll view rather than a lazy list: every chip exists, so
+    // the selected one can be scrolled to wherever it is.
+    final row = SingleChildScrollView(
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            items[i],
+          ],
+        ],
+      ),
+    );
+    // Chips come and go: look again once they are laid out.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkMore());
     return SizedBox(
       height: MapFriendsBar.height,
-      // A row in a scroll view rather than a lazy list: every chip exists, so
-      // the selected one can be scrolled to wherever it is.
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-        child: Row(
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0) const SizedBox(width: 6),
-              items[i],
-            ],
-          ],
-        ),
+      // More chips off the right edge: the row fades out there, so a cut
+      // chip reads as "more this way".
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (r) => LinearGradient(
+          colors: [Colors.white, Colors.white, _moreRight ? Colors.transparent : Colors.white],
+          stops: [0, r.width <= _fade ? 0 : (r.width - _fade) / r.width, 1],
+        ).createShader(r),
+        child: row,
       ),
     );
   }
+
+  static const double _fade = 24;
+  bool _moreRight = false;
 
   Widget _statePill(MapGroupState state) {
     final since = widget.sinceSyncMs;

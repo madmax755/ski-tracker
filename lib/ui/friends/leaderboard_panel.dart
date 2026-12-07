@@ -101,23 +101,12 @@ class LeaderboardPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // All four in view: a row that scrolls hid the last one. Where one
-          // bar would shrink each label to a different size, they wrap.
-          LayoutBuilder(
-            builder: (context, box) => box.maxWidth >= 330 * MediaQuery.textScalerOf(context).scale(1)
-                ? SegmentedControl<LeaderboardMetric>(
-                    options: [for (final m in leaderboardMetrics) SegmentOption(value: m, label: m.label)],
-                    value: metric,
-                    onChanged: onMetric,
-                  )
-                : Wrap(
-                    spacing: Space.sm,
-                    runSpacing: Space.sm,
-                    children: [
-                      for (final m in leaderboardMetrics)
-                        ChoicePill(label: m.label, selected: m == metric, onTap: () => onMetric(m)),
-                    ],
-                  ),
+          // All four in view: a row that scrolls hid the last one. Too
+          // narrow for one bar, the control wraps them as pills.
+          SegmentedControl<LeaderboardMetric>(
+            options: [for (final m in leaderboardMetrics) SegmentOption(value: m, label: m.label)],
+            value: metric,
+            onChanged: onMetric,
           ),
           const SizedBox(height: Space.md),
           if (entries.isEmpty)
@@ -176,7 +165,9 @@ class _Row extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: ReadoutScale(
           child: Builder(builder: (context) {
-            final gap = shownGap == null ? null : keepTogether('\u2212$shownGap${metric.unit.isEmpty ? '' : ' ${metric.unit}'}');
+            final gap = shownGap == null
+                ? null
+                : keepTogether('${formatSigned(-behind, metric.format)}${metric.unit.isEmpty ? '' : ' ${metric.unit}'}');
             return Row(
               children: [
                 SizedBox(

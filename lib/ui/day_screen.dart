@@ -503,7 +503,7 @@ class _DayScreenState extends State<DayScreen> {
         padding: const EdgeInsets.fromLTRB(14, Space.xs, Space.xxs, Space.xs),
         child: Row(
           children: [
-            Icon(isRun ? Icons.downhill_skiing : Icons.cable, size: Sizes.icon, color: color),
+            Icon(isRun ? Icons.downhill_skiing : AppIcons.lift, size: Sizes.icon, color: color),
             const SizedBox(width: Space.md),
             Expanded(
               child: ExcludeSemantics(

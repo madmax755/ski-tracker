@@ -109,10 +109,10 @@ class ChecklistSummary {
   String get toCheckLine =>
       toCheck == 1 ? '1 phone setting to check by hand' : '$toCheck phone settings to check by hand';
 
-  /// The headline at the top of the checklist.
+  /// The headline at the top of the checklist and of the Track screen: the
+  /// short [label] ("1 setting to check"); the sentence under it says "by hand".
   String get headline {
-    if (toFix > 0) return label;
-    if (toCheck > 0) return toCheckLine;
+    if (outstanding > 0) return label;
     return 'Ready to record all day';
   }
 

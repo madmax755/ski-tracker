@@ -15,18 +15,18 @@ Color activityColor(Activity a) => switch (a) {
 String activityLabel(Activity a) => switch (a) {
       Activity.skiing => 'SKIING',
       Activity.lift => 'ON A LIFT',
-      Activity.idle => 'IDLE',
+      Activity.idle => 'STOPPED',
     };
 
 /// Sentence case, for running text and screen readers.
 String activityText(Activity a) => switch (a) {
       Activity.skiing => 'Skiing',
       Activity.lift => 'On a lift',
-      Activity.idle => 'Idle',
+      Activity.idle => 'Stopped',
     };
 
 IconData activityIcon(Activity a) => switch (a) {
       Activity.skiing => Icons.downhill_skiing,
-      Activity.lift => Icons.cable,
+      Activity.lift => AppIcons.lift,
       Activity.idle => Icons.pause_circle_outline,
     };

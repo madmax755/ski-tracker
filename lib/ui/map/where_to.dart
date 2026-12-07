@@ -174,7 +174,7 @@ IconData _iconOf(Destination d) => switch (d.kind) {
   DestinationKind.home => Icons.home_rounded,
   DestinationKind.friend => Icons.person_pin_circle_rounded,
   DestinationKind.meetup => Icons.flag_rounded,
-  DestinationKind.lift || DestinationKind.liftTop => Icons.cable,
+  DestinationKind.lift || DestinationKind.liftTop => AppIcons.lift,
   DestinationKind.piste => Icons.downhill_skiing_rounded,
   _ => Icons.place_rounded,
 };
@@ -352,15 +352,7 @@ class _WhereToScreenState extends State<WhereToScreen> {
       return Icon(liftIcon(p.detail), color: AppColors.lift);
     }
     if (p.wayKind == MapWayKind.piste) {
-      return Container(
-        width: 14,
-        height: 14,
-        decoration: BoxDecoration(
-          color: difficultyColor(p.detail),
-          shape: BoxShape.circle,
-          border: Border.all(color: AppColors.text.withValues(alpha: 0.5), width: 0.8),
-        ),
-      );
+      return DifficultyDot(p.detail, size: 14);
     }
     return Icon(_iconOf(p.destination), color: AppColors.textDim);
   }

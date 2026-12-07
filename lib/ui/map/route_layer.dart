@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/route_guide.dart';
 import '../../core/tile_math.dart';
+import '../design/tokens.dart';
 import 'geometry.dart';
 import 'map_style.dart';
 
@@ -19,7 +20,7 @@ Color routeColor(MapPalette palette) => palette.dark ? routeInk : const Color(0x
 
 /// The route's colour on the dark panels over the map, whatever the map style:
 /// light enough to read as text, and black reads on it.
-const Color routeInk = Color(0xFFB58CFF);
+const Color routeInk = AppColors.route;
 
 /// Width of the route's core at [zoom], logical pixels.
 double routeWidth(double zoom) => (4.6 + (zoom - 12) * 0.7).clamp(4.6, 8.0);

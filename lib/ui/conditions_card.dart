@@ -329,12 +329,12 @@ class _Summary extends StatelessWidget {
       ),
       InlineStat(label: 'Base', value: u.temp(base.tempC)),
       InlineStat(
-        label: 'Snow 24 h',
+        label: 'Fresh snow',
         value: u.snow(fresh),
         unit: u.snowUnit,
         color: (fresh ?? 0) >= 1 ? AppColors.accent : null,
       ),
-      InlineStat(label: 'Next 24 h', value: u.snow(now.expectedSnowTopCm), unit: u.snowUnit),
+      InlineStat(label: 'Snow to come', value: u.snow(now.expectedSnowTopCm), unit: u.snowUnit),
     ];
     // Units keep their case: "M" would be megametres.
     final range = '${u.elevation(now.place.baseElevationM)}–${u.elevation(now.place.topElevationM)} ${u.heightUnit}';
@@ -367,7 +367,7 @@ class _Summary extends StatelessWidget {
                   pill: staleFor == null
                       ? null
                       : Pill(
-                          label: formatAgo(staleFor!.inMilliseconds).toUpperCase(),
+                          label: formatAgo(staleFor!.inMilliseconds),
                           icon: offline ? Icons.cloud_off : Icons.history,
                           color: AppColors.warning,
                         ),

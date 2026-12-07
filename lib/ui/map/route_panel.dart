@@ -63,7 +63,7 @@ class _Close extends StatelessWidget {
     onPressed: onPressed,
     tooltip: tooltip,
     constraints: const BoxConstraints(minWidth: Sizes.tap, minHeight: Sizes.tap),
-    icon: const Icon(Icons.close, size: Sizes.icon + 2, color: AppColors.textDim),
+    icon: const Icon(Icons.close, size: Sizes.icon, color: AppColors.textDim),
   );
 }
 
@@ -426,16 +426,7 @@ class _Hardest extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (prefix.isNotEmpty) Text(prefix, style: style),
-        Container(
-          width: 10,
-          height: 10,
-          margin: const EdgeInsets.only(right: 4),
-          decoration: BoxDecoration(
-            color: difficultyColor(difficulty),
-            shape: BoxShape.circle,
-            border: Border.all(color: AppColors.text.withValues(alpha: 0.5), width: 0.8),
-          ),
-        ),
+        Padding(padding: const EdgeInsets.only(right: 4), child: DifficultyDot(difficulty, size: 10)),
         Text(pisteColourWord(difficulty) ?? '', style: style),
       ],
     );

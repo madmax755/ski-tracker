@@ -17,7 +17,6 @@ import 'conditions_card.dart';
 import 'map/directions.dart';
 import 'map/map_style.dart';
 import 'map/route_strips.dart';
-import 'day/day_style.dart';
 import 'day/segment_cards.dart';
 import 'day_screen.dart';
 import 'setup/checklist.dart';
@@ -977,7 +976,7 @@ class RunHeadline extends StatelessWidget {
         framed: false,
         stats: [
           InlineStat.number(label: 'Vertical', number: run.verticalDropM, format: formatMetres, unit: 'm'),
-          InlineStat(label: 'Time', value: formatClock(run.movingMs)),
+          InlineStat(label: 'Time', value: formatRunTime(run.movingMs)),
           InlineStat.number(label: 'Top speed', number: run.maxSpeed, format: formatSpeed, unit: speedUnit),
         ],
       );
@@ -1029,9 +1028,9 @@ class _NowCard extends StatelessWidget {
         framed: false,
         stats: [
           InlineStat.number(
-              label: down ? 'Descended' : 'Climbed', number: seg.verticalGainM.abs(), format: formatMetres, unit: 'm'),
-          InlineStat(label: 'Time', value: formatClock(seg.durationMs)),
-          InlineStat.number(label: 'Length', number: seg.distanceM, format: formatDistance, unit: distanceUnit),
+              label: down ? 'Descent' : 'Climb', number: seg.verticalGainM.abs(), format: formatMetres, unit: 'm'),
+          InlineStat(label: 'Time', value: formatRunTime(seg.durationMs)),
+          InlineStat.number(label: 'Distance', number: seg.distanceM, format: formatDistance, unit: distanceUnit),
         ],
       );
     } else {
@@ -1063,7 +1062,7 @@ class _NowCard extends StatelessWidget {
                         ),
                         if (now.paused) ...[
                           const SizedBox(width: Space.sm),
-                          const Pill(label: 'PAUSED', icon: Icons.pause),
+                          const Pill(label: 'STOPPED', icon: Icons.pause),
                         ],
                       ],
                     ),
@@ -1082,11 +1081,7 @@ class _NowCard extends StatelessWidget {
                   if (seg.type == SegmentType.run && difficultyName(seg.difficulty).isNotEmpty) ...[
                     Semantics(
                       label: '${difficultyName(seg.difficulty)} piste',
-                      child: Container(
-                        width: 12,
-                        height: 12,
-                        decoration: BoxDecoration(color: difficultyColor(seg.difficulty), shape: BoxShape.circle),
-                      ),
+                      child: DifficultyDot(seg.difficulty),
                     ),
                     const SizedBox(width: Space.sm),
                   ],
@@ -1169,7 +1164,7 @@ class _Today extends StatelessWidget {
                 SplitBar(parts: [
                   SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
                   SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
-                  SplitPart(label: 'Standing', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
+                  SplitPart(label: 'Stopped', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
                 ]),
               ],
             ),
@@ -1262,7 +1257,7 @@ class _Dock extends StatelessWidget {
   /// rather than being sliced through the middle of a line.
   static const double _fade = 40;
   static const double _bottom = 12;
-  static const double _ring = 12; // PulseRing: 2 border + 4 gap, both sides
+  static const double _ring = 12; // GlowRing: 2 border + 4 gap, both sides
 
   /// A gloved thumb's height: STOP is used once a day and need not shout.
   static const double _stop = Sizes.glove;
@@ -1301,10 +1296,9 @@ class _Dock extends StatelessWidget {
                   onConfirmed: busy ? null : onStop,
                   onAccessibleActivate: onStopAccessible,
                 )
-              : PulseRing(
+              : GlowRing(
                   key: const ValueKey('start'),
                   color: AppColors.start,
-                  active: false,
                   radius: 28,
                   child: PrimaryButton(
                     label: 'START',

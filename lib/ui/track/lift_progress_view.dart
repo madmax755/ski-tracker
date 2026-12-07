@@ -170,7 +170,7 @@ class LiftProgressView extends StatelessWidget {
             if (vertical != null && (vertical < 0) == down)
               InlineStat(label: down ? 'To descend' : 'To climb', value: '~${formatMetres(vertical.abs())}', unit: 'm')
             else
-              InlineStat(label: 'Time', value: formatClock(lift.durationMs)),
+              InlineStat(label: 'Time', value: formatRunTime(lift.durationMs)),
           ],
         ),
       ],

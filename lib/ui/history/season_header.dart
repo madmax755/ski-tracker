@@ -119,11 +119,9 @@ class _Comparison extends StatelessWidget {
     final days = current.days - then.days;
     final vertical = current.verticalM - then.verticalM;
     final lead = comparison.wholeSeason ? 'Season $label' : '$label by this date';
-    // A true minus sign, not a hyphen.
-    String signed(num v, String text) => '${v > 0 ? '+' : v < 0 ? '\u2212' : ''}$text';
     final deltas = [
-      (up: days >= 0, text: signed(days, '${days.abs()} ${days.abs() == 1 ? 'DAY' : 'DAYS'}')),
-      (up: vertical >= 0, text: signed(vertical.round(), '${formatMetres(vertical.abs())} m')),
+      (up: days >= 0, text: formatSigned(days, (d) => '${d.round()} ${d.round() == 1 ? 'DAY' : 'DAYS'}')),
+      (up: vertical >= 0, text: '${formatSigned(vertical.round(), formatMetres)} m'),
     ];
     return Semantics(
       label: '$lead: ${daysAnd(then)}. You are ${days.abs()} days ${days >= 0 ? 'ahead' : 'behind'} and '

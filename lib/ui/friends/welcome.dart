@@ -105,7 +105,7 @@ class _Preview extends StatelessWidget {
                 clipBehavior: Clip.none,
                 children: [
                   Positioned.fill(child: CustomPaint(painter: _SlopePainter())),
-                  at(0.30, 0.40, const FriendAvatar(initials: 'SA', color: AppColors.lift, size: 38, badge: Icons.cable)),
+                  at(0.30, 0.40, const FriendAvatar(initials: 'SA', color: AppColors.lift, size: 38, badge: AppIcons.lift)),
                   at(0.30, 0.67, const _Tag('On Masse 1')),
                   at(0.66, 0.34, const FriendAvatar(initials: 'JO', color: AppColors.skiing, size: 38, badge: Icons.downhill_skiing)),
                   at(0.69, 0.61, const _Tag('350 m · NE')),

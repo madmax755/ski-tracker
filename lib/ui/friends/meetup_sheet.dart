@@ -195,7 +195,7 @@ class _MeetupDetails extends StatelessWidget {
             ),
           if (where != null)
             FactRow(
-              icon: where.kind == WhereKind.piste ? Icons.downhill_skiing : Icons.cable,
+              icon: where.kind == WhereKind.piste ? Icons.downhill_skiing : AppIcons.lift,
               label: where.kind == WhereKind.piste ? 'On' : 'At',
               value: where.text,
             ),

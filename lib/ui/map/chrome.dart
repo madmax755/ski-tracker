@@ -818,6 +818,26 @@ class _FactRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // One label size across the card: "DISTANCE" is not fitted down alone.
+    if (columns < 4 || facts.length < 4) return SameLabelSize(child: _row(context, facts, columns));
+    // Four numbers in a narrow card (a small phone, large text): two rows of
+    // two, rather than "TOP SPE…".
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth / ReadoutScale.of(context) >= 300) return SameLabelSize(child: _row(context, facts, columns));
+      return SameLabelSize(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _row(context, facts.sublist(0, 2), 2),
+            const SizedBox(height: Space.sm),
+            _row(context, facts.sublist(2), 2),
+          ],
+        ),
+      );
+    });
+  }
+
+  Widget _row(BuildContext context, List<MapFact> facts, int columns) {
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,

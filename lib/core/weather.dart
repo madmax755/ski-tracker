@@ -4,6 +4,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'format.dart';
 import 'geo.dart';
 
 /// Where a forecast is for: one point and the two elevations skiers care about.
@@ -575,14 +576,15 @@ class WeatherUnits {
   }
 
   /// Rounded to 50 (m) or 100 (ft): a freezing level is not known better.
+  /// "1,850", as every height in the app.
   String height(double? m) {
     if (m == null) return _missing;
     final v = imperial ? (m * 3.28084 / 100).round() * 100 : (m / 50).round() * 50;
-    return '$v';
+    return groupThousands(v);
   }
 
   /// An exact elevation, e.g. of the top station.
-  String elevation(double m) => '${(imperial ? m * 3.28084 : m).round()}';
+  String elevation(double m) => groupThousands((imperial ? m * 3.28084 : m).round());
 
   String snowDepth(double? m) {
     if (m == null) return _missing;

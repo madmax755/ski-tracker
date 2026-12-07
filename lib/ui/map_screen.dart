@@ -93,6 +93,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   /// Heights of the directions banner (top) and panel (bottom), as laid out.
   double _bannerH = 0, _panelH = 0;
 
+  /// Height of the map's legend in the bottom corner, as laid out.
+  double _legendH = 0;
+
   /// Heights of the card of a run of mine and of the map's own card for a
   /// piste or lift, as laid out (0: none): the map buttons keep clear.
   double _runCardH = 0, _wayCardH = 0;
@@ -687,6 +690,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 keepClear: EdgeInsets.only(
                   top: safe.top + topBarHeight + topChrome + banner + Space.xs,
                   right: MapButton.size + 2 * Space.sm,
+                  // The legend (with the offline notice on it), or the
+                  // directions panel that takes its place.
+                  bottom: MapAttribution.height + Space.sm + (panel ? _panelH : _legendH),
                 ),
               )],
               // Not recording, directions find the position by themselves.
@@ -745,6 +751,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               onCardHeight: (h) {
                 if (mounted && (h - _wayCardH).abs() > 0.5) setState(() => _wayCardH = h);
               },
+              onLegendHeight: (h) {
+                if (mounted && (h - _legendH).abs() > 0.5) setState(() => _legendH = h);
+              },
             ),
             if (hasTopBar)
               Positioned(
@@ -802,9 +811,14 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                     if (picked != null)
                       MapPill(
                         icon: Icons.directions_rounded,
-                        iconColor: routeColor(palette),
+                        iconColor: AppColors.route,
                         label: 'Directions to ${picked.name}',
-                        detail: engine.lastSeenAgeMs(picked) == null ? null : formatAgo(engine.lastSeenAgeMs(picked)!),
+                        // How old their position is, and only for a
+                        // friend not live: "12 min ago" alone read as a
+                        // travel time.
+                        detail: friends.where((f) => f.member.id == picked.id).firstOrNull?.freshness != Freshness.stale
+                            ? null
+                            : '· seen ${formatAgo(engine.lastSeenAgeMs(picked) ?? 0)}',
                         maxLabelWidth: 190,
                         onTap: () {
                           dir.directionsToFriend(picked);
@@ -898,14 +912,14 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     // Somewhere on the run, to tell its pistes from namesakes elsewhere.
     final at = sessions.where((a) => a.segments.contains(seg) && seg.startIndex < a.points.length).firstOrNull?.points[seg.startIndex];
     final run = seg.type == SegmentType.run;
-    // A stopwatch, as the Track screen gives it: "6m" beside "500 m" read
-    // as metres.
-    final time = formatClock(seg.endTime - seg.startTime);
+    // As the Track and Day screens give it: a run's moving time, "6:12"
+    // ("6m" beside "500 m" read as metres).
+    final time = formatRunTime(run ? seg.movingMs : seg.durationMs);
     final facts = run
         ? [
-            MapFact('Drop', formatMetres(seg.verticalDropM), 'm'),
+            MapFact('Vertical', formatMetres(seg.verticalDropM), 'm'),
             MapFact('Distance', formatDistance(seg.distanceM), distanceUnit),
-            MapFact('Max', '${toSpeedUnit(seg.maxSpeed).round()}', speedUnit),
+            MapFact('Top speed', formatSpeed(seg.maxSpeed), speedUnit),
             MapFact('Time', time),
           ]
         : [
@@ -919,7 +933,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final colour = run ? difficultyName(seg.difficulty) : '';
     return MapInfoCard(
       color: run ? (seg.difficulty == null ? AppColors.skiing : difficultyColor(seg.difficulty)) : AppColors.lift,
-      icon: run ? Icons.downhill_skiing : Icons.cable,
+      icon: run ? Icons.downhill_skiing : AppIcons.lift,
       title: seg.name ?? (run ? 'Run' : 'Lift'),
       kind: seg.name == null ? 'At $clock' : '${!run ? 'Lift' : colour.isEmpty ? 'Run' : '$colour run'} · $clock',
       facts: facts,
