@@ -21,8 +21,8 @@ Future<bool> showRecordingsSheet(BuildContext context,
     context,
     title: 'Recordings',
     subtitle: recordingNow
-        ? 'Each start to stop of this day. Stop recording to delete one.'
-        : 'Each start to stop of this day. Deleting one removes its GPS points from this phone.',
+        ? 'Each recording of this day, START to STOP. Stop recording to delete one.'
+        : 'Each recording of this day, START to STOP. Deleting one removes its GPS points from this phone.',
     builder: (_) => _Recordings(day: day, sessions: sessions, locked: recordingNow, onChanged: () => changed = true),
   );
   return changed;
@@ -87,11 +87,10 @@ class _RecordingsState extends State<_Recordings> {
   Future<void> _delete(StoredSpan span) async {
     final spans = _spans ?? const [];
     final last = spans.length == 1;
-    final range = '${_clock(span.firstTime)} to ${_clock(span.lastTime)}';
     final ok = await confirm(
       context,
       title: 'Delete this recording?',
-      message: 'The recording from $range and its ${span.pointCount} GPS points will be removed from this phone. '
+      message: '${_clock(span.firstTime)} to ${_clock(span.lastTime)}, ${span.pointCount} GPS points. '
           '${last ? 'It is the only one of this day, so the day goes with it. ' : ''}This cannot be undone.',
       action: 'Delete',
       destructive: true,
@@ -131,7 +130,8 @@ class _RecordingsState extends State<_Recordings> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${_clock(span.firstTime)} – ${span.active ? 'now' : _clock(span.lastTime)}',
+                                // As the day's hero writes a span of time.
+                                '${_clock(span.firstTime)}–${span.active ? 'now' : _clock(span.lastTime)}',
                                 style: AppType.heading.copyWith(fontSize: 17, fontFeatures: AppType.tabular),
                               ),
                               const SizedBox(height: 2),
@@ -143,8 +143,9 @@ class _RecordingsState extends State<_Recordings> {
                           tooltip: span.active || widget.locked
                               ? 'Stop recording before deleting it'
                               : 'Delete the recording from ${_clock(span.firstTime)}',
+                          // Quiet at rest: the red is for the confirmation.
                           icon: const Icon(Icons.delete_outline),
-                          color: AppColors.stop,
+                          color: AppColors.textDim,
                           onPressed: span.active || widget.locked ? null : () => _delete(span),
                         ),
                       ],

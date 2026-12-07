@@ -258,7 +258,7 @@ class _DayScreenState extends State<DayScreen> {
       return;
     }
     final ok = await confirm(context,
-        title: 'Delete this day?', message: 'All GPS points of $_title will be removed from this phone.', action: 'Delete', destructive: true);
+        title: 'Delete this day?', message: 'Every GPS point of $_title is removed from this phone. This cannot be undone.', action: 'Delete', destructive: true);
     if (!ok) return;
     await app.db.deleteDay(widget.day);
     await app.tracking.reloadToday();
@@ -371,7 +371,8 @@ class _DayScreenState extends State<DayScreen> {
           if (_pistesOf(profile) case final pistes when pistes.isNotEmpty || PistesCard.hasColours(profile)) ...[
             const SizedBox(height: Space.xl),
             SectionHeader('PISTES',
-                trailing: pistes.isEmpty ? null : '${pistes.length} ${pistes.length == 1 ? 'PISTE' : 'PISTES'}'),
+                // The count alone: the title names them already.
+                trailing: pistes.isEmpty ? null : '${pistes.length}'),
             PistesCard(profile: profile, pistes: pistes),
           ],
           const SizedBox(height: Space.xl),

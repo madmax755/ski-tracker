@@ -21,6 +21,14 @@ HeartZone? _topZone(Segment run) {
   return zoneTimes(series, run.startTime, run.endTime, max).top;
 }
 
+/// The watch's heart rate over [run]; null without a watch or readings.
+({int avg, int max, int samples})? _heartOf(Segment run) {
+  final health = App.instance.health;
+  if (!health.enabled) return null;
+  final h = health.dayOf(dayKey(DateTime.fromMillisecondsSinceEpoch(run.startTime))).between(run.startTime, run.endTime);
+  return h == null || h.samples < 2 ? null : h;
+}
+
 String _clock(int ms) => DateFormat('HH:mm').format(DateTime.fromMillisecondsSinceEpoch(ms));
 
 /// Duration of a run or lift with seconds: "3m 12s", "45s", "1h 02m".
@@ -184,7 +192,9 @@ class _RunFigures extends StatelessWidget {
     const size = StatSize.compact;
     final cells = <Widget>[
       InlineStat(label: 'Vertical', value: formatMetres(run.verticalDropM), unit: 'm', size: size),
-      InlineStat(label: 'Top speed', value: formatSpeed(run.maxSpeed), unit: speedUnit, color: speedColor(run.maxSpeed), size: size),
+      // White like every other stat cell: a green 32.7 beside a green piste
+      // dot reads as the piste's colour. The chart carries the speed scale.
+      InlineStat(label: 'Top speed', value: formatSpeed(run.maxSpeed), unit: speedUnit, size: size),
       InlineStat(label: 'Distance', value: formatDistance(run.distanceM), unit: distanceUnit, size: size),
       InlineStat(label: 'Time', value: formatShortDuration(run.movingMs), size: size),
     ];
@@ -280,12 +290,15 @@ class RunDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = profile;
     final stopped = run.durationMs - run.movingMs;
+    // Where the top speed was is on the chart, flagged.
+    final heart = _heartOf(run);
     final facts = [
       (label: 'From', value: '${formatMetres(run.startAlt)} m to ${formatMetres(run.endAlt)} m'),
-      (label: 'Top speed at', value: '${formatDistance(p.topSpeedDistance)} $distanceUnit'),
-      if (showAverage) (label: 'Average', value: '${formatSpeed(run.avgSpeed)} $speedUnit'),
-      (label: 'Average slope', value: '${(p.gradient * 100).round()} %'),
+      if (showAverage) (label: 'Avg speed', value: '${formatSpeed(run.avgSpeed)} $speedUnit'),
+      (label: 'Avg slope', value: '${(p.gradient * 100).round()}%'),
       if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
+      // The peak is named in the chart's heart lane.
+      if (heart != null) (label: 'Heart avg', value: '${heart.avg} bpm'),
       if (_topZone(run) case final z?) (label: 'Top zone', value: z.label),
     ];
     return Padding(

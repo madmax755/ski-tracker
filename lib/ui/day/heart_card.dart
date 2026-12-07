@@ -145,14 +145,21 @@ class HeartRateCard extends StatelessWidget {
                             ),
                             const SizedBox(width: Space.sm),
                             ReadoutScale(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.baseline,
-                                textBaseline: TextBaseline.alphabetic,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  Text('${h.hardestAvg}', style: figureStyle(size: 20)),
-                                  const SizedBox(width: 3),
-                                  Text('bpm', style: AppType.unit.copyWith(fontSize: 13)),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                                    textBaseline: TextBaseline.alphabetic,
+                                    children: [
+                                      Text('${h.hardestAvg}', style: figureStyle(size: 20)),
+                                      const SizedBox(width: 3),
+                                      Text('bpm', style: AppType.unit.copyWith(fontSize: 13)),
+                                    ],
+                                  ),
+                                  // Its average: beside "Peak" it would pass for a peak.
+                                  Text('average', style: AppType.caption.copyWith(fontSize: 12)),
                                 ],
                               ),
                             ),

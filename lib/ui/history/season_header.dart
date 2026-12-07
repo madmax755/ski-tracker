@@ -53,6 +53,7 @@ class SeasonHeader extends StatelessWidget {
                   current: cumulative,
                   previous: comparison?.previous.cumulativeVertical ?? const [],
                   startYear: season.startYear,
+                  previousLabel: comparison?.previous.label,
                   scaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: Sizes.maxReadoutScale),
                 ),
               ),
@@ -118,7 +119,8 @@ class _Comparison extends StatelessWidget {
     final days = current.days - then.days;
     final vertical = current.verticalM - then.verticalM;
     final lead = comparison.wholeSeason ? 'Season $label' : '$label by this date';
-    String signed(num v, String text) => '${v > 0 ? '+' : v < 0 ? '-' : ''}$text';
+    // A true minus sign, not a hyphen.
+    String signed(num v, String text) => '${v > 0 ? '+' : v < 0 ? '\u2212' : ''}$text';
     final deltas = [
       (up: days >= 0, text: signed(days, '${days.abs()} ${days.abs() == 1 ? 'DAY' : 'DAYS'}')),
       (up: vertical >= 0, text: signed(vertical.round(), '${formatMetres(vertical.abs())} m')),
@@ -151,9 +153,13 @@ class _SeasonChartPainter extends CustomPainter {
   final List<({int dayOfSeason, double verticalM})> current;
   final List<({int dayOfSeason, double verticalM})> previous;
   final int startYear;
+
+  /// Names the dashed line ("2025/26"): unnamed, it is a mystery.
+  final String? previousLabel;
   final TextScaler scaler;
 
-  _SeasonChartPainter({required this.current, required this.previous, required this.startYear, required this.scaler});
+  _SeasonChartPainter(
+      {required this.current, required this.previous, required this.startYear, this.previousLabel, required this.scaler});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -218,6 +224,15 @@ class _SeasonChartPainter extends CustomPainter {
           canvas.drawPath(metric.extractPath(d, math.min(d + 4, metric.length)), paint);
         }
       }
+      final name = previousLabel;
+      if (name != null) {
+        final tp = layoutText(name, monoStyle(size: 11), scaler);
+        final end = Offset(x(previous.last.dayOfSeason), y(previous.last.verticalM));
+        // Over the end of its line, kept inside the chart.
+        final lx = (end.dx - tp.width - 6).clamp(0.0, math.max(0.0, size.width - tp.width)).toDouble();
+        final ly = math.max(0.0, end.dy - tp.height - 3);
+        tp.paint(canvas, Offset(lx, ly));
+      }
     }
 
     final line = steps(current);
@@ -246,5 +261,8 @@ class _SeasonChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SeasonChartPainter old) =>
-      !identical(old.current, current) || !identical(old.previous, previous) || old.scaler != scaler;
+      !identical(old.current, current) ||
+      !identical(old.previous, previous) ||
+      old.previousLabel != previousLabel ||
+      old.scaler != scaler;
 }

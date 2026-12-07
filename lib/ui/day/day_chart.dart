@@ -266,26 +266,36 @@ class _Readout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final i = index;
+    final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
     final Widget child;
     if (i == null || i < 0 || i >= profile.points.length) {
-      child = Row(
+      child = LayoutBuilder(
         key: const ValueKey('legend'),
-        children: [
-          for (final k in const [SpanKind.run, SpanKind.lift, SpanKind.stop]) ...[
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: spanColor(k).withValues(alpha: k == SpanKind.stop ? 0.55 : 1), shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 5),
-            Text(switch (k) { SpanKind.run => 'Run', SpanKind.lift => 'Lift', _ => 'Stop' }, style: _legend),
-            const SizedBox(width: 12),
-          ],
-          const Spacer(),
-          const Icon(Icons.swipe, size: Sizes.iconSm, color: AppColors.textDim),
-          const SizedBox(width: 5),
-          Text('Drag to explore', maxLines: 1, style: _legend),
-        ],
+        // The hint only where the legend still reads at full size.
+        builder: (context, box) => FitLine(
+          child: Row(
+            children: [
+              for (final k in const [SpanKind.run, SpanKind.lift, SpanKind.stop]) ...[
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration:
+                      BoxDecoration(color: spanColor(k).withValues(alpha: k == SpanKind.stop ? 0.55 : 1), shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 5),
+                // "Stopped", as the read-out says when the finger is on one.
+                Text(switch (k) { SpanKind.run => 'Run', SpanKind.lift => 'Lift', _ => 'Stopped' }, style: _legend),
+                const SizedBox(width: 12),
+              ],
+              const Spacer(),
+              if (box.maxWidth / scale >= 300) ...[
+                const Icon(Icons.swipe, size: Sizes.iconSm, color: AppColors.textDim),
+                const SizedBox(width: 5),
+                Text('Drag to explore', maxLines: 1, style: _legend),
+              ],
+            ],
+          ),
+        ),
       );
     } else {
       final span = profile.spanAtIndex(i);
@@ -323,10 +333,9 @@ class _Readout extends StatelessWidget {
         ],
       );
     }
-    final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
     return SizedBox(
       height: 22 * scale,
-      child: ExcludeSemantics(child: FitLine(child: child)),
+      child: ExcludeSemantics(child: child is LayoutBuilder ? child : FitLine(child: child)),
     );
   }
 }

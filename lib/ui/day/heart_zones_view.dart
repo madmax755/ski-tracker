@@ -101,10 +101,12 @@ class HeartZonesView extends StatelessWidget {
               ),
             ),
           const SizedBox(height: Space.xs),
+          // Two lines rather than one that wraps mid-phrase.
+          if (zones.restingMs >= 60000)
+            Text('Below the zones ${formatDuration(zones.restingMs)}',
+                style: base.merge(AppType.caption).copyWith(fontSize: 12, color: AppColors.textDim)),
           Text(
-            zones.restingMs >= 60000
-                ? 'From a maximum of $source · resting ${formatDuration(zones.restingMs).replaceAll(' ', '\u00a0')}'
-                : 'From a maximum of $source',
+            'From a maximum of $source',
             style: base.merge(AppType.caption).copyWith(fontSize: 12, color: AppColors.textFaint),
           ),
         ],

@@ -195,7 +195,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final seasons = groupSeasons(entries);
     final records = personalRecords(entries);
     final skiDays = entries.where((e) => e.isSkiDay).length;
-    final best = records.where((r) => r.kind == RecordKind.vertical).firstOrNull?.value ?? 0;
+    // With one day there is no best to measure a day against.
+    final best = skiDays < 2 ? 0.0 : records.where((r) => r.kind == RecordKind.vertical).firstOrNull?.value ?? 0;
     final recordsOf = <int, List<RecordKind>>{};
     // With a single day every number is a "record": say nothing until there
     // is something to beat.

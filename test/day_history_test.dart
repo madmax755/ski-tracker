@@ -36,6 +36,7 @@ import 'package:skitracker/ui/history/season_header.dart';
 import 'package:skitracker/ui/history/trip_panel.dart';
 import 'package:skitracker/ui/history_screen.dart';
 import 'package:skitracker/ui/theme.dart';
+import 'package:skitracker/ui/widgets.dart' show SectionHeader;
 
 import 'shots/support.dart' show FakeDb, OfflineTiles, ShotApp;
 import 'support/day_fixtures.dart';
@@ -247,7 +248,7 @@ void main() {
       for (final p in ['Jerusalem', 'Biolley', 'Grand Lac', 'Pelozet', 'Gros Tougne', 'Petit Creux', 'Léo Lacroix']) {
         expect(find.descendant(of: card, matching: find.text(p)), findsOneWidget, reason: p);
       }
-      expect(find.text('7 PISTES'), findsOneWidget);
+      expect(find.descendant(of: find.widgetWithText(SectionHeader, 'PISTES'), matching: find.text('7')), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp(r'^Vertical by piste colour: .*Black \d+%')), findsOneWidget);
 
       await tester.tap(find.descendant(of: card, matching: find.bySemanticsLabel('Rate 4 stars')).first);
@@ -568,7 +569,7 @@ void main() {
       final months = {for (final d in days) d.day ~/ 100};
       expect(find.byType(MonthHeader), findsNWidgets(months.length));
       // The best day of all carries its records on its card.
-      expect(find.descendant(of: find.byType(DayCard), matching: find.text('MOST VERTICAL')), findsOneWidget);
+      expect(find.descendant(of: find.byType(DayCard), matching: find.textContaining('Most vertical')), findsOneWidget);
     });
 
     testWidgets('a day card and a record both open their day', (tester) async {
@@ -650,8 +651,8 @@ void main() {
       expect(find.bySemanticsLabel('Jerusalem, 5 of 5 stars'), findsOneWidget);
       // Five shown; the sixth behind "Show all".
       expect(find.byType(RatedPistes), findsOneWidget);
-      expect(find.text('Show all 6'), findsOneWidget);
-      await tester.tap(find.text('Show all 6'));
+      expect(find.text('Show all 6 pistes'), findsOneWidget);
+      await tester.tap(find.text('Show all 6 pistes'));
       await settle(tester);
       expect(find.text('Show fewer'), findsOneWidget);
       for (final n in ['Bouquetin', 'Marmottes', 'Chamois']) {

@@ -11,7 +11,8 @@ String recordTitle(RecordKind kind) => switch (kind) {
       RecordKind.vertical => 'Most vertical',
       RecordKind.topSpeed => 'Top speed',
       RecordKind.runs => 'Most runs',
-      RecordKind.distance => 'Longest day',
+      // Not "longest day": that reads as hours on the mountain.
+      RecordKind.distance => 'Most distance',
     };
 
 IconData recordIcon(RecordKind kind) => switch (kind) {
@@ -28,10 +29,13 @@ IconData recordIcon(RecordKind kind) => switch (kind) {
       RecordKind.distance => (value: formatDistance(r.value), unit: distanceUnit),
     };
 
-/// "7 Dec", with the year when it is not this year.
+/// "7 Dec", with the year when it is not this year or over half a year ago
+/// (in December, "15 Feb" of last season would read as coming up).
 String shortDate(int day) {
   final date = dayFromKey(day);
-  return DateFormat(date.year == DateTime.now().year ? 'd MMM' : 'd MMM yyyy').format(date);
+  final now = DateTime.now();
+  final recent = date.year == now.year && now.difference(date).inDays < 183;
+  return DateFormat(recent ? 'd MMM' : 'd MMM yyyy').format(date);
 }
 
 /// Personal bests as a two-column grid of small tiles; each opens its day.
@@ -163,8 +167,9 @@ class MonthHeader extends StatelessWidget {
               builder: (context, box) => SectionHeader(
                 name.toUpperCase(),
                 trailing: box.maxWidth / ReadoutScale.of(context) >= 330
-                    ? '${t.days} ${t.days == 1 ? 'DAY' : 'DAYS'} · ${formatMetres(t.verticalM)} M'
-                    : '${formatMetres(t.verticalM)} M',
+                    // Metres in lower case: a capital M is mega.
+                    ? '${t.days} ${t.days == 1 ? 'DAY' : 'DAYS'} · ${formatMetres(t.verticalM)} m'
+                    : '${formatMetres(t.verticalM)} m',
                 padding: const EdgeInsets.only(left: Space.xs, bottom: Space.sm),
               ),
             ),
@@ -286,6 +291,9 @@ class DayCard extends StatelessWidget {
             final body = s == null ? Text('Calculating…', style: AppType.caption) : _body(s, divided: beside);
             if (beside) {
               return Row(
+                // The date stays level with the numbers' labels when
+                // records make the card taller.
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
                     width: 46 * scale,
@@ -301,7 +309,7 @@ class DayCard extends StatelessWidget {
                   ),
                   const SizedBox(width: Space.md),
                   Expanded(child: body),
-                  chevron,
+                  const Padding(padding: EdgeInsets.only(top: Space.md), child: chevron),
                 ],
               );
             }
@@ -358,34 +366,56 @@ class DayCard extends StatelessWidget {
               ],
             ],
           ),
-        const SizedBox(height: Space.sm),
-        // How big a day it was, next to the best one.
-        ClipRRect(
-          borderRadius: BorderRadius.circular(2),
-          child: SizedBox(
-            height: 4,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: AppColors.hairline),
-                FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: fill,
-                  child: const ColoredBox(color: AppColors.skiing),
-                ),
-              ],
+        // How big a day it was, next to the best one (none to compare with
+        // on the first day).
+        if (bestVerticalM > 0) ...[
+          const SizedBox(height: Space.sm),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: SizedBox(
+              height: 4,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const ColoredBox(color: AppColors.hairline),
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: fill,
+                    child: const ColoredBox(color: AppColors.skiing),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        if (records.isNotEmpty || live) ...[
+        ],
+        if (live) ...[
           const SizedBox(height: Space.sm),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
+          const Pill(label: 'RECORDING', icon: Icons.fiber_manual_record, color: AppColors.stop),
+        ],
+        // The records set that day on one quiet gold line: four pills in
+        // capitals were louder than the day's own numbers.
+        if (records.isNotEmpty) ...[
+          const SizedBox(height: Space.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (live) const Pill(label: 'RECORDING', icon: Icons.fiber_manual_record, color: AppColors.stop),
-              for (final r in records)
-                Pill(label: recordTitle(r).toUpperCase(), icon: Icons.emoji_events_outlined, color: StarRating.gold),
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Icons.emoji_events_outlined, size: Sizes.iconSm, color: StarRating.gold),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                // Each record whole on a line: a joined string left a dot
+                // hanging at the end of the first.
+                child: Wrap(
+                  spacing: Space.md,
+                  runSpacing: 2,
+                  children: [
+                    for (final r in records)
+                      Text(recordTitle(r), style: AppType.caption.copyWith(fontWeight: FontWeight.w700, color: StarRating.gold)),
+                  ],
+                ),
+              ),
             ],
           ),
         ],

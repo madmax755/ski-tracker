@@ -51,7 +51,7 @@ class _RatedPistesState extends State<RatedPistes> {
                             alignment: Alignment.centerLeft,
                           ),
                           onPressed: () => setState(() => _all = !_all),
-                          child: Text(_all ? 'Show fewer' : 'Show all ${all.length}'),
+                          child: Text(_all ? 'Show fewer' : 'Show all ${all.length} pistes'),
                         ),
                       ),
                     ],
