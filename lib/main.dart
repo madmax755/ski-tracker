@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'services/app.dart';
 import 'services/location_sources.dart';
+import 'ui/setup/location_disclosure.dart';
 import 'ui/friends_screen.dart';
 import 'ui/history_screen.dart';
 import 'ui/live_strip.dart';
@@ -32,11 +33,19 @@ class SkiTrackerApp extends StatefulWidget {
 
 class _SkiTrackerAppState extends State<SkiTrackerApp> {
   late Future<App> _init = App.create();
+  final _navigator = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    installLocationDisclosure(_navigator);
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Ski Tracker',
+      navigatorKey: _navigator,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       home: FutureBuilder<App>(

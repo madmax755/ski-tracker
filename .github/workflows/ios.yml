@@ -144,6 +144,26 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "dist/ski-tracker-$BUILD_NAME-universal.apk"
           ls -lh dist
 
+      # The form Google Play takes. Only worth keeping when signed with the
+      # upload key.
+      - name: Build app bundle
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          BUILD_NAME: ${{ steps.version.outputs.build_name }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          flutter build appbundle --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+          cp build/app/outputs/bundle/release/app-release.aab "dist/ski-tracker-$BUILD_NAME.aab"
+
+      - name: Upload app bundle for Google Play
+        if: steps.signing.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ski-tracker-play-bundle
+          path: dist/*.aab
+          if-no-files-found: error
+
       - name: Upload signed APKs
         if: steps.signing.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
