@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'fused_altitude.dart';
 import 'geo.dart';
 import 'lift_lines.dart';
 import 'track_point.dart';
@@ -398,7 +399,9 @@ class TrackAnalysis {
 ///
 /// The approach, in order:
 ///  1. Clean: drop inaccurate, out-of-order and teleporting fixes.
-///  2. Smooth altitude over time (median to kill spikes, then mean).
+///  2. Altitude: fused with the barometer where fixes carry a pressure
+///     ([AltitudeFusion]), then smoothed over time (median to kill spikes,
+///     then a local linear fit).
 ///  3. Find lifts: sustained climbs (windowed vertical rate with hysteresis;
 ///     a hole in the recording counts as one step), merged across short
 ///     stalls and flat or dipping stretches of the same straight line, then
@@ -433,20 +436,25 @@ class MotionClassifier {
   /// smoothing windows, but segments and stats cover [start] onwards, exactly
   /// as if a lift had ended at [start]. [IncrementalAnalyzer] uses this to
   /// re-classify just the recent part of a long recording.
-  TrackAnalysis analyzeClean(List<TrackPoint> pts, {int start = 0, LiftLines? lines}) {
+  ///
+  /// [fused] is [fusedAltitude] of the whole recording from its first fix,
+  /// for [pts] (a tail of it); worked out from [pts] when not given.
+  TrackAnalysis analyzeClean(List<TrackPoint> pts, {int start = 0, LiftLines? lines, List<double>? fused}) {
     final n = pts.length;
     if (n == 0) return TrackAnalysis.empty;
     if (start < 0 || start >= n) throw RangeError.range(start, 0, n - 1, 'start');
+    final raw = fused ?? fusedAltitude(pts);
+    if (raw.length != n) throw ArgumentError.value(raw.length, 'fused', 'one per fix');
     if (n - start == 1) {
       final p = pts[n - 1];
       return TrackAnalysis(
         points: pts,
-        altitude: [for (final q in pts) q.alt],
+        altitude: List.of(raw),
         speed: [for (final q in pts) math.max(0.0, q.speed)],
         segments: const [],
         stats: DayStats(
-          maxAltitudeM: p.alt,
-          minAltitudeM: p.alt,
+          maxAltitudeM: raw[n - 1],
+          minAltitudeM: raw[n - 1],
           firstTime: p.t,
           lastTime: p.t,
           pointCount: 1,
@@ -455,7 +463,7 @@ class MotionClassifier {
       );
     }
 
-    final alt = _smoothAltitude(pts);
+    final alt = _smoothAltitude(pts, raw);
     // cum[i] = path length from the first fix to fix i.
     final cum = List<double>.filled(n, 0);
     for (int i = 1; i < n; i++) {
@@ -498,7 +506,8 @@ class MotionClassifier {
 
   // ---- smoothing -------------------------------------------------------
 
-  List<double> _smoothAltitude(List<TrackPoint> pts) {
+  /// [raw]: one altitude per fix, GPS or fused with the barometer.
+  List<double> _smoothAltitude(List<TrackPoint> pts, List<double> raw) {
     final n = pts.length;
     final med = List<double>.filled(n, 0);
     final buf = <double>[];
@@ -519,7 +528,7 @@ class MotionClassifier {
         if (a > 0 && t - pts[a - 1].t <= 30000) a--;
         if (b + 1 < n && pts[b + 1].t - t <= 30000) b++;
       }
-      med[i] = _despiked(pts, a, b, i, buf);
+      med[i] = _despiked(raw, a, b, i, buf);
     }
     // Local linear fit over the window, evaluated at the fix. Unlike a plain
     // mean this is unbiased when the window is one-sided (fixes are dense while
@@ -559,14 +568,14 @@ class MotionClassifier {
   /// around it, in which case the window median is used instead (a Hampel-style
   /// filter). The tolerance grows with the trend across the window so the
   /// genuine start and end of a steep descent are not clipped.
-  double _despiked(List<TrackPoint> pts, int a, int b, int i, List<double> buf) {
+  double _despiked(List<double> alt, int a, int b, int i, List<double> buf) {
     final m = b - a + 1;
-    final raw = pts[i].alt;
+    final raw = alt[i];
     if (m < 3) return raw;
     double median(int from, int to) {
       buf.clear();
       for (int k = from; k <= to; k++) {
-        buf.add(pts[k].alt);
+        buf.add(alt[k]);
       }
       buf.sort();
       final c = buf.length;

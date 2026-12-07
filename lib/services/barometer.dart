@@ -68,6 +68,9 @@ class BarometerSampler {
   void _onReading(double hPa) {
     if (!_running) return;
     track.addReading(DateTime.now().millisecondsSinceEpoch, hPa);
+    // Working again: a later failure gets its retries afresh, so that three
+    // hiccups over a long day do not end the barometer for the day.
+    _retries = 0;
     if (!_delivering && track.length > 0) {
       _delivering = true;
       _report('working, first reading ${hPa.toStringAsFixed(1)} hPa');

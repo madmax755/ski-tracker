@@ -1,3 +1,4 @@
+import 'fused_altitude.dart';
 import 'lift_lines.dart';
 import 'motion_classifier.dart';
 import 'track_point.dart';
@@ -51,6 +52,10 @@ class IncrementalAnalyzer {
 
   final TrackCleaner _cleaner;
   final List<TrackPoint> _points = [];
+
+  /// Altitude per fix before smoothing. Causal, so it never changes once
+  /// worked out, frozen or not, and needs no context window.
+  final AltitudeFusion _fusion = AltitudeFusion();
   final List<double> _altitude = [];
   final List<double> _speed = [];
   final List<Segment> _frozen = [];
@@ -77,6 +82,7 @@ class IncrementalAnalyzer {
   void add(TrackPoint p) {
     if (_cleaner.accept(p)) {
       _points.add(p);
+      _fusion.add(p);
       _dirty = true;
     }
   }
@@ -106,7 +112,9 @@ class IncrementalAnalyzer {
     final n = _points.length;
     final ctx = _contextStart();
     final tailPoints = ctx == 0 ? _points : _points.sublist(ctx);
-    final tail = classifier.analyzeClean(tailPoints, start: _cut - ctx, lines: _lines);
+    final fused = _fusion.values;
+    final tail = classifier.analyzeClean(tailPoints,
+        start: _cut - ctx, lines: _lines, fused: ctx == 0 ? fused : fused.sublist(ctx));
 
     // Global per-fix arrays: frozen values stay, the tail is replaced.
     _altitude.length = _cut;
