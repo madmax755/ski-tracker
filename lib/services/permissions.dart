@@ -148,6 +148,23 @@ class Permissions {
     return found;
   }
 
+  /// Asked before the system is asked for location: false leaves the system
+  /// unasked (the person declined the explanation). Set by the app's shell.
+  static Future<bool> Function()? beforeLocationRequest;
+
+  /// Whether the system may be asked for location now.
+  static Future<bool> mayAskForLocation() async => await beforeLocationRequest?.call() ?? true;
+
+  /// Whether starting to record would bring up the system's location prompt.
+  static Future<bool> locationNotYetAsked() async {
+    if (fake != null) return false;
+    try {
+      return await Geolocator.checkPermission() == LocationPermission.denied;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Run one of the checklist's fixes. Never throws.
   static Future<void> perform(FixAction action) async {
     final fake = Permissions.fake;
@@ -160,7 +177,7 @@ class Permissions {
       case FixAction.openLocationSettings:
         await openLocationSettings();
       case FixAction.requestLocation:
-        await requestLocation();
+        if (await mayAskForLocation()) await requestLocation();
       case FixAction.requestPreciseLocation:
         await requestPreciseLocation();
       case FixAction.requestNotifications:
@@ -168,7 +185,7 @@ class Permissions {
       case FixAction.requestBatteryExemption:
         await requestBatteryExemption();
       case FixAction.requestAlwaysLocation:
-        await requestAlwaysLocation();
+        if (await mayAskForLocation()) await requestAlwaysLocation();
       case FixAction.openAppSettings:
         await openAppSettings();
     }

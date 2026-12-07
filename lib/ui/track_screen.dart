@@ -174,6 +174,8 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     setState(() => _busy = true);
     final app = App.instance;
     try {
+      // What location is for is said before the system asks for it.
+      if (await Permissions.locationNotYetAsked() && !await Permissions.mayAskForLocation()) return;
       // Android 13+: without this the "recording" notification is hidden.
       await Permissions.askNotificationsOnce();
       final failure = await app.tracking.start();

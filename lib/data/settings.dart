@@ -34,6 +34,9 @@ class AppSettings extends ChangeNotifier {
   /// site; sends no position).
   bool slopeStatusEnabled = true;
 
+  /// The explanation of what location is used for was read and agreed to.
+  bool locationDisclosed = false;
+
   /// Read heart rate from, and save ski days to, Health Connect or Apple
   /// Health. Off until the skier switches it on and gives access.
   bool healthEnabled = false;
@@ -132,6 +135,7 @@ class AppSettings extends ChangeNotifier {
     useMiles = _prefs.getBool('useMiles') ?? false;
     healthEnabled = _prefs.getBool('healthEnabled') ?? false;
     slopeStatusEnabled = _prefs.getBool('slopeStatusEnabled') ?? true;
+    locationDisclosed = _prefs.getBool('locationDisclosed') ?? false;
     heartMaxBpm = _prefs.getInt('heartMaxBpm');
     heartAge = _prefs.getInt('heartAge');
     final typedOffset = _prefs.getDouble('geoidOffsetM');
@@ -171,6 +175,11 @@ class AppSettings extends ChangeNotifier {
     serverUrl = v.trim().isEmpty ? defaultServerUrl : v.trim();
     await _prefs.setString('serverUrl', serverUrl);
     notifyListeners();
+  }
+
+  Future<void> setLocationDisclosed(bool v) async {
+    locationDisclosed = v;
+    await _prefs.setBool('locationDisclosed', v);
   }
 
   Future<void> setSlopeStatusEnabled(bool v) async {
