@@ -92,6 +92,10 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
 
   /// Heights of the directions banner (top) and panel (bottom), as laid out.
   double _bannerH = 0, _panelH = 0;
+
+  /// Heights of the card of a run of mine and of the map's own card for a
+  /// piste or lift, as laid out (0: none): the map buttons keep clear.
+  double _runCardH = 0, _wayCardH = 0;
   int _fittedRevision = -1;
   int? _fittedStep;
   DirectionsPhase _lastPhase = DirectionsPhase.none;
@@ -614,6 +618,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         final valley = _valley;
         final showValley = valley != null &&
             selected == null &&
+            // Nor over the card of a tapped piste or lift: it says its own.
+            _wayCardH == 0 &&
             !guiding &&
             !ValleyBoard.of(app.slopeStatus.board, valley, SlopeClock.minutes()).isEmpty;
         // A friend picked on the map: the way to them is one tap.
@@ -641,6 +647,17 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         final topBarHeight = hasTopBar ? MapFriendsBar.height : 0.0;
         final anyoneToFit = others.any((f) => f.member.position != null);
         final lastSync = engine.lastSyncAt;
+        return LayoutBuilder(builder: (context, box) {
+        // A tall card on a small phone reaches the buttons: then only "me"
+        // stays, and the card (what was just asked for) is whole.
+        final buttons = panel ? 1 : 3 + (anyoneToFit ? 1 : 0);
+        final buttonsTop = box.maxHeight - MapAttribution.height - 6 - (buttons * (MapButton.size + Space.sm) - Space.sm);
+        final top = safe.top + topBarHeight + banner + Space.xs;
+        final cardBottom = math.max(
+          selected != null ? top + _runCardH : 0.0,
+          selected == null && _wayCardH > 0 ? top + topChrome + _wayCardH : 0.0,
+        );
+        final compact = cardBottom > 0 && cardBottom + Space.sm > buttonsTop;
         return DirectionsScope(controller: dir, child: Stack(
           children: [
             SkiMap(
@@ -668,7 +685,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 onGroupTap: _fitMembers,
                 onMeetupTap: _openMeetup,
                 keepClear: EdgeInsets.only(
-                  top: safe.top + topBarHeight + banner + Space.xs,
+                  top: safe.top + topBarHeight + topChrome + banner + Space.xs,
                   right: MapButton.size + 2 * Space.sm,
                 ),
               )],
@@ -725,6 +742,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 }
               },
               onCoverageChanged: _setCovered,
+              onCardHeight: (h) {
+                if (mounted && (h - _wayCardH).abs() > 0.5) setState(() => _wayCardH = h);
+              },
             ),
             if (hasTopBar)
               Positioned(
@@ -759,7 +779,12 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 top: safe.top + topBarHeight + banner + Space.xs,
                 left: Space.sm,
                 right: Space.sm,
-                child: _segmentCard(selected, sessions),
+                child: MeasureSize(
+                  onSize: (s) {
+                    if (mounted && (s.height - _runCardH).abs() > 0.5) setState(() => _runCardH = s.height);
+                  },
+                  child: _segmentCard(selected, sessions),
+                ),
               ),
             if (offerPistes || showValley || picked != null || resume)
               Positioned(
@@ -791,6 +816,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                         icon: Icons.download_for_offline_outlined,
                         iconColor: AppColors.accent,
                         label: _auto.busy || OfflineRegions.of().isDownloading ? 'Getting piste map…' : 'Get piste map',
+                        busy: _auto.busy || OfflineRegions.of().isDownloading,
+                        maxLabelWidth: 200,
                         onTap: _openOfflineMaps,
                       ),
                     if (showValley) ValleyStatusChip(areaId: valley, onTap: () => _openValley(valley)),
@@ -823,8 +850,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                   MapButtonColumn(
                     children: [
                       // Under a directions panel only "me" stays: room for the map.
-                      if (!panel) MapButton(icon: Icons.directions_rounded, tooltip: 'Where to?', onPressed: _whereTo),
-                      if (!panel)
+                      if (!panel && !compact) MapButton(icon: Icons.directions_rounded, tooltip: 'Where to?', onPressed: _whereTo),
+                      if (!panel && !compact)
                       MapButton(
                         icon: Icons.layers_outlined,
                         tooltip: 'Map style and layers',
@@ -835,7 +862,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                           onOfflineMaps: _openOfflineMaps,
                         ),
                       ),
-                      if (anyoneToFit && !panel)
+                      if (anyoneToFit && !panel && !compact)
                         MapButton(
                           icon: Icons.zoom_out_map,
                           tooltip: 'Show everyone',
@@ -854,6 +881,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
             ),
           ],
         ));
+        });
       },
     );
   }
@@ -870,7 +898,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     // Somewhere on the run, to tell its pistes from namesakes elsewhere.
     final at = sessions.where((a) => a.segments.contains(seg) && seg.startIndex < a.points.length).firstOrNull?.points[seg.startIndex];
     final run = seg.type == SegmentType.run;
-    final time = formatDuration(seg.endTime - seg.startTime);
+    // A stopwatch, as the Track screen gives it: "6m" beside "500 m" read
+    // as metres.
+    final time = formatClock(seg.endTime - seg.startTime);
     final facts = run
         ? [
             MapFact('Drop', formatMetres(seg.verticalDropM), 'm'),
@@ -880,6 +910,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
           ]
         : [
             MapFact(seg.verticalGainM < 0 ? 'Descent' : 'Climb', formatMetres(seg.verticalGainM.abs()), 'm'),
+            MapFact('Distance', formatDistance(seg.distanceM), distanceUnit),
             MapFact('Time', time),
           ];
     // "Blue run · 10:42": what it was and when it started.
@@ -892,7 +923,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       title: seg.name ?? (run ? 'Run' : 'Lift'),
       kind: seg.name == null ? 'At $clock' : '${!run ? 'Lift' : colour.isEmpty ? 'Run' : '$colour run'} · $clock',
       facts: facts,
-      factColumns: 4,
+      // Nothing arrives late for a recorded run: as many columns as numbers.
+      factColumns: facts.length,
       // My stars for the piste I just skied.
       rating: run && seg.name != null && at != null ? RunRating(name: seg.name, lat: at.lat, lon: at.lon) : null,
       onClose: () => setState(() => _selectedKey = null),

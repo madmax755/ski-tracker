@@ -487,11 +487,11 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Frame the area to save'), findsOneWidget);
       expect(find.text('THIS VIEW'), findsOneWidget);
-      expect(find.textContaining('base map tiles (zoom 6–14)'), findsOneWidget);
+      expect(find.textContaining('the map gets soft when zoomed right in'), findsOneWidget);
       expect(find.textContaining('≈ '), findsOneWidget);
       await tester.tap(find.text('Detailed'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('base map tiles (zoom 6–16)'), findsOneWidget);
+      expect(find.textContaining('the map is kept down to street level'), findsOneWidget);
 
       // Zoomed out to the whole Alps it refuses, and says why.
       final map = tester.widget<SkiMap>(find.byType(SkiMap));

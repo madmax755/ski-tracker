@@ -296,6 +296,76 @@ void main() {
     await _snap(tester, 'map_valley_chip_320');
   }, skip: skipShots != null);
 
+  testWidgets('map: before the first lift opens', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester, zoom: 14);
+    _realStatus(s);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // Every lift still to open, the first at 08:45.
+    s.app.slopeStatus.setForTesting([
+      for (final e in s.app.slopeStatus.board.entries)
+        SlopeStatus(
+          name: e.name,
+          isLift: e.isLift,
+          state: e.state == SlopeState.offSeason ? e.state : SlopeState.scheduled,
+          area: e.area,
+          detail: e.detail,
+          opens: e.isLift && e.name.startsWith('B') ? '08:45' : '09:00',
+          closes: '16:30',
+          checkedAt: now,
+          source: e.source,
+        ),
+    ]);
+    SlopeClock.override = () => DateTime.utc(2026, 12, 6, 6, 30);
+    addTearDown(() => SlopeClock.override = null);
+    await pumpShot(tester, const HomeShell());
+    await tester.tap(find.text('Map'));
+    await _snap(tester, 'map_valley_chip_morning');
+  }, skip: skipShots != null);
+
+  testWidgets('map: turned, names stay readable', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester, zoom: 14.4);
+    _realStatus(s);
+    _lateAfternoon();
+    final controller = MapController();
+    addTearDown(controller.dispose);
+    await pumpShot(
+      tester,
+      Scaffold(
+        body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4, showLegend: true, rotatable: true),
+      ),
+    );
+    controller.rotate(160);
+    await _snap(tester, 'map_rotated_160');
+    controller.rotate(-75);
+    await _snap(tester, 'map_rotated_minus_75');
+  }, skip: skipShots != null);
+
+  testWidgets('map: a tapped piste on a small phone keeps clear of the buttons', (tester) async {
+    shotPhone(tester, size: const Size(320, 568));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final s = await _app(tester, zoom: 14.4);
+    _withTerrain(s);
+    _realStatus(s);
+    _lateAfternoon();
+    final piste = s.app.pistes.index!.ways.firstWhere((w) => w.id == 107706609);
+    await tester.runAsync(() => s.app.ratings.rate('Bettex', piste.coords[0], piste.coords[1], 4));
+    await pumpShot(tester, const HomeShell());
+    await tester.tap(find.text('Map'));
+    await settleShot(tester);
+    final controller = tester.widget<SkiMap>(find.byType(SkiMap)).controller;
+    final mid = (piste.pointCount ~/ 2) * 2;
+    final at = LatLng(piste.coords[mid], piste.coords[mid + 1]);
+    controller.move(at, 15);
+    await tester.pump();
+    await tester.tapAt(controller.camera.latLngToScreenOffset(at) + tester.getTopLeft(find.byType(SkiMap)));
+    await _snap(tester, 'map_card_piste_buttons_320_large');
+    expect(find.byTooltip('Map style and layers'), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, skip: skipShots != null);
+
   testWidgets('map: a highlighted run, as the Day screen will use it', (tester) async {
     shotPhone(tester);
     await _app(tester);

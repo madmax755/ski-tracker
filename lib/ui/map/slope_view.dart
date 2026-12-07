@@ -207,7 +207,22 @@ class ValleyBoard {
           if (!openNow(e, now) && e.state != SlopeState.offSeason) e,
       ]..sort((a, b) => a.name.compareTo(b.name));
 
-  int get liftsOffSeason => lifts.where((e) => e.state == SlopeState.offSeason).length;
+  /// When the first lift expected today opens ("08:45"), if one is still to.
+  String? get firstOpening {
+    String? first;
+    int best = 24 * 60;
+    for (final e in lifts) {
+      final at = clockMinutes(e.opens);
+      if (at == null || at <= now || e.state == SlopeState.closed || e.state == SlopeState.offSeason) continue;
+      if (at < best) {
+        best = at;
+        first = e.opens;
+      }
+    }
+    return first;
+  }
+
+  int get liftsOffSeason =>lifts.where((e) => e.state == SlopeState.offSeason).length;
 
   /// Pistes open and in all, per colour (novice..advanced), where the sources
   /// give the colour.

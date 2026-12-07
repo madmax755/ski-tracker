@@ -52,6 +52,8 @@ class _ValleyStatusChipState extends State<ValleyStatusChip> {
         final v = ValleyBoard.of(App.instance.slopeStatus.board, widget.areaId, SlopeClock.minutes());
         if (v.isEmpty) return const SizedBox.shrink();
         final lifts = v.liftsOpen, pistes = v.pistesOpen;
+        // None running yet: when the first one starts says more than "0/31".
+        final opens = lifts == 0 ? v.firstOpening : null;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
@@ -60,7 +62,9 @@ class _ValleyStatusChipState extends State<ValleyStatusChip> {
           },
           child: Semantics(
             button: true,
-            label: '${v.name}: $lifts of ${v.lifts.length} lifts open, $pistes of ${v.pistes.length} pistes open',
+            label: opens != null
+                ? '${v.name}: no lift running yet, the first opens at $opens'
+                : '${v.name}: $lifts of ${v.lifts.length} lifts open, $pistes of ${v.pistes.length} pistes open',
             excludeSemantics: true,
             child: SizedBox(
               height: ValleyStatusChip.height,
@@ -73,17 +77,23 @@ class _ValleyStatusChipState extends State<ValleyStatusChip> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        // The numbers are the point: on a narrow phone the
+                        // name goes (the sheet names the valley), not cut to
+                        // "Les Men…".
                         Flexible(
-                          child: Text(v.name,
+                          child: _WholeOrNothing(Text(v.name,
                               maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppType.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.text, height: 1.15)),
+                              softWrap: false,
+                              style: AppType.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.text, height: 1.15))),
                         ),
-                        const SizedBox(width: 10),
-                        _Count(icon: Icons.cable, open: lifts, total: v.lifts.length),
-                        if (v.pistes.isNotEmpty) ...[
-                          const SizedBox(width: 10),
-                          _Count(icon: Icons.downhill_skiing, open: pistes, total: v.pistes.length),
+                        if (opens != null)
+                          _Opens(opens)
+                        else ...[
+                          _Count(icon: Icons.cable, open: lifts, total: v.lifts.length),
+                          if (v.pistes.isNotEmpty) ...[
+                            const SizedBox(width: 10),
+                            _Count(icon: Icons.downhill_skiing, open: pistes, total: v.pistes.length),
+                          ],
                         ],
                         const SizedBox(width: 2),
                         const Icon(Icons.chevron_right, size: 18, color: AppColors.textDim),
@@ -96,6 +106,51 @@ class _ValleyStatusChipState extends State<ValleyStatusChip> {
           ),
         );
       },
+    );
+  }
+}
+
+/// A name that is shown whole or not at all, followed by a gap.
+class _WholeOrNothing extends StatelessWidget {
+  final Text text;
+  const _WholeOrNothing(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final painter = TextPainter(
+        text: TextSpan(text: text.data, style: DefaultTextStyle.of(context).style.merge(text.style)),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final fits = painter.width + 10 <= box.maxWidth;
+      painter.dispose();
+      return fits ? Padding(padding: const EdgeInsets.only(right: 10), child: text) : const SizedBox.shrink();
+    });
+  }
+}
+
+class _Opens extends StatelessWidget {
+  final String at;
+  const _Opens(this.at);
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppType.mono.copyWith(fontSize: 13, height: 1.15);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.cable, size: 15, color: AppColors.textDim),
+        const SizedBox(width: 4),
+        Text.rich(
+          TextSpan(children: [
+            TextSpan(text: 'opens ', style: AppType.caption.copyWith(fontSize: 13, height: 1.15, color: AppColors.textDim)),
+            TextSpan(text: at, style: style.copyWith(fontWeight: FontWeight.w800, color: AppColors.text)),
+          ]),
+          maxLines: 1,
+        ),
+      ],
     );
   }
 }
@@ -117,7 +172,8 @@ class _Count extends StatelessWidget {
           TextSpan(children: [
             TextSpan(
                 text: '$open',
-                style: style.copyWith(fontWeight: FontWeight.w800, color: open > 0 ? AppColors.start : AppColors.stop)),
+                // None open is the hour, not a fault: not red.
+                style: style.copyWith(fontWeight: FontWeight.w800, color: open > 0 ? AppColors.start : AppColors.textDim)),
             TextSpan(text: '/$total', style: style.copyWith(color: AppColors.textDim)),
           ]),
           maxLines: 1,
@@ -213,7 +269,7 @@ class ValleySheetBody extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(Space.xs, Space.sm, Space.xs, 0),
           child: Text(
             'Checked ${formatAgo(age)} · ${SlopeStatusService.attribution.replaceFirst('Open/closed: ', '')}',
-            style: AppType.mono.copyWith(fontSize: 12, color: AppColors.textFaint),
+            style: AppType.caption.copyWith(fontSize: 13, color: AppColors.textDim),
           ),
         ),
         if (rated.isNotEmpty) ...[
@@ -295,7 +351,8 @@ class ValleySheetBody extends StatelessWidget {
       ),
       title: r.name,
       subtitle: words == null ? 'No opening status' : [if (colour != null) '${difficultyName(colour)} piste', words.detail].join(' · '),
-      subtitleLines: 1,
+      // The status is what the row is for: never cut.
+      subtitleLines: 2,
       chevron: false,
       onTap: () => onShowRated(r),
       trailing: words == null ? null : StatusTag(label: words.badge, color: words.color),
@@ -326,7 +383,7 @@ class _OpenTile extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Text.rich(
                 TextSpan(children: [
-                  TextSpan(text: '$open', style: AppType.readoutLg.copyWith(color: open > 0 ? AppColors.text : AppColors.stop)),
+                  TextSpan(text: '$open', style: AppType.readoutLg.copyWith(color: open > 0 ? AppColors.text : AppColors.textDim)),
                   TextSpan(text: ' / $total', style: AppType.readoutSm.copyWith(color: AppColors.textDim)),
                 ]),
                 maxLines: 1,

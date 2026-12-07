@@ -393,7 +393,7 @@ void main() {
       expect(s.tiles.missing, isEmpty); // not one request
       expect(s.tiles.refusals, greaterThan(0));
       expect(find.text('Saved maps only'), findsOneWidget);
-      expect(find.text('Offline · saved maps'), findsNothing);
+      expect(find.text('Map offline'), findsNothing);
       expect(tester.takeException(), isNull);
 
       // The switch is where the map's other choices are.
@@ -402,7 +402,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       final row = find.text('Use saved maps only');
       expect(row, findsOneWidget);
-      expect(find.textContaining('Nothing is downloaded while you browse'), findsOneWidget);
+      expect(find.textContaining('Browse without downloading'), findsOneWidget);
       await tester.ensureVisible(row);
       await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(row);
@@ -416,7 +416,7 @@ void main() {
       expect(s.tiles.missing, isNotEmpty);
       expect(find.text('Saved maps only'), findsNothing);
       expect(s.tiles.offline, isTrue);
-      expect(find.text('Offline · saved maps'), findsOneWidget);
+      expect(find.text('Map offline'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -452,7 +452,7 @@ void main() {
           'buttons': tester.getRect(find.byType(MapButtonColumn)),
           'credit': tester.getRect(find.byType(MapAttribution)),
           'get piste map': tester.getRect(find.widgetWithText(MapPill, 'Get piste map')),
-          'offline notice': tester.getRect(find.widgetWithText(MapPill, 'Offline · saved maps')),
+          'offline notice': tester.getRect(find.widgetWithText(MapPill, 'Map offline')),
         };
         final names = parts.keys.toList();
         for (int i = 0; i < names.length; i++) {

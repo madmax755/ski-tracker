@@ -194,6 +194,9 @@ class MapLegend extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (expanded) ...[
+                  // Without the speed scale, its header (and the way to fold
+                  // the key away) moves to the top.
+                  if (!showSpeed) ...[_header('PISTES', null), const SizedBox(height: Space.sm)],
                   _pisteKey(),
                   const SizedBox(height: Space.sm),
                   _liftKey(),
@@ -214,22 +217,32 @@ class MapLegend extends StatelessWidget {
   }
 
   static final _label = AppType.monoLabel.copyWith(letterSpacing: 1.2, height: 1.1);
-  static final _item = AppType.mono.copyWith(fontSize: 12, color: AppColors.text, height: 1.1);
+  static final _item = AppType.caption.copyWith(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.text, height: 1.1);
+  static final _scale = AppType.mono.copyWith(fontSize: 12, color: AppColors.text, height: 1.1);
+
+  /// Gap between a symbol and its word: wider than the gaps inside a dashed
+  /// symbol, so the two do not read as one.
+  static const double _gap = 7;
+
+  /// "SPEED  km/h ⌄": a label, an aside, and the chevron when the key folds.
+  Widget _header(String label, String? aside) {
+    return Row(
+      children: [
+        Expanded(child: Text(label, style: _label)),
+        if (aside != null) Text(aside, style: _label.copyWith(letterSpacing: 0)),
+        if (showPistes) ...[
+          const SizedBox(width: Space.xs),
+          Icon(open ? Icons.expand_more : Icons.expand_less, size: Sizes.iconSm, color: AppColors.textDim),
+        ],
+      ],
+    );
+  }
 
   Widget _speedKey() {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text('SPEED', style: _label)),
-            Text(speedUnit, style: _label.copyWith(letterSpacing: 0)),
-            if (showPistes) ...[
-              const SizedBox(width: Space.xs),
-              Icon(open ? Icons.expand_more : Icons.expand_less, size: Sizes.iconSm, color: AppColors.textDim),
-            ],
-          ],
-        ),
+        _header('SPEED', speedUnit),
         const SizedBox(height: 6),
         Container(
           height: 7,
@@ -242,9 +255,9 @@ class MapLegend extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('0', style: _item),
-            Text(speedScaleLabels.mid, style: _item),
-            Text(speedScaleLabels.top, style: _item),
+            Text('0', style: _scale),
+            Text(speedScaleLabels.mid, style: _scale),
+            Text(speedScaleLabels.top, style: _scale),
           ],
         ),
       ],
@@ -298,7 +311,7 @@ class MapLegend extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             _swatch(difficulty),
-            const SizedBox(width: 5),
+            const SizedBox(width: _gap),
             Text(name, style: _item),
           ],
         );
@@ -325,7 +338,7 @@ class MapLegend extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(width: 22, height: 9, child: CustomPaint(painter: _ClosedSymbol(palette))),
-              const SizedBox(width: 5),
+              const SizedBox(width: _gap),
               Text('Closed', style: _item),
             ],
           ),
@@ -347,7 +360,7 @@ class MapLegend extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(width: 22, height: 9, child: symbol),
-            const SizedBox(width: 5),
+            const SizedBox(width: _gap),
             Text(name, style: _item),
           ],
         );
@@ -479,6 +492,9 @@ class MapPill extends StatelessWidget {
   /// The label is cut with an ellipsis beyond this width (names in a row of
   /// pills); a pill on its own can afford more.
   final double maxLabelWidth;
+
+  /// Working on it: a small spinner in place of the icon.
+  final bool busy;
   const MapPill({
     super.key,
     required this.icon,
@@ -487,6 +503,7 @@ class MapPill extends StatelessWidget {
     this.detail,
     this.onTap,
     this.maxLabelWidth = 110,
+    this.busy = false,
   });
 
   /// Height of the tap target; the pill itself is slimmer.
@@ -517,15 +534,26 @@ class MapPill extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(icon, size: Sizes.iconSm + 2, color: iconColor),
+                      busy
+                          ? SizedBox.square(
+                              dimension: Sizes.iconSm + 2,
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: iconColor),
+                              ),
+                            )
+                          : Icon(icon, size: Sizes.iconSm + 2, color: iconColor),
                       const SizedBox(width: 6),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: maxLabelWidth),
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.text, height: 1.15),
+                      // Narrower still where the pill has less room.
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: maxLabelWidth),
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.text, height: 1.15),
+                          ),
                         ),
                       ),
                       if (detail != null) ...[
@@ -703,24 +731,27 @@ class HeightProfileStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final first = profile.heightM.first, last = profile.heightM.last;
-    Widget end(double h) => Align(
-          alignment: h >= math.max(first, last) ? Alignment.topCenter : Alignment.bottomCenter,
-          child: Text('${formatMetres(h)} m', maxLines: 1, style: AppType.mono.copyWith(fontSize: 11, height: 1.1, color: AppColors.textDim)),
-        );
+    // The two ends' heights as a small axis on the right, the higher at the
+    // top: the profile keeps the width and starts under the numbers.
+    final style = AppType.mono.copyWith(fontSize: 11, height: 1.1, color: AppColors.textDim);
+    Widget mark(double h) => Text('${formatMetres(h)} m', maxLines: 1, style: style);
     return Semantics(
       label: 'Profile from ${formatMetres(first)} to ${formatMetres(last)} metres',
       excludeSemantics: true,
       child: ReadoutScale(
         child: SizedBox(
-          height: height,
+          // Room for both heights at larger text.
+          height: height * ReadoutScale.of(context),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              end(first),
-              const SizedBox(width: Space.sm),
               Expanded(child: CustomPaint(painter: _ProfilePainter(profile, color))),
               const SizedBox(width: Space.sm),
-              end(last),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [mark(math.max(first, last)), mark(math.min(first, last))],
+              ),
             ],
           ),
         ),
@@ -821,6 +852,7 @@ class _FactRow extends StatelessWidget {
 /// Open or closed and the hours on one line, the warning when it shuts soon,
 /// and how old the news is, quietly, under the hours.
 class _StatusLine extends StatelessWidget {
+  static const _words = TextStyle(fontSize: 14, height: 1.35, fontWeight: FontWeight.w600, fontFeatures: AppType.tabular);
   final String? badge, status, meta;
   final Color color;
   final int? closingIn;
@@ -852,15 +884,14 @@ class _StatusLine extends StatelessWidget {
                   spacing: Space.sm + 2,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (status != null)
-                      Text(status!, style: AppType.mono.copyWith(fontSize: 13, height: 1.35, color: AppColors.text)),
+                    // Words, not read-outs: sans, with figures that line up.
+                    if (status != null) Text(status!, style: _words.copyWith(color: AppColors.text)),
                     if (closingIn != null)
                       Text('Closes in ${formatMinutesLeft(closingIn)}',
-                          style: AppType.caption.copyWith(fontSize: 14, height: 1.3, fontWeight: FontWeight.w800, color: AppColors.warning)),
+                          style: _words.copyWith(fontWeight: FontWeight.w800, color: AppColors.warning)),
                   ],
                 ),
-                if (meta != null)
-                  Text(meta!, style: AppType.mono.copyWith(fontSize: 12, height: 1.4, color: AppColors.textFaint)),
+                if (meta != null) Text(meta!, style: _words.copyWith(fontSize: 13, color: AppColors.textDim)),
               ],
             ),
           ),
@@ -1094,9 +1125,8 @@ class SavedMapsOnlyRow extends StatelessWidget {
           card: card,
           leading: const Icon(Icons.cloud_off_outlined),
           title: 'Use saved maps only',
-          subtitle: 'Nothing is downloaded while you browse the map (roaming, a small data plan). '
-              'An area you choose to download still is.',
-          subtitleLines: 4,
+          subtitle: 'Browse without downloading, for roaming or a small data plan. Areas you save still download.',
+          subtitleLines: 3,
           chevron: false,
           trailing: Switch(value: on, onChanged: set),
           onTap: () => set(!on),
