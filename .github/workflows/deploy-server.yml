@@ -1,0 +1,33 @@
+name: Deploy server
+
+# Pushes to main that touch the server (or this workflow) run the tests and
+# deploy to server1. Run workflow also works, from any branch selected in the UI,
+# and uses that branch's tree.
+# The job runs on a repo-scoped self-hosted runner on server1 (no public SSH,
+# no deploy keys in GitHub secrets). The runner user can only execute
+# /usr/local/sbin/ski-tracker-deploy via sudo.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - ".github/workflows/deploy-server.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ski-tracker-server-deploy
+  cancel-in-progress: false
+
+jobs:
+  test-and-deploy:
+    name: Test and deploy to server1
+    runs-on: [self-hosted, server1, ski-tracker]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run server tests
+        run: /usr/bin/node --test server/test/*.test.js
+
+      - name: Deploy
+        run: sudo /usr/local/sbin/ski-tracker-deploy "$GITHUB_WORKSPACE" "$GITHUB_SHA"

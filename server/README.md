@@ -352,3 +352,7 @@ and retry. Several phones behind one NAT (chalet Wi-Fi) share the per-IP budget:
 only about 2 requests/s.
 
 `X-Real-IP` must be set by nginx (it overwrites any client-supplied value), since rate limiting keys on it.
+
+## Infrastructure and deploys
+
+How the service is hosted on server1, how to deploy it, and how GitHub Actions does it automatically: [README-infra.md](README-infra.md).

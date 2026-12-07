@@ -124,6 +124,22 @@ Future<void> settleFiles(WidgetTester tester, {int rounds = 12}) async {
   await tester.pump(const Duration(milliseconds: 700));
 }
 
+/// Like [settleFiles], but keeps pumping until [done] is true or [timeout] elapses.
+/// Use this when waiting for a share sheet or file that is built off the fake clock.
+Future<void> settleFilesUntil(
+  WidgetTester tester,
+  bool Function() done, {
+  Duration timeout = const Duration(seconds: 10),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (!done()) {
+    if (DateTime.now().isAfter(end)) break;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+    await tester.pump();
+  }
+  await tester.pump(const Duration(milliseconds: 200));
+}
+
 /// Answer `getTemporaryDirectory` with [dir] and record what is handed to the
 /// share sheet. Returns the list the share calls are added to.
 List<MethodCall> mockTempDirAndShare(WidgetTester tester, Directory dir) {

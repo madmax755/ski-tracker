@@ -5,7 +5,6 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:skitracker/core/format.dart';
-import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/services/diagnostics.dart';
 import 'package:skitracker/services/export.dart';
@@ -34,20 +33,27 @@ void main() {
 
   Future<void> record(DateTime start, int n, {bool end = true}) async {
     final sid = await db.createSession(start.millisecondsSinceEpoch);
-    for (int i = 0; i < n; i++) {
-      await db.insertPoint(
-          sid,
-          TrackPoint(
-            t: start.millisecondsSinceEpoch + i * 1000,
-            lat: 45.3 + i * 0.0001,
-            lon: 6.58,
-            alt: 2800.0 - i,
-            speed: 11,
-            accuracy: 5,
-            heading: 180,
-            pressure: 720 + i * 0.1,
-          ));
-    }
+    // One transaction for the whole recording: 2000 individual inserts timed
+    // out under a 30-second test budget on the action-runner.
+    await db.db.transaction((txn) async {
+      final batch = txn.batch();
+      for (int i = 0; i < n; i++) {
+        final t = start.millisecondsSinceEpoch + i * 1000;
+        batch.insert('points', {
+          'session_id': sid,
+          'day': dayKey(DateTime.fromMillisecondsSinceEpoch(t)),
+          't': t,
+          'lat': 45.3 + i * 0.0001,
+          'lon': 6.58,
+          'alt': 2800.0 - i,
+          'speed': 11,
+          'accuracy': 5,
+          'heading': 180,
+          'pressure': 720 + i * 0.1,
+        });
+      }
+      await batch.commit(noResult: true);
+    });
     if (end) await db.endSession(sid, start.millisecondsSinceEpoch + n * 1000);
   }
 

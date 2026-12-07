@@ -577,7 +577,7 @@ void main() {
       await tester.tap(find.text('Export all days'));
       await tester.pump();
       expect(find.text('Preparing…'), findsOneWidget);
-      await settleFiles(tester, rounds: 20);
+      await settleFilesUntil(tester, () => shared.isNotEmpty);
       expect(shared, hasLength(1));
       final args = (shared.single.arguments as Map).cast<String, Object?>();
       expect(args['subject'], 'Fall Line: 1 recorded day');
@@ -609,7 +609,7 @@ void main() {
       await reveal(tester, find.text('Share diagnostics'));
       await tester.tap(find.text('Share diagnostics'));
       await tester.pump();
-      await settleFiles(tester, rounds: 20);
+      await settleFilesUntil(tester, () => shared.isNotEmpty);
       expect(shared, hasLength(1));
       final args = (shared.single.arguments as Map).cast<String, Object?>();
       expect(args['subject'], 'Fall Line diagnostics');
