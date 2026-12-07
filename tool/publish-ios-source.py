@@ -28,12 +28,12 @@ from pathlib import Path
 DEFAULT_BASE_URL = "https://ski-tracker.maxkendall.com/ios"
 DEFAULT_BUNDLE_ID = "com.maxkendall.skitracker"
 DEFAULT_KEEP = 5
-SOURCE_NAME = "Ski Tracker"
-APP_NAME = "Ski Tracker"
+SOURCE_NAME = "Fall Line"
+APP_NAME = "Fall Line"
 DEVELOPER_NAME = "Max Kendall"
 APP_SUBTITLE = "Record ski days, map your runs, and share your location with your group."
 APP_DESCRIPTION = (
-    "Ski Tracker records your ski day: speed, runs, lifts and your track on the map. "
+    "Fall Line records your ski day: speed, runs, lifts and your track on the map. "
     "It can keep recording with the phone locked in your pocket, and share your "
     "position with a ski group if you join one."
 )
@@ -159,9 +159,9 @@ def atomic_write_json(dest: Path, data: dict) -> None:
 def empty_source(meta: dict, base_url: str) -> dict:
     return {
         "name": SOURCE_NAME,
-        "subtitle": "Updates for the Ski Tracker iPhone app",
+        "subtitle": "Updates for the Fall Line iPhone app",
         "description": (
-            "Sideload Ski Tracker with SideStore or AltStore. Add this source once; "
+            "Sideload Fall Line with SideStore or AltStore. Add this source once; "
             "new version tags appear as an Update button on the phone."
         ),
         "iconURL": f"{base_url}/icon.png",
@@ -291,7 +291,7 @@ def main() -> None:
         )
 
     date = args.date or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    notes = args.notes or f"Ski Tracker {meta['version']}"
+    notes = args.notes or f"Fall Line {meta['version']}"
     filename = f"ski-tracker-{meta['version']}.ipa"
     download_url = f"{base_url}/{filename}"
 
