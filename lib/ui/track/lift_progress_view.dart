@@ -13,7 +13,10 @@ class LiftProgressTracker {
   PisteIndex? _index;
   LiftLines? _lines;
   TrackAnalysis? _live;
-  int _count = -1, _board = -1;
+  int _count = -1, _board = -1, _boardTime = -1;
+
+  /// How long the last known progress stands in for one that cannot be had.
+  static const int holdMs = 20000;
   LiftProgress? _last;
 
   /// Progress up [lift], the open lift of [live], on the lift lines of
@@ -28,17 +31,21 @@ class LiftProgressTracker {
     final lines = _lines;
     if (lines == null || lines.isEmpty) return null;
     if (identical(live, _live) && live.points.length == _count && lift.startIndex == _board) return _last;
-    _live = live;
-    _count = live.points.length;
-    _board = lift.startIndex;
     final earlier = <RideFixes>[
       for (final a in sessions)
         for (final s in a.lifts)
           if (s.endTime < lift.startTime)
             (points: a.points, altitude: a.altitude, start: s.startIndex, end: s.endIndex),
     ];
+    final sameRide = lift.startTime == _boardTime;
+    final was = sameRide ? _last : null;
+    _live = live;
+    _count = live.points.length;
+    _board = lift.startIndex;
+    _boardTime = lift.startTime;
+    LiftProgress? now;
     try {
-      return _last = LiftProgress.of(
+      now = LiftProgress.of(
         lines: lines,
         pts: live.points,
         altitude: live.altitude,
@@ -47,8 +54,13 @@ class LiftProgressTracker {
       );
     } catch (_) {
       // The card as it is without a map.
-      return _last = null;
     }
+    // Lost for a moment on the same ride (a stray fix, a line the newest
+    // fixes do not yet settle on): what was known stands a little longer,
+    // so the card does not change its shape from one second to the next.
+    final lastT = live.points.isEmpty ? 0 : live.points.last.t;
+    if (now == null && was != null && lastT - was.atMs <= holdMs) return _last = was;
+    return _last = now;
   }
 }
 

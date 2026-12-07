@@ -281,7 +281,8 @@ class LiftProgress {
       ms.add(at.m);
     }
     // Still on it: the newest fix, and most of the last two minutes.
-    if (ts.isEmpty || ts.last != lastT || recentOn < 0.7 * recent) return null;
+    // (The newest few may lie off it: one stray fix is not getting off.)
+    if (ts.isEmpty || lastT - ts.last > 10000 || recentOn < 0.7 * recent) return null;
 
     // Where the rider is: the middle of the last three fixes, carried on to
     // the newest at the lift's speed, so a single jump of the receiver does

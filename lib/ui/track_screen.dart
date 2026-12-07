@@ -792,7 +792,7 @@ class NowState {
     switch (activity) {
       case Activity.lift:
         // A confirmed lift reaches the newest fix; anything else is older.
-        final open = last != null && last.type == SegmentType.lift && last.endIndex >= live.points.length - 2;
+        final open = last != null && last.type == SegmentType.lift && live.points.last.t - last.endTime <= live.config.liftTrailMs;
         return open ? NowState(NowKind.lift, last) : const NowState(NowKind.liftStarting);
       case Activity.skiing:
         // Everything between two lifts is one run, so a run that exists is
