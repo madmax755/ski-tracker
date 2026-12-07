@@ -27,7 +27,7 @@
          the recorded days alone reach after roughly a week of skiing, so the
          real safety net is "Export all days" in Settings. -->
     <application
-        android:label="Ski Tracker"
+        android:label="Fall Line"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"

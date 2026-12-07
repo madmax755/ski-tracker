@@ -20,7 +20,7 @@ purpose strings are in `ios/Runner/Info.plist`; read them once on a device for s
 
 ## Review notes (paste into "Notes")
 
-Ski Tracker records a ski day by GPS and tells runs from lifts.
+Fall Line records a ski day by GPS and tells runs from lifts.
 
 - No account or login is needed.
 - Background location: recording continues with the screen off for the whole day; this is the core

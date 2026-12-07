@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Ski Tracker</string>
+	<string>Fall Line</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Ski Tracker</string>
+	<string>Fall Line</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,17 +27,17 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Ski Tracker shows your heart rate along each run, if you switch that on in Settings.</string>
+	<string>Fall Line shows your heart rate along each run, if you switch that on in Settings.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Ski Tracker saves your ski days to Health as workouts, if you switch that on in Settings.</string>
+	<string>Fall Line saves your ski days to Health as workouts, if you switch that on in Settings.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Ski Tracker uses your location to record your ski day: speed, runs, lifts and your track on the map.</string>
+	<string>Fall Line uses your location to record your ski day: speed, runs, lifts and your track on the map.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Ski Tracker keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
+	<string>Fall Line keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
-	<string>Ski Tracker keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
+	<string>Fall Line keeps recording your ski day while the phone is locked in your pocket, and shares your position with your ski group if you joined one.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>Ski Tracker reads the barometer while recording, to measure your height on the mountain more precisely than GPS can.</string>
+	<string>Fall Line reads the barometer while recording, to measure your height on the mountain more precisely than GPS can.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

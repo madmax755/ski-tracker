@@ -9,7 +9,7 @@ import '../../services/tile_cache.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-const appDisplayName = 'Ski Tracker';
+const appDisplayName = 'Fall Line';
 
 /// The phone's own health store, by the name the skier knows it by.
 String get healthStoreName => Platform.isIOS ? 'Apple Health' : 'Health Connect';

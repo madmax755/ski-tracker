@@ -36,13 +36,13 @@ void main() {
     final text = inviteShareText(creds());
     expect(
         text,
-        'Join my ski group "Menuires crew" on Ski Tracker: https://ski-tracker.maxkendall.com/j/7KQ2-M4XD\n'
+        'Join my ski group "Menuires crew" on Fall Line: https://ski-tracker.maxkendall.com/j/7KQ2-M4XD\n'
         'Or open Friends, tap "Join with a code" and enter the code 7KQ2-M4XD');
     // For a server without the invite page: the code only, no link to a 404.
     final plain = inviteShareText(creds(), withLink: false);
-    expect(plain, 'Join my ski group "Menuires crew" on Ski Tracker: open Friends, tap "Join with a code" and enter the code 7KQ2-M4XD');
+    expect(plain, 'Join my ski group "Menuires crew" on Fall Line: open Friends, tap "Join with a code" and enter the code 7KQ2-M4XD');
     expect(plain.contains('http'), isFalse);
-    expect(inviteShareText(creds(name: '  ')), startsWith('Join my ski group on Ski Tracker: https://'));
+    expect(inviteShareText(creds(name: '  ')), startsWith('Join my ski group on Fall Line: https://'));
   });
 
   test('what we share can be pasted back, whole, into Join', () {

@@ -287,7 +287,7 @@ void main() {
       await settle(tester);
 
       expect(find.text(titles[3]), findsOneWidget);
-      await tester.tap(find.text('Turn off for Ski Tracker'));
+      await tester.tap(find.text('Turn off for Fall Line'));
       await settle(tester);
       expect(phone.performed.last, FixAction.requestBatteryExemption);
       expect(find.text('Ready to ski'), findsOneWidget);

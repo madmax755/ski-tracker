@@ -1,4 +1,4 @@
-# Ski Tracker ("Piste")
+# Fall Line
 
 A free, private ski-day tracker for Android and iOS, built with Flutter. It records your day by GPS
 with the screen off, works out by itself which parts were lifts and which were runs, shows the track
@@ -72,7 +72,7 @@ workflow artifacts (*Actions* → the run → *Artifacts*).
    than the arm64 one already installed and refuses it. If Android refuses the update for another reason the APK was signed with a different
    key; **do not uninstall** (that deletes the recorded days), use an APK signed with the original
    key instead.
-2. Open Ski Tracker. A new install walks through a short introduction; an existing one goes
+2. Open Fall Line. A new install walks through a short introduction; an existing one goes
    straight to the Track screen.
 3. Open **Settings → Background recording** and work through the checklist until it says
    **Ready**. It checks what it can (location, precise location, notification, battery

@@ -288,8 +288,8 @@ void main() {
       await reveal(tester, find.text('Recording notification allowed'), up: true);
       await reveal(tester, find.text('1 thing to fix'), up: true);
 
-      await reveal(tester, find.text('Turn off for Ski Tracker'));
-      await tester.tap(find.text('Turn off for Ski Tracker'));
+      await reveal(tester, find.text('Turn off for Fall Line'));
+      await tester.tap(find.text('Turn off for Fall Line'));
       await settle(tester);
       expect(phone.performed, [FixAction.requestNotifications, FixAction.requestBatteryExemption]);
       await reveal(tester, find.text('NEARLY READY'), up: true);
@@ -298,7 +298,7 @@ void main() {
       await reveal(tester, find.text('ON YOUR ONEPLUS'));
       await reveal(tester, find.text('Open app settings'));
       expect(find.text('Allow background activity'), findsOneWidget);
-      expect(find.text('Settings › Apps › App management › Ski Tracker › Battery usage'), findsOneWidget);
+      expect(find.text('Settings › Apps › App management › Fall Line › Battery usage'), findsOneWidget);
       await tester.tap(find.text('Open app settings'));
       await settle(tester);
       expect(phone.performed.last, FixAction.openAppSettings);
@@ -355,7 +355,7 @@ void main() {
       expect(find.textContaining('notification'), findsNothing);
       await tester.scrollUntilVisible(find.text('ON YOUR IPHONE'), 120);
       await tester.scrollUntilVisible(find.text('Keep Background App Refresh on'), 120);
-      await tester.scrollUntilVisible(find.textContaining('Do not swipe Ski Tracker away in the app switcher'), 120);
+      await tester.scrollUntilVisible(find.textContaining('Do not swipe Fall Line away in the app switcher'), 120);
       expect(tester.takeException(), isNull);
     });
 

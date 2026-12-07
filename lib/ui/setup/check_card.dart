@@ -149,7 +149,7 @@ class _FixButton extends StatelessWidget {
   }
 }
 
-/// A menu path as an instrument read-out: "Settings › Apps › Ski Tracker".
+/// A menu path as an instrument read-out: "Settings › Apps › Fall Line".
 class _PathBox extends StatelessWidget {
   final List<String> path;
   const _PathBox({required this.path});

@@ -176,7 +176,7 @@ String formatDiagnosticsReport({
   required List<EventRow> events,
 }) {
   final b = StringBuffer()
-    ..writeln('Ski Tracker diagnostics')
+    ..writeln('Fall Line diagnostics')
     ..writeln('Written ${_stamp(now.millisecondsSinceEpoch)} (phone time, UTC${_offset(now.timeZoneOffset)})');
   for (final line in header) {
     b.writeln(line);

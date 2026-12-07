@@ -20,7 +20,7 @@ abstract class RecorderCommands {
 }
 
 const recorderStopButtonId = 'stop';
-const recorderNotificationTitle = 'Ski Tracker';
+const recorderNotificationTitle = 'Fall Line';
 
 /// Entry point of the Android recording service. It runs in the service's own
 /// Flutter engine and isolate, which Android keeps alive (foreground service of

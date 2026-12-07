@@ -9,7 +9,7 @@ import 'support.dart';
 
 void main() {
   setUp(() => PackageInfo.setMockInitialValues(
-      appName: 'Ski Tracker',
+      appName: 'Fall Line',
       packageName: 'skitracker',
       version: '1.0.1',
       buildNumber: '2',

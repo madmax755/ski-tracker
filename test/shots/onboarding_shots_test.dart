@@ -66,7 +66,7 @@ void main() {
     await shot(tester, 'onboarding_allowed_3_permissions');
     await tester.tap(next);
     await settleShot(tester);
-    await tester.tap(find.text('Turn off for Ski Tracker'));
+    await tester.tap(find.text('Turn off for Fall Line'));
     await shot(tester, 'onboarding_allowed_4_background');
   }, skip: skipShots != null);
 

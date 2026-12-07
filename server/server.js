@@ -1,5 +1,5 @@
 'use strict';
-// Ski Tracker friend-location server.
+// Fall Line friend-location server.
 // Zero npm dependencies: node:http, node:crypto, node:fs, node:path only. Node 20+.
 //
 // See README.md for the HTTP API.
@@ -516,7 +516,7 @@ function buildInvitePage(appUrl = '') {
 <meta name="theme-color" content="#061a26">
 <title>${title}</title>
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Ski Tracker">
+<meta property="og:site_name" content="Fall Line">
 <meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
 <meta name="description" content="${description}">
@@ -525,7 +525,7 @@ function buildInvitePage(appUrl = '') {
 </head>
 <body>
 <main>
-<div class="brand">${INVITE_LOGO}<span>Ski Tracker</span></div>
+<div class="brand">${INVITE_LOGO}<span>Fall Line</span></div>
 ${body}
 </main>
 ${script ? `<script>${INVITE_JS}</script>` : ''}
@@ -538,8 +538,8 @@ ${script ? `<script>${INVITE_JS}</script>` : ''}
 
   // [code] is always a normalised XXXX-XXXX code: letters and digits only.
   const forCode = (code) => page({
-    title: 'Join my ski group on Ski Tracker',
-    description: `See each other on the piste map. In Ski Tracker open Friends, tap Join with a code and enter ${code}.`,
+    title: 'Join my ski group on Fall Line',
+    description: `See each other on the piste map. In Fall Line open Friends, tap Join with a code and enter ${code}.`,
     script: true,
     body: `<h1>You&#8217;re invited to a ski group</h1>
 <p class="lead">Join to see each other on the piste map: who is skiing, who is on a lift, and where to meet.</p>
@@ -550,7 +550,7 @@ ${script ? `<script>${INVITE_JS}</script>` : ''}
 <noscript><p class="note">Press and hold the code to copy it.</p></noscript>
 </section>
 <ol>
-<li>Open <b>Ski Tracker</b> and go to the <b>Friends</b> tab.</li>
+<li>Open <b>Fall Line</b> and go to the <b>Friends</b> tab.</li>
 <li>Tap <b>Join with a code</b>.</li>
 <li>Paste or type the code. Capitals and the dash do not matter.</li>
 </ol>
@@ -559,14 +559,14 @@ ${privacy}`,
   });
 
   const invalid = page({
-    title: 'Invite link not recognised · Ski Tracker',
-    description: 'This Ski Tracker invite link is incomplete.',
+    title: 'Invite link not recognised · Fall Line',
+    description: 'This Fall Line invite link is incomplete.',
     script: false,
     body: `<h1>This invite link is incomplete</h1>
 <p class="lead">A group code has 8 letters and digits, like <b>7KQ2-M4XD</b>. Part of the link seems to be missing:
 ask your friend to send it again, or to read the code out to you.</p>
 <ol>
-<li>Open <b>Ski Tracker</b> and go to the <b>Friends</b> tab.</li>
+<li>Open <b>Fall Line</b> and go to the <b>Friends</b> tab.</li>
 <li>Tap <b>Join with a code</b>.</li>
 <li>Type the code your friend gives you.</li>
 </ol>
@@ -574,12 +574,12 @@ ${appLink}`,
   });
 
   const limited = page({
-    title: 'Try again in a few minutes · Ski Tracker',
+    title: 'Try again in a few minutes · Fall Line',
     description: 'Too many requests.',
     script: false,
     body: `<h1>Try again in a few minutes</h1>
 <p class="lead">This page was opened too many times from your network in a short while.
-The code is the last part of the link you were sent: you can type it into Ski Tracker directly.</p>`,
+The code is the last part of the link you were sent: you can type it into Fall Line directly.</p>`,
   });
 
   const headers = {

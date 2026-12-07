@@ -62,7 +62,7 @@ void main() {
     final f = await writeExportArchive(
       db: db,
       dir: out,
-      diagnostics: 'Ski Tracker diagnostics\nhello',
+      diagnostics: 'Fall Line diagnostics\nhello',
       now: DateTime(2026, 12, 5, 18, 30),
       onProgress: (done, total) => progress.add('$done/$total'),
     );
@@ -74,7 +74,7 @@ void main() {
 
     final zip = ZipDecoder().decodeBytes(f.file.readAsBytesSync());
     expect(zip.files.map((e) => e.name), ['ski-2026-12-03.gpx', 'ski-2026-12-04.gpx', 'diagnostics.txt']);
-    expect(utf8.decode(zip.files.last.content), 'Ski Tracker diagnostics\nhello');
+    expect(utf8.decode(zip.files.last.content), 'Fall Line diagnostics\nhello');
 
     final gpx1 = XmlDocument.parse(utf8.decode(zip.files[0].content));
     expect(gpx1.findAllElements('trk'), hasLength(1));
