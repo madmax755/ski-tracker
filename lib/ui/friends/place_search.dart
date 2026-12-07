@@ -120,7 +120,7 @@ class _PlaceRow extends StatelessWidget {
       ),
       title: p.name,
       subtitle: kind,
-      value: p.distanceM == null ? null : friendDistance(p.distanceM!),
+      value: p.distanceM == null ? null : (p.distanceM! < 15 ? 'here' : friendDistance(p.distanceM!)),
       chevron: false,
       onTap: onTap,
     );

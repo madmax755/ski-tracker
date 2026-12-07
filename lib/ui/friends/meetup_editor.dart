@@ -316,7 +316,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
                     textCapitalization: TextCapitalization.sentences,
                     textInputAction: TextInputAction.done,
                     onChanged: (_) => _labelEdited = true,
-                    decoration: const InputDecoration(hintText: 'For example: Chalet 2000, bottom of Masse 1'),
+                    decoration: const InputDecoration(hintText: 'For example: Chalet 2000, bottom of Masse 1', counterText: ''),
                   ),
                   const SizedBox(height: Space.md),
                   SectionHeader('WHEN', trailing: time == null ? 'OPTIONAL' : 'AT ${formatTimeOfDay(time)}'),
@@ -330,7 +330,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
                         (_When.in30, 'In 30 min'),
                         (_When.in60, 'In 1 hour'),
                       ])
-                        ChoiceTile(
+                        ChoicePill(
                           label: text,
                           color: meetupColor,
                           selected: _when == w,
@@ -339,7 +339,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
                             _error = null;
                           }),
                         ),
-                      ChoiceTile(
+                      ChoicePill(
                         label: _when == _When.at && _at != null ? 'At ${formatTimeOfDay(_time(now)!)}' : 'Pick a time',
                         icon: Icons.schedule,
                         color: meetupColor,

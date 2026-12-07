@@ -283,7 +283,7 @@ class _StatusFormState extends State<_StatusForm> {
           runSpacing: Space.sm,
           children: [
             for (final (min, label) in const [(15, '15 min'), (30, '30 min'), (60, '1 hour'), (120, '2 hours'), (240, '4 hours')])
-              ChoiceTile(label: label, selected: _minutes == min, onTap: () => setState(() => _minutes = min)),
+              ChoicePill(label: label, selected: _minutes == min, onTap: () => setState(() => _minutes = min)),
           ],
         ),
         ErrorLine(_error),

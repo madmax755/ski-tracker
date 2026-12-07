@@ -79,6 +79,7 @@ class _MemberDetails extends StatelessWidget {
     final now = engine.serverNowMs;
     final pos = f.member.position;
     final rel = f.relative;
+    final dz = rel?.altitudeDiffM;
     final stats = f.member.stats;
     final today = dayKey(DateTime.now());
     final status = f.status;
@@ -91,8 +92,11 @@ class _MemberDetails extends StatelessWidget {
 
     final facts = <(IconData, String, String)>[
       if (rel != null) (Icons.near_me_outlined, 'From you', rel.awayWord),
-      if (rel?.altitudeText != null) (Icons.height, 'Height', _capital(rel!.altitudeText!)),
-      if (f.ageMs != null && pos != null) (Icons.schedule, 'Position from', formatAgo(f.ageMs!)),
+      if (dz != null)
+        dz.abs() < 10
+            ? (Icons.height, 'Height', 'Same as yours')
+            : (Icons.height, dz > 0 ? 'Above you' : 'Below you', '${formatMetres((dz.abs() / 10).round() * 10.0)} m'),
+      if (f.ageMs != null && pos != null) (Icons.schedule, 'Updated', formatAgo(f.ageMs!)),
       if (pos?.alt != null) (Icons.terrain, 'Altitude', '${formatMetres(pos!.alt!)} m'),
       if (f.isLive && (pos?.speed ?? 0) > 1) (Icons.speed, 'Speed', '${formatSpeed(pos!.speed!)} $speedUnit'),
       if (f.member.battery != null && pos != null)
@@ -151,7 +155,7 @@ class _MemberDetails extends StatelessWidget {
           StatGrid(
             size: StatSize.compact,
             tiles: [
-              StatTile(label: 'Runs', value: '${stats.runs ?? 0}', icon: Icons.downhill_skiing, color: AppColors.skiing, size: StatSize.compact),
+              StatTile(label: 'Runs', value: '${stats.runs ?? 0}', icon: Icons.downhill_skiing, size: StatSize.compact),
               StatTile(label: 'Vertical', value: formatMetres(stats.verticalM ?? 0), unit: 'm', icon: Icons.south_east, size: StatSize.compact),
               StatTile(label: 'Distance', value: formatDistance(stats.distanceM ?? 0), unit: distanceUnit, icon: Icons.straighten, size: StatSize.compact),
               StatTile(label: 'Top speed', value: formatSpeed(stats.topSpeed ?? 0), unit: speedUnit, icon: Icons.speed, size: StatSize.compact),
@@ -166,8 +170,6 @@ class _MemberDetails extends StatelessWidget {
     );
   }
 }
-
-String _capital(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
 String _firstName(String name) {
   final first = name.trim().split(RegExp(r'\s+')).first;

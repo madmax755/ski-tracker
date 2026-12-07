@@ -4,7 +4,7 @@ import '../theme.dart';
 import '../widgets.dart';
 
 /// The few friends-only pieces the shared design system has no part for: the
-/// member disc and a selectable chip. Everything else comes from `design/`.
+/// member disc, error line and fact rows. Everything else comes from `design/`.
 
 /// A small mono read-out line in the given size and colour: for codes,
 /// compass points and units, as on the other screens. Words go in [factText].
@@ -126,81 +126,6 @@ class FriendAvatar extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A glove-sized chip that is a choice: outlined, filled with its colour when
-/// chosen. (`Pill` is a state tag and never an action; the buttons do not
-/// carry a selected state.)
-class ChoiceTile extends StatelessWidget {
-  final String label;
-  final IconData? icon;
-  final bool selected;
-  final Color color;
-  final VoidCallback? onTap;
-  final String? semanticsHint;
-
-  const ChoiceTile({
-    super.key,
-    required this.label,
-    this.icon,
-    this.selected = false,
-    this.color = AppColors.accent,
-    this.onTap,
-    this.semanticsHint,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    final fg = selected ? AppColors.onBright : (enabled ? AppColors.text : AppColors.textFaint);
-    return Semantics(
-      button: true,
-      selected: selected,
-      enabled: enabled,
-      hint: semanticsHint,
-      child: AnimatedContainer(
-        duration: Motion.of(context, Motion.fast),
-        constraints: const BoxConstraints(minHeight: Sizes.tap),
-        decoration: BoxDecoration(
-          color: selected ? color : AppColors.surface,
-          borderRadius: BorderRadius.circular(Radii.md),
-          border: Border.all(color: selected ? color : AppColors.hairline, width: 1.2),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: onTap == null
-                ? null
-                : () {
-                    Haptics.tick();
-                    onTap!();
-                  },
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(icon == null ? 14 : 11, Space.sm, 14, Space.sm),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (icon != null) ...[
-                    Icon(icon, size: 20, color: selected ? AppColors.onBright : (enabled ? color : fg)),
-                    const SizedBox(width: 7),
-                  ],
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.body.copyWith(fontSize: 15, height: 1.2, fontWeight: FontWeight.w700, color: fg),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
       ),
     );

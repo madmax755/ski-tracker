@@ -134,7 +134,7 @@ class _Tag extends StatelessWidget {
         borderRadius: BorderRadius.circular(Radii.sm - 2),
         border: Border.all(color: AppColors.hairline),
       ),
-      child: Text(text, style: AppType.mono.copyWith(fontSize: 12, color: AppColors.text)),
+      child: Text(text, style: factText(size: 12, color: AppColors.text, weight: FontWeight.w700)),
     );
   }
 }

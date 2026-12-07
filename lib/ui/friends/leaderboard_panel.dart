@@ -5,6 +5,7 @@ import '../../core/friends/leaderboard.dart';
 import '../../core/friends/models.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'distance.dart';
 import 'kit.dart';
 
 extension LeaderboardMetricText on LeaderboardMetric {
@@ -100,17 +101,23 @@ class LeaderboardPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final m in leaderboardMetrics)
-                  Padding(
-                    padding: const EdgeInsets.only(right: Space.sm),
-                    child: ChoiceTile(label: m.label, icon: m.icon, selected: m == metric, onTap: () => onMetric(m)),
+          // All four in view: a row that scrolls hid the last one. Where one
+          // bar would shrink each label to a different size, they wrap.
+          LayoutBuilder(
+            builder: (context, box) => box.maxWidth >= 330 * MediaQuery.textScalerOf(context).scale(1)
+                ? SegmentedControl<LeaderboardMetric>(
+                    options: [for (final m in leaderboardMetrics) SegmentOption(value: m, label: m.label)],
+                    value: metric,
+                    onChanged: onMetric,
+                  )
+                : Wrap(
+                    spacing: Space.sm,
+                    runSpacing: Space.sm,
+                    children: [
+                      for (final m in leaderboardMetrics)
+                        ChoicePill(label: m.label, selected: m == metric, onTap: () => onMetric(m)),
+                    ],
                   ),
-              ],
-            ),
           ),
           const SizedBox(height: Space.md),
           if (entries.isEmpty)
@@ -168,9 +175,8 @@ class _Row extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: ReadoutScale(
-          child: LayoutBuilder(builder: (context, box) {
-            // On a narrow phone or with large text the name needs the room.
-            final gap = box.maxWidth >= 250 * MediaQuery.textScalerOf(context).scale(1) ? shownGap : null;
+          child: Builder(builder: (context) {
+            final gap = shownGap == null ? null : keepTogether('\u2212$shownGap${metric.unit.isEmpty ? '' : ' ${metric.unit}'}');
             return Row(
               children: [
                 SizedBox(
@@ -193,24 +199,38 @@ class _Row extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: AppType.body.copyWith(fontSize: 15, height: 1.2, fontWeight: FontWeight.w700)),
                           ),
-                          if (gap != null) ...[
-                            const SizedBox(width: Space.sm),
-                            Text('\u2212$gap', style: monoValue(size: 12.5, color: AppColors.textFaint, weight: FontWeight.w600)),
-                          ],
                           const SizedBox(width: Space.sm),
                           AnimatedNumber(
                             value: entry.value,
                             format: metric.format,
-                            style: AppType.readoutSm.copyWith(fontSize: 18, color: color),
+                            style: _valueStyle.copyWith(color: color),
                           ),
                           if (metric.unit.isNotEmpty) ...[
                             const SizedBox(width: 3),
-                            Text(metric.unit, style: AppType.unit.copyWith(fontSize: 12)),
+                            Text(metric.unit, style: _unitStyle),
                           ],
                         ],
                       ),
                       const SizedBox(height: 5),
-                      _Bar(share: share, color: isMe ? AppColors.accent : AppColors.textDim),
+                      // How far behind the leader, after the bar that shows it
+                      // and clear of the name. The slot is there on every row
+                      // so the bars share one length.
+                      Row(
+                        children: [
+                          Expanded(child: _Bar(share: share, color: isMe ? AppColors.accent : AppColors.textFaint)),
+                          SizedBox(
+                            width: 70,
+                            height: 15,
+                            child: gap == null
+                                ? null
+                                : FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerRight,
+                                    child: Text(gap, maxLines: 1, style: _gapStyle),
+                                  ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -222,6 +242,10 @@ class _Row extends StatelessWidget {
     );
   }
 }
+
+final _valueStyle = AppType.readoutSm.copyWith(fontSize: 18);
+final _unitStyle = AppType.unit.copyWith(fontSize: 12);
+final _gapStyle = factText(size: 12.5, weight: FontWeight.w600).copyWith(height: 1);
 
 /// A thin bar: this member's number as a share of the best one.
 class _Bar extends StatelessWidget {

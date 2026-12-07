@@ -94,12 +94,13 @@ class MeetupEta {
     }
   }
 
-  /// The line under it: why.
+  /// The line under it: why. The headline already says "about" where it is
+  /// an estimate; once is enough.
   String get detail => switch (tone) {
-        EtaTone.calm => 'About $text $how · on time',
-        EtaTone.tight => 'About $text $how · tight',
-        EtaTone.late => 'Leaving now, there about ${formatTimeOfDay(arrive)}',
-        null => timePassed ? 'Leaving now, there about ${formatTimeOfDay(arrive)}' : 'Leaving now, $how',
+        EtaTone.calm => '${_capital(text)} $how · on time',
+        EtaTone.tight => '${_capital(text)} $how · tight',
+        EtaTone.late => 'Leave now to be there at ${formatTimeOfDay(arrive)}',
+        null => timePassed ? 'Leave now to be there at ${formatTimeOfDay(arrive)}' : _capital(how),
       };
 
   /// Lifts on the way that close first, said plainly; null with none.
@@ -119,6 +120,8 @@ class MeetupEta {
         ?closingWarning,
       ].join(', ');
 }
+
+String _capital(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
 /// How long from ([lat], [lon]) to [meetup] by piste and lift, if there is
 /// a piste map to go by and a way on it; null otherwise. The same way the

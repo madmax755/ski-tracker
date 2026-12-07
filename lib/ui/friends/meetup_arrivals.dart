@@ -88,7 +88,8 @@ List<Arrival> arrivalsAt(MeetPoint meetup, Iterable<FriendView> views,
 
 /// The group on its way to the meet-up point: who is there and how far the
 /// others still have to go, each by the disc they have in the list and on
-/// the map.
+/// the map. My own way is said by the read-outs above it, so I am counted
+/// among those there but get no chip.
 class MeetupArrivals extends StatelessWidget {
   final List<Arrival> arrivals;
   const MeetupArrivals({super.key, required this.arrivals});
@@ -96,9 +97,13 @@ class MeetupArrivals extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final there = arrivals.where((a) => a.there).length;
+    final others = [
+      for (final a in arrivals)
+        if (!a.isMe) a,
+    ];
     final spoken = [
       there == 0 ? 'Nobody is there yet' : '$there there',
-      for (final a in arrivals)
+      for (final a in others)
         '${a.name}${a.stale ? ' (old position)' : ''}: ${a.there ? 'there' : friendDistance(a.distanceM)}'
             '${a.eta == null ? '' : ', about ${a.eta!.minutes} minutes${_late(a.eta!)}'}',
     ].join('. ');
@@ -122,7 +127,7 @@ class MeetupArrivals extends StatelessWidget {
           Wrap(
             spacing: 6,
             runSpacing: 6,
-            children: [for (final a in arrivals) _ArrivalChip(a)],
+            children: [for (final a in others) _ArrivalChip(a)],
           ),
         ],
       ),

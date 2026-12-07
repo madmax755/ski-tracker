@@ -244,7 +244,8 @@ void main() {
     final a = await makeFriendsApp(tester, server: FakeFriendServer(members: bigCrew(), meetup: crewMeetup()));
     final engine = a.engine;
 
-    Widget map({String? selected, double zoom = 14, LatLng centre = const LatLng(45.3235, 6.5420)}) => Scaffold(
+    Widget map({String? selected, double zoom = 14, LatLng centre = const LatLng(45.3235, 6.5420), EdgeInsets keepClear = EdgeInsets.zero}) =>
+        Scaffold(
           body: FlutterMap(
             key: ValueKey('$zoom $centre'),
             options: MapOptions(initialCenter: centre, initialZoom: zoom),
@@ -265,6 +266,7 @@ void main() {
                 myAltitude: myAlt,
                 statusOf: engine.statusOf,
                 onTap: (_) {},
+                keepClear: keepClear,
               ),
             ],
           ),
@@ -276,6 +278,10 @@ void main() {
     await shot(tester, 'map_friends_selected');
     await pumpShot(tester, map(selected: 'jo', zoom: 16, centre: const LatLng(45.3320, 6.5560)));
     await shot(tester, 'map_friends_crowd');
+    // The crowd low on the screen, a legend under it: the label goes above.
+    await pumpShot(tester,
+        map(selected: 'jo', zoom: 16, centre: const LatLng(45.3345, 6.5560), keepClear: const EdgeInsets.only(bottom: 160)));
+    await shot(tester, 'map_friends_crowd_low');
   }, skip: skipShots != null);
 
   group('meet-up: will I make it', () {

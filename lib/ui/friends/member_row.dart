@@ -121,8 +121,7 @@ class FriendRow extends StatelessWidget {
                   f.activityPhrase,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppType.body.copyWith(
-                      fontSize: 15, height: 1.25, fontWeight: FontWeight.w700, color: f.where == null ? f.color : AppColors.text),
+                  style: AppType.body.copyWith(fontSize: 15, height: 1.25, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -136,12 +135,10 @@ class FriendRow extends StatelessWidget {
           headline = Text('No position shared yet', style: AppType.caption.copyWith(fontSize: 15, height: 1.25));
       }
 
-      final alt = f.member.position?.alt;
       final meta = <String>[
         if (!live && f.where != null) 'near ${f.where!.text}',
         if (!wide && rel != null) rel.distanceM < 15 ? 'right here' : keepTogether('${rel.away} ${rel.compass}'),
         if (live && age != null) keepTogether(formatAgo(age)),
-        if (live && f.where == null && alt != null) '${formatMetres(alt)} m',
       ];
 
       return Opacity(
@@ -167,9 +164,10 @@ class FriendRow extends StatelessWidget {
                         Row(
                           children: [
                             Flexible(
+                              // Two lines before a long name is cut.
                               child: Text(
                                 f.name,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppType.heading.copyWith(
                                     height: 1.2, fontWeight: FontWeight.w800, color: live ? AppColors.text : AppColors.textDim),

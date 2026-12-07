@@ -185,7 +185,7 @@ class MePanel extends StatelessWidget {
                           for (final p in statusPresets)
                             Padding(
                               padding: const EdgeInsets.only(right: Space.sm),
-                              child: ChoiceTile(
+                              child: ChoicePill(
                                 label: p.text,
                                 icon: p.icon,
                                 selected: current == p.text,
@@ -193,7 +193,7 @@ class MePanel extends StatelessWidget {
                                 semanticsHint: 'Tells the group for ${p.ttl.inMinutes} minutes',
                               ),
                             ),
-                          ChoiceTile(
+                          ChoicePill(
                             label: 'Custom',
                             icon: Icons.edit,
                             selected: current != null && !statusPresets.any((p) => p.text == current),

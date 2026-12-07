@@ -54,31 +54,31 @@ void main() {
       expect(calm.tone, EtaTone.calm);
       expect(calm.leaveBy, DateTime(2026, 2, 10, 16, 35));
       expect(calm.headline, 'Leave by 16:35');
-      expect(calm.detail, 'About 25 min by piste and lift · on time');
+      expect(calm.detail, '25 min by piste and lift · on time');
 
       // Six minutes to spare on 25: less than the quarter the estimate may be off.
       final tight = eta(meetInMin: 31);
       expect(tight.tone, EtaTone.tight);
       expect(tight.headline, 'Leave by 16:06');
-      expect(tight.detail, 'About 25 min by piste and lift · tight');
+      expect(tight.detail, '25 min by piste and lift · tight');
       expect(eta(meetInMin: 26).headline, 'Leave now');
 
       final late = eta(meetInMin: 15);
       expect(late.tone, EtaTone.late);
       expect(late.headline, 'About 10 min late');
-      expect(late.detail, 'Leaving now, there about 16:25');
+      expect(late.detail, 'Leave now to be there at 16:25');
 
       final none = eta();
       expect(none.tone, isNull);
       expect(none.leaveBy, isNull);
       expect(none.headline, 'About 25 min to get there');
-      expect(none.detail, 'Leaving now, by piste and lift');
+      expect(none.detail, 'By piste and lift');
 
       // The time has come and gone: no "leave by" in the past.
       final passed = eta(meetInMin: -5);
       expect(passed.tone, isNull);
       expect(passed.leaveBy, isNull);
-      expect(passed.detail, 'Leaving now, there about 16:25');
+      expect(passed.detail, 'Leave now to be there at 16:25');
     });
 
     test('how: lifts, skis or feet', () {
@@ -123,7 +123,7 @@ void main() {
     testWidgets('answers "will I make it" when there is a way', (tester) async {
       await pump(tester, panel(e: eta(meetInMin: 60)));
       expect(find.text('Leave by 16:35'), findsOneWidget);
-      expect(find.text('About 25 min by piste and lift · on time'), findsOneWidget);
+      expect(find.text('25 min by piste and lift · on time'), findsOneWidget);
       expect(find.textContaining('Roc\u00A01\u00A0gondola', findRichText: true), findsOneWidget);
       expect(find.textContaining('Biolley', findRichText: true), findsOneWidget);
       // The straight-line distance stays, as before.
@@ -135,9 +135,9 @@ void main() {
       Color colorOf(String text) => tester.widget<Text>(find.text(text)).style!.color!;
       await pump(tester, panel(e: eta(meetInMin: 15)));
       expect(find.text('About 10 min late'), findsOneWidget);
-      expect(colorOf('Leaving now, there about 16:25'), etaColor(EtaTone.late));
+      expect(colorOf('Leave now to be there at 16:25'), etaColor(EtaTone.late));
       await pump(tester, panel(e: eta(meetInMin: 31)));
-      expect(colorOf('About 25 min by piste and lift · tight'), etaColor(EtaTone.tight));
+      expect(colorOf('25 min by piste and lift · tight'), etaColor(EtaTone.tight));
       await pump(tester, panel(e: eta(meetInMin: 60, late: const [LateLift(_roc, '16:20')])));
       expect(find.text('Roc 1 closes 16:20, before you would reach it'), findsOneWidget);
     });
@@ -159,9 +159,10 @@ void main() {
         const Arrival(name: 'Tom', initials: 'TB', color: AppColors.idle, distanceM: 2400, stale: true),
       ];
       await pump(tester, panel(e: eta(meetInMin: 60), arrivals: arrivals));
-      expect(find.textContaining('25\u00A0min', findRichText: true), findsNWidgets(2));
+      // Mine is said by the verdict above: the chips are the others'.
+      expect(find.textContaining('25\u00A0min', findRichText: true), findsOneWidget);
       expect(
-          find.bySemanticsLabel(RegExp('You: 1.8 km, about 25 minutes. Priya: 1.9 km, about 25 minutes, late. '
+          find.bySemanticsLabel(RegExp('Nobody is there yet. Priya: 1.9 km, about 25 minutes, late. '
               'Tom \\(old position\\): 2.4 km')),
           findsOneWidget);
     });
@@ -208,8 +209,9 @@ void main() {
       expect(find.textContaining('Leave by'), findsOneWidget);
       expect(find.textContaining('on time'), findsOneWidget);
       expect(find.textContaining('Roc\u00A01\u00A0gondola', findRichText: true), findsOneWidget);
-      // Times for the live ones, none for Tom's old position.
-      expect(find.textContaining(RegExp('km · \\d+\u00A0min'), findRichText: true), findsNWidgets(3));
+      // Times for the live ones (mine is the verdict), none for Tom's old
+      // position.
+      expect(find.textContaining(RegExp('km · \\d+\u00A0min'), findRichText: true), findsNWidgets(2));
     });
 
     testWidgets('without the piste map: distances only, no made-up time', (tester) async {

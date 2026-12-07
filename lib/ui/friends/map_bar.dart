@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'friend_map_layers.dart';
 import 'friend_view.dart';
+import 'kit.dart';
 
 /// What the group's connection has to say on the map, when it is not simply
 /// live.
@@ -143,6 +144,32 @@ String _short(int ms) {
   return h < 48 ? '$h h' : '${h ~/ 24} d';
 }
 
+TextStyle _detailStyle(Color color, FontWeight weight) => factText(size: 13, color: color, weight: weight).copyWith(height: 1.15);
+
+/// "370 m" as the list shows a distance: the figure in the text colour, the
+/// unit smaller and dim.
+class _Figure extends StatelessWidget {
+  final String text;
+  const _Figure(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final cut = text.indexOf(' ');
+    return Text.rich(
+      TextSpan(
+        text: cut < 0 ? text : text.substring(0, cut),
+        children: [
+          if (cut >= 0)
+            TextSpan(text: ' ${text.substring(cut + 1)}', style: _detailStyle(AppColors.textDim, FontWeight.w600).copyWith(fontSize: 11.5)),
+        ],
+      ),
+      maxLines: 1,
+      softWrap: false,
+      style: _detailStyle(AppColors.text, FontWeight.w700),
+    );
+  }
+}
+
 String _firstName(String name) {
   final first = name.trim().split(RegExp(r'\s+')).first;
   return first.isEmpty ? name : first;
@@ -218,10 +245,12 @@ class _FriendChip extends StatelessWidget {
     final f = friend;
     // Live: how far away (the thing to know before going there). Old: how
     // old, as in the Friends tab. Never shared: nothing to add.
+    // An age says "ago": a bare "12 min" in the distance's slot reads as a
+    // time to get there.
     final rel = f.relative;
     final String? detail = switch (f.freshness) {
       Freshness.live => rel == null ? null : (rel.distanceM < 15 ? 'here' : rel.away),
-      Freshness.stale => _short(f.ageMs ?? 0),
+      Freshness.stale => '${_short(f.ageMs ?? 0)} ago',
       Freshness.never => null,
     };
     return _Chip(
@@ -252,11 +281,9 @@ class _FriendChip extends StatelessWidget {
           ),
           if (detail != null) ...[
             const SizedBox(width: 6),
-            if (!f.isLive) ...[
-              const Icon(Icons.schedule, size: 12, color: AppColors.textDim),
-              const SizedBox(width: 2),
-            ],
-            Text(detail, style: AppType.mono.copyWith(fontSize: 12, height: 1.15)),
+            f.isLive
+                ? _Figure(detail)
+                : Text(keepTogether(detail), style: _detailStyle(AppColors.textDim, FontWeight.w600)),
           ],
         ],
       ),
@@ -303,8 +330,8 @@ class _MeetupChip extends StatelessWidget {
             const SizedBox(width: 6),
             // The countdown is the point of the chip: never cut.
             Text(
-              _countdown(time, now),
-              style: AppType.mono.copyWith(fontSize: 12, height: 1.15, fontWeight: FontWeight.w700, color: meetupColor),
+              keepTogether(_countdown(time, now)),
+              style: _detailStyle(meetupColor, FontWeight.w700),
             ),
           ],
         ],
@@ -313,8 +340,9 @@ class _MeetupChip extends StatelessWidget {
   }
 }
 
-/// "25 min", "1 h 10", "now", "10 min ago".
+/// "in 25 min", "in 1 h 10", "now", "10 min ago": "in" kept, as a bare "25
+/// min" beside a place reads as how far it is.
 String _countdown(DateTime time, DateTime now) {
   final text = formatUntil(time, now);
-  return text.startsWith('in ') ? text.substring(3) : text;
+  return text.endsWith(' min') && text.contains(' h ') ? text.substring(0, text.length - 4) : text;
 }
