@@ -16,7 +16,7 @@ test('member lists say what the server can do', async (t) => {
   t.after(() => ctx.app.stop());
   const g = await createAndJoin(ctx);
   const list = await g.members();
-  assert.deepEqual(list.json.features, ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone']);
+  assert.deepEqual(list.json.features, ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone', 'liftspeeds']);
   assert.deepEqual(list.json.features, FEATURES);
   assert.equal(list.json.meetup, null);
   assert.equal(list.json.members[0].stats, null);
@@ -643,4 +643,47 @@ test('the day summary on its own: stored without a position, validated, for memb
   assert.equal((await g.as(g.created, 'PUT', '/stats', { stats: { day: 'today' } })).status, 400);
   assert.equal((await g.as(g.created, 'GET', '/stats')).status, 405);
   assert.ok((await g.members()).json.features.includes('statsalone'));
+});
+
+test('lift speeds: rides are added per lift and read back as the median, by any group', async (t) => {
+  const ctx = await startApp();
+  t.after(() => ctx.app.stop());
+  const a = await createAndJoin(ctx);
+  const b = await createAndJoin(ctx);
+  const add = (g, rides) => g.as(g.created, 'POST', '/liftspeeds', { rides });
+  const read = (g, q = '') => ctx.call('GET', `/api/groups/${g.code}/liftspeeds${q}`, { token: g.token });
+
+  assert.deepEqual((await read(a)).json.lifts, []);
+  const first = await add(a, [{ id: 101, v: 4.9 }, { id: 101, v: 5.1 }, { id: 202, v: 2.44 }]);
+  assert.equal(first.status, 200);
+  assert.equal(first.json.accepted, 3);
+  // Nonsense is left out, not an error: a speed no lift runs at, no id.
+  assert.equal((await add(b, [{ id: 101, v: 5.6 }, { id: 101, v: 40 }, { id: 'x', v: 3 }, { v: 3 }, null])).json.accepted, 1);
+  const all = await read(b);
+  assert.deepEqual(all.json.lifts.sort((x, y) => x[0] - y[0]), [[101, 5.1, 3], [202, 2.44, 1]]);
+
+  // Only what changed since.
+  ctx.clock.now += 60_000;
+  await add(a, [{ id: 202, v: 2.5 }]);
+  assert.deepEqual((await read(a, `?since=${all.json.serverTime}`)).json.lifts, [[202, 2.47, 2]]);
+
+  // No more than the newest 30 are kept for a lift.
+  ctx.clock.now += 11 * MIN;
+  await add(a, Array.from({ length: 40 }, () => ({ id: 303, v: 6 })));
+  assert.equal((await read(a)).json.lifts.find((l) => l[0] === 303)[2], 30);
+
+  assert.equal((await add(a, { id: 1, v: 3 })).status, 400);
+  assert.equal((await ctx.call('GET', `/api/groups/${a.code}/liftspeeds`, { token: 'wrong' })).status, 403);
+  assert.equal((await a.as(a.created, 'GET', '/liftspeeds')).status, 405);
+});
+
+test('lift speeds survive a restart', async (t) => {
+  const ctx = await startApp();
+  const g = await createAndJoin(ctx);
+  await g.as(g.created, 'POST', '/liftspeeds', { rides: [{ id: 7, v: 3.2 }] });
+  await ctx.app.stop();
+  const again = await startApp({ dataDir: ctx.dataDir });
+  t.after(() => again.app.stop());
+  const r = await again.call('GET', `/api/groups/${g.code}/liftspeeds`, { token: g.token });
+  assert.deepEqual(r.json.lifts, [[7, 3.2, 1]]);
 });

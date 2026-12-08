@@ -411,3 +411,16 @@ only about 2 requests/s.
 ## Infrastructure and deploys
 
 How the service is hosted on server1, how to deploy it, and how GitHub Actions does it automatically: [README-infra.md](README-infra.md).
+
+### Lift speeds (feature `liftspeeds`)
+
+How fast each lift runs, learned from recorded rides. Kept per lift (the OpenStreetMap way id of its
+line), not per member or group: the newest 30 measurements of every lift, in `state.json` under `lifts`.
+
+`POST /api/groups/{code}/members/{id}/liftspeeds` (group token and member secret) with
+`{"rides":[{"id":123456,"v":4.85}]}`: up to 60 rides, `v` in m/s along the line while the lift ran
+(0.5–15; others are skipped). `200 {"ok":true,"accepted":1}`. 10 posts per member in 10 minutes.
+
+`GET /api/groups/{code}/liftspeeds?since={serverTime}` (group token) answers
+`{"serverTime":...,"lifts":[[id, median m/s, measurements], ...]}`: every lift, or with `since` only
+those that got a measurement after that server time.

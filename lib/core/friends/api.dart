@@ -90,6 +90,16 @@ abstract class FriendsApiV2 implements FriendsApi {
   Future<MembersSnapshot> putStats(GroupCredentials c, SharedDayStats stats);
 }
 
+/// Lift speeds learned from recorded rides, kept by the server per lift.
+abstract class LiftSpeedApi {
+  /// Send rides: each the lift's way id and metres per second along it.
+  Future<void> postLiftSpeeds(GroupCredentials c, List<({int wayId, double speed})> rides);
+
+  /// By way id the speed over everyone's rides and their number; only the
+  /// lifts changed since [since] (the server's clock of an earlier answer).
+  Future<({int serverTime, Map<int, ({double v, int n})> lifts})> getLiftSpeeds(GroupCredentials c, {int since = 0});
+}
+
 String normaliseServerUrl(String url) {
   var u = url.trim();
   if (u.isEmpty) return u;
@@ -100,7 +110,7 @@ String normaliseServerUrl(String url) {
   return u;
 }
 
-class HttpFriendsApi implements FriendsApiV2 {
+class HttpFriendsApi implements FriendsApiV2, LiftSpeedApi {
   final http.Client _client;
   final Duration timeout;
   final String userAgent;
@@ -249,6 +259,32 @@ class HttpFriendsApi implements FriendsApiV2 {
   @override
   Future<void> leave(GroupCredentials c) async {
     await _send('DELETE', _memberUrl(c), groupToken: c.groupToken, memberSecret: c.memberSecret);
+  }
+
+  @override
+  Future<void> postLiftSpeeds(GroupCredentials c, List<({int wayId, double speed})> rides) async {
+    await _send('POST', '${_memberUrl(c)}/liftspeeds',
+        body: {
+          'rides': [for (final r in rides) {'id': r.wayId, 'v': (r.speed * 100).round() / 100}],
+        },
+        groupToken: c.groupToken,
+        memberSecret: c.memberSecret);
+  }
+
+  @override
+  Future<({int serverTime, Map<int, ({double v, int n})> lifts})> getLiftSpeeds(GroupCredentials c, {int since = 0}) async {
+    final j = await _send('GET', '${_groupUrl(c)}/liftspeeds${since > 0 ? '?since=$since' : ''}', groupToken: c.groupToken);
+    final out = <int, ({double v, int n})>{};
+    final l = j['lifts'];
+    if (l is List) {
+      for (final x in l) {
+        if (x is List && x.length >= 3 && x[0] is int && x[1] is num && x[2] is num) {
+          out[x[0] as int] = (v: (x[1] as num).toDouble(), n: (x[2] as num).toInt());
+        }
+      }
+    }
+    final t = j['serverTime'];
+    return (serverTime: t is num ? t.toInt() : 0, lifts: out);
   }
 
   void close() => _client.close();

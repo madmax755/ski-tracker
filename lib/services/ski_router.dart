@@ -71,7 +71,7 @@ class SkiRoutes extends ChangeNotifier {
       SlopeBoard? board, int? nowMinutes, Object profile) {
     String r(double v) => (v * 5000).round().toString();
     return [
-      identityHashCode(graph), r(fromLat), r(fromLon), r(toLat), r(toLon), onLift, pace.hashCode, //
+      identityHashCode(graph), r(fromLat), r(fromLon), r(toLat), r(toLon), onLift, pace.hashCode, identityHashCode(learnedLiftSpeeds), //
       identityHashCode(board), nowMinutes == null ? '' : nowMinutes ~/ 5, profile,
     ].join('|');
   }

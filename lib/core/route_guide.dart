@@ -102,7 +102,7 @@ List<RouteStep> buildSteps(SkiRoute route) {
     var wait = 0.0;
     if (w != null && (kind == StepKind.lift || kind == StepKind.liftDown)) {
       // Riding already (the start was on the lift): no wait.
-      wait = (l.seconds - l.lengthM / liftSpeed(w.detail)).clamp(0.0, liftBoardS(w.detail) + rideDownExtraS);
+      wait = (l.seconds - l.lengthM / liftSpeedOf(w)).clamp(0.0, liftBoardS(w.detail) + rideDownExtraS);
     }
     raw.add(
       RouteStep(

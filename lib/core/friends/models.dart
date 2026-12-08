@@ -259,6 +259,9 @@ abstract final class ServerFeature {
 
   /// The day's numbers can be sent without a position.
   static const statsAlone = 'statsalone';
+
+  /// Lift speeds learned from everyone's rides.
+  static const liftSpeeds = 'liftspeeds';
 }
 
 /// A group member as returned by the server.

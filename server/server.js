@@ -45,6 +45,12 @@ const DEFAULTS = {
   rateStatus: [30, 10 * MIN],
   rateGroupName: [20, 10 * MIN],
   rateStatsAlone: [30, 10 * MIN],
+  rateLiftSpeeds: [10, 10 * MIN],
+  // Lift speeds learned from recorded rides: for every lift (OpenStreetMap
+  // way id) the newest measurements, whoever sent them.
+  maxLifts: 50000,
+  maxLiftSamples: 30,
+  maxLiftRides: 60, // rides per POST
   // Meet-up point: one per group, gone a few hours after it was set.
   maxLabelLen: 40,
   meetupTtlMs: 3 * HOUR,
@@ -71,7 +77,7 @@ const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const STATES = new Set(['idle', 'skiing', 'lift', 'unknown']);
 // Sent with every member list so a client can tell what this server can do
 // (a server from before this list existed sends none).
-const FEATURES = ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone'];
+const FEATURES = ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone', 'liftspeeds'];
 
 function randomCode(len = 8) {
   const bytes = crypto.randomBytes(len);
@@ -272,6 +278,7 @@ class Store {
   constructor(cfg) {
     this.cfg = cfg;
     this.groups = new Map(); // code -> group
+    this.lifts = new Map(); // way id -> { at, v: [m/s, newest last] }
     this.dirty = false;
   }
 
@@ -298,6 +305,12 @@ class Store {
       return 0;
     }
     if (!data || !Array.isArray(data.groups)) return 0;
+    // Absent in snapshots written before lift speeds were learned.
+    for (const l of Array.isArray(data.lifts) ? data.lifts : []) {
+      if (!Array.isArray(l) || l.length < 3 || !Number.isSafeInteger(l[0]) || !Number.isFinite(l[1])) continue;
+      const v = l.slice(2).filter((x) => typeof x === 'number' && x >= 0.5 && x <= 15).slice(-this.cfg.maxLiftSamples);
+      if (v.length) this.lifts.set(l[0], { at: l[1], v });
+    }
     for (const g of data.groups) {
       if (!g || typeof g.code !== 'string' || typeof g.tokenHash !== 'string') continue;
       const group = {
@@ -348,7 +361,9 @@ class Store {
     }
     // Still version 1: everything added since is optional, so the previous
     // server can load this file too (it ignores what it does not know).
-    return JSON.stringify({ version: 1, savedAt: this.cfg.now(), groups });
+    const lifts = [];
+    for (const [id, l] of this.lifts) lifts.push([id, l.at, ...l.v]);
+    return JSON.stringify({ version: 1, savedAt: this.cfg.now(), groups, lifts });
   }
 
   /** Atomic snapshot: write temp file, fsync, rename over the old one. */
@@ -1207,6 +1222,53 @@ function createApp(options = {}) {
     return [200, { ok: true, ...membersPayload(group) }];
   }
 
+  /**
+   * Speeds of lifts as measured on a member's recorded rides: the way id
+   * of the lift and metres per second along its line, nothing else. Kept
+   * per lift, not per member or group.
+   */
+  async function handleLiftSpeedsAdd(req, ip, rawCode, memberId) {
+    const group = requireGroup(req, ip, rawCode);
+    const member = requireMember(req, ip, group, memberId);
+    memberRate('liftspeeds', group, member, cfg.rateLiftSpeeds);
+    const body = await readBody(req);
+    if (!Array.isArray(body.rides) || body.rides.length > cfg.maxLiftRides) {
+      throw new HttpError(400, 'bad_rides', `rides must be a list of at most ${cfg.maxLiftRides}`);
+    }
+    const now = cfg.now();
+    let accepted = 0;
+    for (const r of body.rides) {
+      if (!r || !Number.isSafeInteger(r.id) || r.id <= 0 || !num(r.v, 0.5, 15)) continue;
+      let lift = store.lifts.get(r.id);
+      if (!lift) {
+        if (store.lifts.size >= cfg.maxLifts) continue;
+        lift = { at: now, v: [] };
+        store.lifts.set(r.id, lift);
+      }
+      lift.v.push(Math.round(r.v * 100) / 100);
+      if (lift.v.length > cfg.maxLiftSamples) lift.v.splice(0, lift.v.length - cfg.maxLiftSamples);
+      lift.at = now;
+      accepted++;
+    }
+    if (accepted) store.dirty = true;
+    return [200, { ok: true, accepted }];
+  }
+
+  /** Every lift's learned speed (the median of its measurements), or those changed since `since`. */
+  function handleLiftSpeeds(req, ip, rawCode, url) {
+    requireGroup(req, ip, rawCode);
+    const since = Number(url.searchParams.get('since')) || 0;
+    const lifts = [];
+    for (const [id, l] of store.lifts) {
+      if (l.at <= since) continue;
+      const sorted = [...l.v].sort((a, b) => a - b);
+      const mid = sorted.length >> 1;
+      const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      lifts.push([id, Math.round(median * 100) / 100, sorted.length]);
+    }
+    return [200, { serverTime: cfg.now(), lifts }];
+  }
+
   /** Any member may rename the group; everyone sees it in their next member list. */
   async function handleGroupName(req, ip, rawCode, memberId) {
     const group = requireGroup(req, ip, rawCode);
@@ -1274,6 +1336,14 @@ function createApp(options = {}) {
       if (parts.length === 4 && parts[3] === 'members') {
         if (method !== 'GET') throw new HttpError(405, 'method_not_allowed');
         return handleMembers(req, ip, parts[2], url);
+      }
+      if (parts.length === 4 && parts[3] === 'liftspeeds') {
+        if (method !== 'GET') throw new HttpError(405, 'method_not_allowed');
+        return handleLiftSpeeds(req, ip, parts[2], url);
+      }
+      if (parts.length === 6 && parts[3] === 'members' && parts[5] === 'liftspeeds') {
+        if (method !== 'POST') throw new HttpError(405, 'method_not_allowed');
+        return handleLiftSpeedsAdd(req, ip, parts[2], parts[4]);
       }
       if (parts.length === 5 && parts[3] === 'members') {
         if (method === 'DELETE') return handleLeave(req, ip, parts[2], parts[4]);
