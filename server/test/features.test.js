@@ -16,7 +16,7 @@ test('member lists say what the server can do', async (t) => {
   t.after(() => ctx.app.stop());
   const g = await createAndJoin(ctx);
   const list = await g.members();
-  assert.deepEqual(list.json.features, ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname']);
+  assert.deepEqual(list.json.features, ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone']);
   assert.deepEqual(list.json.features, FEATURES);
   assert.equal(list.json.meetup, null);
   assert.equal(list.json.members[0].stats, null);
@@ -628,4 +628,19 @@ test('short-lived data does not keep an idle group alive for ever', async (t) =>
     ctx.app.purge();
   }
   assert.equal(ctx.app.store.groups.size, 0);
+});
+
+test('the day summary on its own: stored without a position, validated, for members only', async (t) => {
+  const ctx = await startApp();
+  t.after(() => ctx.app.stop());
+  const g = await createAndJoin(ctx);
+  const put = await g.as(g.created, 'PUT', '/stats', { stats: stats() });
+  assert.equal(put.status, 200);
+  const me = put.json.members.find((m) => m.id === g.created.memberId);
+  assert.deepEqual([me.position, me.stats.runs], [null, 7]);
+  assert.equal((await g.members()).json.members.find((m) => m.id === g.created.memberId).stats.runs, 7);
+  assert.equal((await g.as(g.created, 'PUT', '/stats', {})).status, 400);
+  assert.equal((await g.as(g.created, 'PUT', '/stats', { stats: { day: 'today' } })).status, 400);
+  assert.equal((await g.as(g.created, 'GET', '/stats')).status, 405);
+  assert.ok((await g.members()).json.features.includes('statsalone'));
 });

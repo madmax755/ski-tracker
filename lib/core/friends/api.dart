@@ -85,6 +85,9 @@ abstract class FriendsApiV2 implements FriendsApi {
 
   /// Rename the group (any member may). Everyone sees it on their next sync.
   Future<MembersSnapshot> renameGroup(GroupCredentials c, String name);
+
+  /// Our day's numbers on their own, without a position (not recording).
+  Future<MembersSnapshot> putStats(GroupCredentials c, SharedDayStats stats);
 }
 
 String normaliseServerUrl(String url) {
@@ -233,6 +236,10 @@ class HttpFriendsApi implements FriendsApiV2 {
   @override
   Future<MembersSnapshot> renameGroup(GroupCredentials c, String name) =>
       _asMember('PUT', c, '/groupname', {'groupName': name.trim()});
+
+  @override
+  Future<MembersSnapshot> putStats(GroupCredentials c, SharedDayStats stats) =>
+      _asMember('PUT', c, '/stats', {'stats': stats.toJson()});
 
   @override
   Future<void> rename(GroupCredentials c, String name) async {

@@ -128,6 +128,9 @@ class FakeFriendServer implements FriendsApiV2 {
   }
 
   @override
+  Future<MembersSnapshot> putStats(GroupCredentials c, SharedDayStats stats) async => _snap();
+
+  @override
   Future<MembersSnapshot> renameGroup(GroupCredentials c, String name) async {
     _act(ServerFeature.groupName);
     groupName = name.trim();
