@@ -49,6 +49,9 @@ sense.
 - Video (30 s or less): open the app → press Start → the in-app "Your location" disclosure →
   Continue → system prompt → recording screen with the ongoing notification → Settings checklist →
   "Allow location all the time".
+  Recorded take (Android 14 emulator, mock GPS at Les Menuires, 24 s, 720x1600):
+  `/workspace/ski-tracker-dist/store/play-location-video.mp4` (not in the repo). Google needs a link,
+  so upload it as an unlisted YouTube video and paste the URL here.
 
 ## App content → Foreground service
 Type: location. "Continuous GPS recording of a ski day, started by the user with the Start button

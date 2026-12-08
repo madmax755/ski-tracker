@@ -1,8 +1,8 @@
 name: Publish iOS source
 
 # Publish an already-cut GitHub Release's unsigned IPA to the SideStore source
-# on server1, without rebuilding. Tag releases also do this automatically from
-# the Build workflow after the macOS job finishes.
+# on server1, without rebuilding. The "iOS release" workflow does this
+# automatically after it attaches the IPA to the Release.
 on:
   workflow_dispatch:
     inputs:

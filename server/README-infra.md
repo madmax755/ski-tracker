@@ -28,7 +28,7 @@ Public URL: `https://ski-tracker.maxkendall.com` (Cloudflare-proxied HTTPS).
 
 A push to **`main`** that changes anything under `server/` (or `.github/workflows/deploy-server.yml`) runs the **Deploy server** workflow: it tests the server on server1, then deploys. You can also use *Actions → Deploy server → Run workflow* and pick a branch.
 
-A green push to a `claude/**` branch is merged into `main` by the **Build** workflow using `GITHUB_TOKEN`. That merge push does **not** start Deploy server (GitHub does not run workflows for `GITHUB_TOKEN` pushes or tags). If the branch also changed `server/`, the same Build run deploys after the merge succeeds, so the server still updates. Direct (human or PAT) pushes to `main` are unchanged and still use this workflow.
+A green push to a `claude/**` branch is merged into `main` by the **Tests** workflow using `GITHUB_TOKEN` (since 8 Dec 2026; the Build workflow did this before). That merge push does **not** start Deploy server (GitHub does not run workflows for `GITHUB_TOKEN` pushes or tags). If the branch also changed `server/`, the same Tests run deploys after the merge succeeds, so the server still updates. Direct (human or PAT) pushes to `main` are unchanged and still use this workflow.
 
 The job runs on a **repo-scoped self-hosted runner** on server1. It never opens SSH to the internet and there is no deploy key or Tailscale key in GitHub secrets. The runner user can only `sudo /usr/local/sbin/ski-tracker-deploy` (see `/etc/sudoers.d/ski-tracker-deploy`).
 
@@ -97,11 +97,13 @@ Node service:
 | nginx | `location /ios/` and `location = /ios/source.json` on the existing vhost (CORS enabled; `source.json` cached 60s) |
 | Publisher | `tool/publish-ios-source.py` (run by the self-hosted runner; no sudo) |
 
-A Build that publishes a Release (an automatic release from `main` after a green app change,
-a version tag, or *Run workflow* with a tag) builds the IPA on GitHub's macOS runner, then the
-`server1-ski-tracker` runner publishes it and updates `source.json`, keeping the last five
-versions. To publish an already-cut Release without rebuilding, run **Publish iOS
-source** and pass the tag (for example `v1.0.4`).
+When a Build publishes a Release (a manual *Run workflow*, with the tag blank for the next
+patch version or set to a specific one, or a GitHub Release published by hand), its **Start iOS build** job starts the separate
+**iOS release** workflow. That workflow builds the IPA on GitHub's macOS runner, attaches it to
+the Release, and then the `server1-ski-tracker` runner publishes it and updates `source.json`,
+keeping the last five versions. See "When the iOS IPA is built" below. To publish an already-cut
+Release's IPA to the feed again without rebuilding, run **Publish iOS source** and pass the tag
+(for example `v1.0.4`).
 
 The directory is writable only by `ski-tracker-gha`. Do not point `/ios/` at `/opt/ski-tracker-server`.
 
@@ -109,11 +111,84 @@ The directory is writable only by `ski-tracker-gha`. Do not point `/ios/` at `/o
 
 | Job | Where | Labels |
 |------|--------|--------|
-| Android tests + APK, server tests | `action-runner` (100.92.207.53), user `ski-tracker-runner` | `self-hosted`, `ski-tracker-linux` |
-| iOS unsigned IPA | GitHub-hosted `macos-latest` | (GitHub-hosted) |
+| Android tests + APK, server tests | `action-runner` (100.92.207.53), user `ski-tracker-runner`, two runners: `ski-tracker-linux-1` and `ski-tracker-linux-2` | `self-hosted`, `Linux`, `X64`, `ski-tracker-linux` |
+| iOS unsigned IPA (separate **iOS release** workflow) | GitHub-hosted `macos-latest` | (GitHub-hosted) |
 | Deploy server, publish SideStore source | `server1`, user `ski-tracker-gha` | `self-hosted`, `server1`, `ski-tracker` |
 
 The action-runner box also hosts the Sterling (DealerOS) and Groundwork runners; do not change those. The ski-tracker runners are a separate user and separate directories under `/home/ski-tracker-runner`. Flutter 3.50.2, JDK 21 and the Android SDK live in `/opt/ski-tracker-ci` and are shared by the two `ski-tracker-linux` runners, with `PUB_CACHE` and `GRADLE_USER_HOME` there too so later builds stay warm.
+
+### Runner layout (checked 7 Dec 2026)
+
+| Runner | Host | Directory | systemd unit | Labels |
+|--------|------|-----------|--------------|--------|
+| `ski-tracker-linux-1` | `action-runner` (10 vCPU, 10 GB RAM) | `/home/ski-tracker-runner/ski-tracker-linux-1` | `actions.runner.madmax755-ski-tracker.ski-tracker-linux-1.service` | `self-hosted`, `Linux`, `X64`, `ski-tracker-linux` |
+| `ski-tracker-linux-2` | `action-runner` | `/home/ski-tracker-runner/ski-tracker-linux-2` | `actions.runner.madmax755-ski-tracker.ski-tracker-linux-2.service` | `self-hosted`, `Linux`, `X64`, `ski-tracker-linux` |
+| `server1-ski-tracker` | `server1` | `/opt/ski-tracker-gha` | `actions.runner.madmax755-ski-tracker.server1-ski-tracker.service` | `self-hosted`, `Linux`, `X64`, `server1`, `ski-tracker` |
+
+All three units are enabled, so they come back after a reboot. Each runner has its own `_work` folder.
+
+Inside one Build run, `android` and `server` go to different `ski-tracker-linux` runners and run at
+the same time (`server` takes seconds).
+
+Separate Build runs (manual runs and published GitHub Releases) are serialised on purpose by
+the `ski-tracker-build-release` concurrency group, so two releases cannot get the same version. Until 7 Dec 2026 the `ios` job was part of Build, so
+when it waited for a GitHub Mac (that day at least three `ios` jobs waited about 15 minutes and
+were cancelled with "The job was not acquired by Runner of type hosted even after multiple
+attempts"), later Build runs waited behind it. The iOS build now lives in its own workflow.
+
+### When tests run and when builds run (since 8 Dec 2026)
+
+Pushes to `main` and `claude/**` and pull requests only run tests. Builds, version bumps,
+GitHub Releases, the Play upload and the iOS IPA only happen when someone runs Build by hand or
+publishes a GitHub Release. Before 8 Dec 2026 every app-changing push to `main` or `claude/**`
+cut a release, and pushes to a `claude/**` branch whose workflow still had the macOS `ios` job
+built the IPA too.
+
+| Workflow | Trigger | Concurrency group |
+|----------|---------|-------------------|
+| **Tests** (`.github/workflows/tests.yml`): flutter analyze + test, server tests, merge `claude/**` into `main`, deploy server after such a merge | pushes to `main` / `claude/**`, PRs, manual; skipped for docs-only changes (`docs/**`, `**/*.md`) | `ski-tracker-tests-<pr or ref>`, newer runs cancel older ones |
+| **Build** (`.github/workflows/ios.yml`): prepare, android, server, Release, Play, start iOS | manual `workflow_dispatch`, GitHub Release `published` | `ski-tracker-build-release` |
+| **iOS release** (`.github/workflows/ios-release.yml`): iOS IPA on `macos-latest`, attach to Release, publish SideStore feed | only `workflow_dispatch` (started by Build or by hand) | `ski-tracker-ios-release` |
+| **Deploy server** (`.github/workflows/deploy-server.yml`): server tests + deploy on server1 | pushes to `main` touching `server/`, manual | `ski-tracker-server-deploy` |
+| **Publish iOS source** (`.github/workflows/publish-ios-source.yml`) | manual | none |
+
+- A manual Build run with the tag left blank publishes the next patch version after the latest
+  `vX.Y.Z` tag, which is what an app-changing merge into `main` used to do. With a tag, or when
+  started by a published GitHub Release, it builds that tag. If the Release already exists, Build
+  only uploads the Android assets to it (`gh release upload --clobber`) and leaves its notes alone.
+- A Release that Build creates with `GITHUB_TOKEN` does not start Build again. Pushing a bare
+  `v*` tag no longer starts anything.
+- After the **GitHub Release** job succeeds, Build's **Start iOS build** job runs
+  `gh workflow run ios-release.yml --ref main -f tag=<tag>`.
+- **iOS release** with a tag checks out that tag, builds the IPA, uploads it to the Release
+  (`gh release upload --clobber`) and checks it is listed there. Only then does **Publish
+  SideStore source** run on server1. It downloads the IPA from the Release and runs
+  `tool/publish-ios-source.py`, which copies the IPA into `/var/www/ski-tracker-ios` before it
+  rewrites `source.json`. So the feed never points at an IPA that is not on the server, and it is
+  only updated once the IPA is on the Release.
+- The iOS workflow is always started from `main`, so it also works for older tags that do not
+  contain `ios-release.yml`.
+- If GitHub's Mac queue cancels the iOS job, the Android Release is already out. To fill in the
+  IPA and the feed, run *Actions → Build → Run workflow* with the tag (or *Actions → iOS release*
+  with the tag). A manual Build run with a tag starts iOS even if its own Release job did not
+  succeed, as long as that Release exists.
+- `ski-tracker-ios-release` runs one iOS release at a time, so a newer release's feed entry is not
+  overwritten by an older one. As with any GitHub concurrency group, if two runs are already
+  waiting, a third cancels the older waiting one. If a release ends up without an IPA, start iOS
+  for that tag by hand.
+
+The two `ski-tracker-linux` runners share `PUB_CACHE` and `GRADLE_USER_HOME` under `/opt/ski-tracker-ci`.
+Both caches lock their files, so sharing them is safe. Within one run only `android` uses them, and
+the workflow concurrency group stops two non-PR runs from overlapping. If more than one Android build
+regularly has to run at the same time (for example overlapping pull-request runs), give each runner
+its own `GRADLE_USER_HOME` and `PUB_CACHE` in its `.env` file. `action-runner` also runs the Sterling
+runners, and one Android build already uses about 1.3 GB for the Kotlin daemon plus Gradle, so more
+`ski-tracker-linux` runners would mostly add load.
+
+List the runners with `gh api repos/madmax755/ski-tracker/actions/runners`. From the Grok Bot box,
+SSH straight to `action-runner` is refused (its key is not accepted there). Go through server1 and
+use quotes so the whole command runs on `action-runner`:
+`ssh server1 "ssh root@100.92.207.53 'systemctl status actions.runner.madmax755-ski-tracker.ski-tracker-linux-2.service'"`.
 
 ## Privacy policy
 

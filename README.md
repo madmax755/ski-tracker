@@ -202,42 +202,43 @@ flutter build appbundle --release --build-name=1.0.4 --build-number=12004
 node --test server/test/*.test.js
 ```
 
-`.github/workflows/ios.yml` does all of this on every push to `main` or a `claude/**` branch, on pull requests and on
-demand (*Run workflow*, any branch): the unsigned IPA, the tests, the signed arm64 and universal
-APKs and the signed Play AAB (using the repo signing secrets), and the server tests. A manual run
-on any branch, even with the tag left blank, still signs and uploads those APKs and the AAB as
-artifacts (`ski-tracker-android-apks`, `ski-tracker-android-aab`).
+Since 8 Dec 2026, pushes to `main` or a `claude/**` branch and pull requests only run tests, in
+the **Tests** workflow (`.github/workflows/tests.yml`): `flutter analyze`, `flutter test` and the
+server tests. Docs-only changes (`docs/`, `*.md`) skip it, and a newer push to the same branch or
+pull request cancels the older test run. Builds and releases only happen when asked.
 
-CI: Android tests and APKs, and the server tests, run on self-hosted runners on the `action-runner` box (`ski-tracker-linux`). The iOS IPA still builds on GitHub's macOS runners. Server deploys and the SideStore source publish stay on server1. See [server/README-infra.md](server/README-infra.md).
+CI: the Flutter and server tests, and the Android release builds, run on self-hosted runners on the `action-runner` box (`ski-tracker-linux`), which do not use GitHub-hosted minutes. The iOS IPA builds on GitHub's macOS runners, only for releases. Server deploys and the SideStore source publish stay on server1. See [server/README-infra.md](server/README-infra.md).
 
-**Automatic releases.** A push to `main` that changes the app (anything under `lib/`,
-`android/`, `ios/`, `assets/`, or `pubspec.yaml` / `pubspec.lock`) and passes the Build is
-published as the next patch tag (`v1.0.3` → `v1.0.4`) with the signed arm64 APK, the signed
-universal APK, the signed AAB and the unsigned IPA, and the SideStore source at
-`https://ski-tracker.maxkendall.com/ios/source.json` is updated. Once
-`PLAY_SERVICE_ACCOUNT_JSON` is set, that same AAB is also uploaded to the Google Play internal track. Docs-only and
-server-only pushes, pull requests, and *Run workflow* with the tag left blank only build.
-
-Claude Code web sessions can only push to a `claude/**` branch. After that branch's Build
-goes green, GitHub merges it into `main` (fast-forward when it can, otherwise a merge
-commit; never a force). The same run then publishes the Release if the app changed,
-because a push made with `GITHUB_TOKEN` does not start a new workflow on `main`. If the
-branch conflicts with `main`, the merge is skipped and an ntfy alert is sent instead.
-
-You can still cut a specific version by hand:
+**Releases (manual).** To cut a release, run the **Build** workflow (`.github/workflows/ios.yml`):
 
 ```sh
-git tag v1.0.4 && git push origin v1.0.4
+gh workflow run ios.yml -R madmax755/ski-tracker --ref main            # next patch version, e.g. v1.0.12 -> v1.0.13
+gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f tag=v1.0.13   # a specific version
 ```
 
-or *Actions → Build → Run workflow* with **tag** set to `v1.0.4` (that creates the tag if
-it does not exist).
+With the tag left blank it publishes the next patch version after the latest `vX.Y.Z` tag, exactly
+what an app-changing merge into `main` used to publish. Build runs the tests, builds the signed
+arm64 and universal APKs and the signed Play AAB (using the repo signing secrets), creates the
+GitHub Release with them, and uploads the AAB to the Google Play internal track once
+`PLAY_SERVICE_ACCOUNT_JSON` is set. It then starts the separate **iOS release** workflow, which
+builds the unsigned IPA on macOS, attaches it to the Release and updates the SideStore source at
+`https://ski-tracker.maxkendall.com/ios/source.json`.
+
+Publishing a GitHub Release yourself (GitHub UI or `gh release create v1.0.13`) also starts Build
+for that tag. Build adds the Android assets to that Release without changing its title or notes,
+and starts the iOS release for it. The tag must be `vX.Y.Z`. Pushing a bare tag no longer builds
+anything.
+
+Claude Code web sessions can only push to a `claude/**` branch. After that branch's Tests run
+goes green, GitHub merges it into `main` (fast-forward when it can, otherwise a merge
+commit; never a force), and deploys the server if `server/` changed. It does not publish a
+Release. If the branch conflicts with `main`, the merge is skipped and an ntfy alert is sent instead.
 
 **Version numbers.** CI builds `vX.Y.Z` as build name `X.Y.Z` and build number
 `X×10000 + Y×100 + Z` (v1.0.4 → 10004). Flutter then sets the arm64 versionCode to
 `2 × 1000 + build number` (12004) and the universal APK to the build number alone (10004).
 The Play AAB is built with `--build-number=2000 + build number`, so its versionCode matches the
-arm64 APK's (12004) and is never lower than any APK of the same release. Automatic releases stamp this at build time from the next tag; they do not bump
+arm64 APK's (12004) and is never lower than any APK of the same release. Releases stamp this at build time from the release tag (the next patch tag for a blank manual run); they do not bump
 `pubspec.yaml`. `tool/ci_version.sh` still accepts a `vX.Y.Z` tag or, for local builds, the
 `version:` line in `pubspec.yaml` (which may lag the latest Release). Minor
 and patch must stay below 100 and each release must be a higher version than the last, or

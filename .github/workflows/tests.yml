@@ -1,0 +1,152 @@
+name: Tests
+
+# Tests only. Runs on pushes to main and claude/**, on pull requests, and by hand.
+# It never builds an APK, AAB or IPA and never publishes a release: builds and
+# releases are the "Build" workflow (ios.yml), started by hand or by publishing
+# a GitHub Release.
+#
+# Docs-only changes (docs/, any *.md) skip this workflow.
+#
+# A green push to a claude/** branch is merged into main here (fast-forward when
+# it can, otherwise a merge commit; never a force), as the Build workflow used to
+# do. If that merge changed server/, this run also deploys the server, because a
+# GITHUB_TOKEN push to main does not start the Deploy server workflow.
+#
+# Flutter and server tests run on the repo-scoped self-hosted runners on
+# action-runner (label ski-tracker-linux), which do not use GitHub-hosted
+# minutes. No job here uses a GitHub-hosted runner.
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the older test run.
+concurrency:
+  group: ski-tracker-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flutter:
+    name: Flutter (analyze + tests)
+    runs-on: [self-hosted, ski-tracker-linux]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check preinstalled toolchain
+        run: |
+          set -euo pipefail
+          flutter --version
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --concurrency=4
+
+  server:
+    name: Server tests
+    runs-on: [self-hosted, ski-tracker-linux]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: /usr/bin/node --test server/test/*.test.js
+
+  merge-to-main:
+    name: Merge claude branch into main
+    needs: [flutter, server]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/claude/')
+    runs-on: [self-hosted, ski-tracker-linux]
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+      conflict: ${{ steps.merge.outputs.conflict }}
+      main_sha: ${{ steps.merge.outputs.main_sha }}
+      server_changed: ${{ steps.merge.outputs.server_changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Merge into main
+        id: merge
+        env:
+          BRANCH_SHA: ${{ github.sha }}
+          BRANCH_REF: ${{ github.ref_name }}
+          NTFY_URL: ${{ secrets.NTFY_URL }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "merged=false" >>"$GITHUB_OUTPUT"
+          echo "conflict=false" >>"$GITHUB_OUTPUT"
+          echo "server_changed=false" >>"$GITHUB_OUTPUT"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          before_sha="$(git rev-parse HEAD)"
+
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          if git merge --ff-only "$BRANCH_SHA"; then
+            echo "Fast-forwarded main to $BRANCH_SHA"
+          elif git merge --no-ff --no-edit -m "Merge branch '$BRANCH_REF' into main" "$BRANCH_SHA"; then
+            echo "Merged $BRANCH_REF into main"
+          else
+            echo "conflict=true" >>"$GITHUB_OUTPUT"
+            git merge --abort 2>/dev/null || true
+            tool/ci_alert.sh "ski-tracker: could not merge $BRANCH_REF into main" \
+              "The tests passed on $BRANCH_REF but it conflicts with main, so the merge was skipped and not forced. Resolve the conflict and push the branch again, or merge it by hand. $run_url"
+            exit 0
+          fi
+
+          if ! git push origin main; then
+            echo "conflict=true" >>"$GITHUB_OUTPUT"
+            tool/ci_alert.sh "ski-tracker: could not push $BRANCH_REF into main" \
+              "The merge of $BRANCH_REF was not pushed because main had moved. It was not forced. $run_url"
+            exit 0
+          fi
+
+          main_sha="$(git rev-parse HEAD)"
+          echo "merged=true" >>"$GITHUB_OUTPUT"
+          echo "main_sha=${main_sha}" >>"$GITHUB_OUTPUT"
+
+          if ! git diff --quiet "$before_sha" "$main_sha" -- server; then
+            echo "server_changed=true" >>"$GITHUB_OUTPUT"
+          fi
+
+  # Only used after a GITHUB_TOKEN merge of server/ changes. A direct push to
+  # main still uses the Deploy server workflow.
+  deploy-server-after-merge:
+    name: Deploy server after merge
+    needs: [merge-to-main]
+    if: >-
+      needs.merge-to-main.outputs.merged == 'true' &&
+      needs.merge-to-main.outputs.server_changed == 'true'
+    runs-on: [self-hosted, server1, ski-tracker]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.merge-to-main.outputs.main_sha }}
+
+      - name: Run server tests
+        run: /usr/bin/node --test server/test/*.test.js
+
+      - name: Deploy
+        env:
+          MAIN_SHA: ${{ needs.merge-to-main.outputs.main_sha }}
+        run: sudo /usr/local/sbin/ski-tracker-deploy "$GITHUB_WORKSPACE" "$MAIN_SHA"
