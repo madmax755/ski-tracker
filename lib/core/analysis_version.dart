@@ -6,4 +6,5 @@
 /// every day instead of showing numbers from the old rules.
 ///
 /// 4: altitude fused with the barometer where fixes carry a pressure.
-const int analysisVersion = 4;
+/// 5: positions believed over a reported speed stuck at nothing.
+const int analysisVersion = 5;

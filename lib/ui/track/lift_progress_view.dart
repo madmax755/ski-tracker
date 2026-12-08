@@ -75,6 +75,15 @@ String arrivalPhrase(String where, int at, int nowMs) {
   return '$where in ~${min ~/ 60} h ${(min % 60).toString().padLeft(2, '0')} min';
 }
 
+/// "~5 min": [arrivalPhrase] without the place, for under its name.
+String arrivalShort(int at, int nowMs) {
+  final s = (at - nowMs) / 1000;
+  if (s <= 15) return 'Now';
+  if (s <= 50) return '<1 min';
+  final min = (s / 60).round();
+  return min < 60 ? '~$min min' : '~${min ~/ 60} h ${(min % 60).toString().padLeft(2, '0')}';
+}
+
 /// [arrivalPhrase] as said aloud.
 String _spokenArrival(String phrase) => phrase.replaceAll('~', 'about ').replaceAll(' min', ' minutes');
 
@@ -87,7 +96,11 @@ class LiftProgressView extends StatelessWidget {
 
   /// The time of day the bar is drawn for (fixes may be a few seconds old).
   final int nowMs;
-  const LiftProgressView({super.key, required this.progress, required this.lift, required this.nowMs});
+
+  /// The cabin stands and no fixes come: said as a stop, not counted down.
+  final bool held;
+  const LiftProgressView(
+      {super.key, required this.progress, required this.lift, required this.nowMs, this.held = false});
 
   @override
   Widget build(BuildContext context) {
@@ -99,12 +112,17 @@ class LiftProgressView extends StatelessWidget {
     final mid = p.nextMidStationM;
     final String? headline;
     String? then;
-    if (p.paused) {
-      final atStation = p.course.midStationsM.any((m) => (m - p.doneM).abs() <= 40);
+    // With a mid-station ahead, both arrivals side by side, neither the lesser.
+    (String, String)? both;
+    if (p.paused || held) {
+      final atStation = p.course.midStationsM.any((m) => (m - p.doneM).abs() <= 60);
       headline = atStation ? 'At the mid-station' : 'Lift stopped';
     } else if (p.midStationAt case final at?) {
       headline = arrivalPhrase('Mid-station', at, nowMs);
-      if (p.arriveAt case final end?) then = arrivalPhrase(top, end, nowMs);
+      if (p.arriveAt case final end?) {
+        then = arrivalPhrase(top, end, nowMs);
+        both = (arrivalShort(at, nowMs), arrivalShort(end, nowMs));
+      }
     } else if (p.arriveAt case final end?) {
       headline = arrivalPhrase(top, end, nowMs);
     } else {
@@ -132,14 +150,19 @@ class LiftProgressView extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Expanded(
-                      child: Text(
-                        headline ?? '${down ? 'Down' : 'Up'} the line',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppType.readoutSm.copyWith(fontSize: 22, height: 1.15, letterSpacing: -0.2),
+                    if (both != null) ...[
+                      Expanded(child: _Arrival(label: 'Mid-station', value: both.$1)),
+                      const SizedBox(width: Space.md),
+                      Expanded(child: _Arrival(label: top, value: both.$2)),
+                    ] else
+                      Expanded(
+                        child: Text(
+                          headline ?? '${down ? 'Down' : 'Up'} the line',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppType.readoutSm.copyWith(fontSize: 22, height: 1.15, letterSpacing: -0.2),
+                        ),
                       ),
-                    ),
                     const SizedBox(width: Space.sm),
                     // The bar says it already: the figure is for reading off.
                     Text('$percent%', maxLines: 1, style: AppType.mono.copyWith(fontSize: 16)),
@@ -148,7 +171,7 @@ class LiftProgressView extends StatelessWidget {
               ),
               const SizedBox(height: Space.sm + 2),
               LiftBar(fraction: fraction, stations: [for (final m in p.course.midStationsM) m / p.lengthM]),
-              if (then != null || mid != null) ...[
+              if (both == null && (then != null || mid != null)) ...[
                 const SizedBox(height: Space.xs + 2),
                 Text(
                   then ?? 'Mid-station ahead',
@@ -172,6 +195,31 @@ class LiftProgressView extends StatelessWidget {
             else
               InlineStat(label: 'Time', value: formatRunTime(lift.durationMs)),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// One arrival: where, and under it in how long.
+class _Arrival extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Arrival({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.label),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(value,
+              maxLines: 1, style: AppType.readoutSm.copyWith(fontSize: 22, height: 1.15, letterSpacing: -0.2)),
         ),
       ],
     );
