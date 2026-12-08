@@ -27,6 +27,7 @@ const allFeatures = {
   ServerFeature.meetup,
   ServerFeature.status,
   ServerFeature.invite,
+  ServerFeature.groupName,
 };
 
 /// The server side of a group, in memory.
@@ -123,6 +124,13 @@ class FakeFriendServer implements FriendsApiV2 {
     _act(ServerFeature.status);
     _replaceMe((m) => GroupMember(
         id: m.id, name: m.name, lastSeen: m.lastSeen, state: m.state, battery: m.battery, position: m.position, stats: m.stats));
+    return _snap();
+  }
+
+  @override
+  Future<MembersSnapshot> renameGroup(GroupCredentials c, String name) async {
+    _act(ServerFeature.groupName);
+    groupName = name.trim();
     return _snap();
   }
 
@@ -303,8 +311,7 @@ Future<FriendsShotApp> makeFriendsApp(
     );
     friends.engine.sharingEnabled = settings.sharingEnabled;
     await friends.engine.init(settings.group);
-    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-    friends.engine.changes.listen((_) => friends.notifyListeners());
+    friends.watchEngine();
     final tiles = OfflineTiles(Directory(tileDir ?? '${dir.path}/tiles'));
     final pisteService = PisteService(dir);
     if (pistes) pisteService.index = resortIndex();

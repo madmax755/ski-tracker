@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/friends/invite.dart';
+import '../../core/friends/models.dart';
 import '../../services/app.dart';
+import '../../services/friends_service.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'friend_view.dart';
@@ -297,4 +299,119 @@ class _StatusFormState extends State<_StatusForm> {
       ],
     );
   }
+}
+
+/// Rename the group for everyone in it. Completes with true once the server
+/// has the new name.
+Future<bool> showRenameGroupSheet(BuildContext context) async {
+  final ok = await showAppSheet<bool>(
+    context,
+    title: 'Group name',
+    subtitle: 'Everyone in the group sees the new name the next time their app updates.',
+    builder: (_) => const _GroupNameForm(),
+  );
+  return ok ?? false;
+}
+
+class _GroupNameForm extends StatefulWidget {
+  const _GroupNameForm();
+
+  @override
+  State<_GroupNameForm> createState() => _GroupNameFormState();
+}
+
+class _GroupNameFormState extends State<_GroupNameForm> {
+  late final String _current = currentGroupName(App.instance.friends);
+  late final _name = TextEditingController(text: _current);
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Enter a name first: it is what everyone in the group sees.');
+      return;
+    }
+    if (name == _current) {
+      Navigator.pop(context, false);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await App.instance.friends.renameGroup(name);
+      Haptics.confirm();
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      Haptics.reject();
+      if (mounted) setState(() => _error = friendlyFriendsError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final friends = App.instance.friends;
+    // The connection can drop (or come back) while the sheet is up.
+    return ListenableBuilder(
+      listenable: friends,
+      builder: (context, _) {
+        final note = renameGroupNote(friends);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _name,
+              maxLength: 40,
+              autofocus: true,
+              enabled: note == null,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
+              onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) => note == null ? _submit() : null,
+              style: AppType.body.copyWith(fontSize: 18),
+              decoration: const InputDecoration(labelText: 'Group name', counterText: ''),
+            ),
+            if (note != null)
+              Padding(
+                padding: const EdgeInsets.only(top: Space.sm),
+                child: Text(note, style: AppType.caption),
+              ),
+            ErrorLine(_error),
+            const SizedBox(height: Space.lg),
+            PrimaryButton(
+              label: _busy ? 'Saving…' : 'Save',
+              icon: Icons.check,
+              size: ButtonSize.glove,
+              onPressed: _busy || note != null ? null : _submit,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The group's name as last heard from the server, or as stored.
+String currentGroupName(FriendsService friends) =>
+    (friends.engine.groupName ?? friends.group?.groupName ?? '').trim();
+
+/// Why the group cannot be renamed from here right now, or null when it can.
+String? renameGroupNote(FriendsService friends) {
+  final engine = friends.engine;
+  if (!engine.inGroup) return 'You are not in a group.';
+  if (engine.membershipLost) return 'You are no longer in this group. Join it again first.';
+  if (!engine.online) return 'Needs a connection to the group. Try again when you have signal.';
+  if (!engine.supports(ServerFeature.groupName)) return 'Your group\'s server cannot rename groups yet.';
+  return null;
 }

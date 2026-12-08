@@ -16,7 +16,7 @@ test('member lists say what the server can do', async (t) => {
   t.after(() => ctx.app.stop());
   const g = await createAndJoin(ctx);
   const list = await g.members();
-  assert.deepEqual(list.json.features, ['trail', 'stats', 'meetup', 'status', 'invite']);
+  assert.deepEqual(list.json.features, ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname']);
   assert.deepEqual(list.json.features, FEATURES);
   assert.equal(list.json.meetup, null);
   assert.equal(list.json.members[0].stats, null);
@@ -395,6 +395,81 @@ test('a damaged snapshot entry for the new fields is ignored, not fatal', async 
   assert.equal(list.status, 200);
   assert.equal(list.json.meetup, null);
   assert.deepEqual(list.json.members.map((m) => [m.name, m.stats, m.status]), [['Max', null, null], ['Sam', null, null]]);
+});
+
+test('group name: any member renames it, everyone sees it, a restart keeps it', async (t) => {
+  const dataDir = tmpDir();
+  const ctx = await startApp({ dataDir });
+  const g = await createAndJoin(ctx);
+  assert.equal((await g.members()).json.group.name, 'Menuires crew');
+  ctx.clock.now += MIN;
+
+  // Sam joined rather than created it, and may rename it all the same.
+  const r = await g.as(g.joined, 'PUT', '/groupname', { groupName: '  Val \t Thorens\n 2027 ' });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.groupName, 'Val Thorens 2027');
+  // The answer is a member list like every other write.
+  assert.deepEqual(r.json.group, { code: g.code, name: 'Val Thorens 2027' });
+  assert.equal(r.json.members.length, 2);
+  // Nobody else has to do anything: the next poll and the next post carry it.
+  assert.equal((await g.members()).json.group.name, 'Val Thorens 2027');
+  const post = await g.as(g.created, 'POST', '/positions', { positions: [pos(ctx.clock.now)] });
+  assert.equal(post.json.group.name, 'Val Thorens 2027');
+  // PATCH works too; and someone joining now is told the new name.
+  assert.equal((await g.as(g.created, 'PATCH', '/groupname', { groupName: 'Les Menuires' })).json.groupName, 'Les Menuires');
+  const third = await ctx.call('POST', '/api/groups/join', { body: { code: g.code, name: 'Jo' } });
+  assert.equal(third.json.groupName, 'Les Menuires');
+  // Renaming the group is not renaming oneself, and says nothing about where one is.
+  const list = (await g.members()).json;
+  assert.deepEqual(list.members.map((m) => m.name), ['Max', 'Sam', 'Jo']);
+  assert.equal(list.members[1].lastSeen, ctx.clock.now - MIN);
+  assert.equal(ctx.app.store.groups.get(g.code.replace('-', '')).lastActive, ctx.clock.now);
+  await ctx.app.stop();
+
+  const ctx2 = await startApp({ dataDir, clock: ctx.clock });
+  t.after(() => ctx2.app.stop());
+  const after = await ctx2.call('GET', `/api/groups/${g.code}/members`, { token: g.token });
+  assert.equal(after.json.group.name, 'Les Menuires');
+  const onDisk = JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8'));
+  assert.equal(onDisk.version, 1);
+  assert.equal(onDisk.groups[0].name, 'Les Menuires');
+});
+
+test('group name: validation, auth and per-member rate limit', async (t) => {
+  const ctx = await startApp({ rateGroupName: [10, 10 * MIN] });
+  t.after(() => ctx.app.stop());
+  const g = await createAndJoin(ctx);
+
+  // Same rules as at creation: cleaned, cut at 40 characters, never empty.
+  const long = await g.as(g.created, 'PUT', '/groupname', { groupName: 'x'.repeat(100) });
+  assert.equal(long.json.groupName.length, 40);
+  for (const body of [{}, { groupName: '' }, { groupName: ' \n\t ' }, { groupName: 7 }, { groupName: null }, { name: 'Crew' }]) {
+    const r = await g.as(g.created, 'PUT', '/groupname', body);
+    assert.equal(r.status, 400, `accepted ${JSON.stringify(body)}`);
+    assert.equal(r.json.error, 'bad_group_name');
+  }
+  assert.equal((await g.members()).json.group.name, 'x'.repeat(40));
+
+  // Only a member, with its own secret and the group token.
+  const url = `/api/groups/${g.code}/members/${g.joined.memberId}/groupname`;
+  const body = { groupName: 'Hijacked' };
+  assert.equal((await ctx.call('PUT', url, { token: g.token, body })).status, 401);
+  assert.equal((await ctx.call('PUT', url, { token: g.token, secret: g.created.memberSecret, body })).status, 403);
+  assert.equal((await ctx.call('PUT', url, { token: 'wrong', secret: g.joined.memberSecret, body })).status, 403);
+  assert.equal((await ctx.call('PUT', url, { secret: g.joined.memberSecret, body })).status, 401);
+  const gone = await ctx.call('PUT', `/api/groups/${g.code}/members/000000000000/groupname`, { token: g.token, secret: 'x', body });
+  assert.deepEqual([gone.status, gone.json.error], [403, 'member_gone']);
+  assert.equal((await ctx.call('GET', url, { token: g.token, secret: g.joined.memberSecret })).status, 405);
+  assert.equal((await ctx.call('POST', url, { token: g.token, secret: g.joined.memberSecret, body })).status, 405);
+  assert.equal((await g.members()).json.group.name, 'x'.repeat(40));
+
+  // Per member (the refused ones above count too): one busy phone does not lock the others out.
+  for (let i = 0; i < 3; i++) assert.equal((await g.as(g.created, 'PUT', '/groupname', { groupName: `Crew ${i}` })).status, 200);
+  const limited = await g.as(g.created, 'PUT', '/groupname', { groupName: 'One too many' });
+  assert.deepEqual([limited.status, limited.json.error], [429, 'rate_limited']);
+  assert.equal((await g.as(g.joined, 'PUT', '/groupname', { groupName: 'Crew' })).status, 200);
+  assert.equal((await g.members()).json.group.name, 'Crew');
 });
 
 function sha256Base64(s) {

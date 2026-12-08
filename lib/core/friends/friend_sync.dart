@@ -101,6 +101,10 @@ class FriendSyncEngine {
   /// Supplies the current activity for heartbeats sent while stationary.
   String Function()? currentState;
 
+  /// Called with our credentials under the group's new name when a sync
+  /// shows that someone renamed the group: store them where they are kept.
+  void Function(GroupCredentials c)? onCredentialsChanged;
+
   /// Supplies our day so far. When set, it is attached to every position post
   /// so the group can show a leaderboard. Return null to send none this time.
   SharedDayStats? Function()? currentStats;
@@ -330,6 +334,9 @@ class FriendSyncEngine {
 
   Future<void> clearStatus() => _act(ServerFeature.status, (a, c) => a.clearStatus(c));
 
+  /// Rename the group for everyone in it (at most 40 characters are kept).
+  Future<void> renameGroup(String name) => _act(ServerFeature.groupName, (a, c) => a.renameGroup(c, name));
+
   Future<void> _act(
       String feature, Future<MembersSnapshot> Function(FriendsApiV2 api, GroupCredentials c) request) async {
     const tooOld = ApiException(null, 'unsupported', 'The group\'s server does not support this yet');
@@ -498,6 +505,7 @@ class FriendSyncEngine {
       _meetup = snap.meetup;
       serverFeatures = snap.features;
       if (snap.groupName != null) groupName = snap.groupName;
+      _adoptGroupName(snap.groupName);
       _serverTimeAtSync = snap.serverTime;
       lastSyncAt = now;
     }
@@ -506,6 +514,16 @@ class FriendSyncEngine {
     lastError = null;
     nextAttemptAt = null;
     _notify();
+  }
+
+  /// Every answer carries the group's current name: keep it with our
+  /// credentials, so a rename by anyone reaches every screen and text.
+  void _adoptGroupName(String? name) {
+    final c = _credentials;
+    final n = name?.trim() ?? '';
+    if (c == null || n.isEmpty || n == c.groupName) return;
+    _credentials = c.withGroupName(n);
+    onCredentialsChanged?.call(_credentials!);
   }
 
   Future<void> _onFailure(ApiException e) async {

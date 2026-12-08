@@ -30,7 +30,7 @@ dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`), Node 20+.
 Rate limits per client IP: 10 group creations / hour, 30 joins / 10 min, 60 invite page views /
 10 min, 60 failed auth attempts / 10 min (then all group requests from that IP get 429 until the
 window ends), 600 requests / min overall. Per member (so phones behind one chalet Wi-Fi do not share
-them): 20 meet-up changes / 10 min, 30 status changes / 10 min.
+them): 20 meet-up changes / 10 min, 30 status changes / 10 min, 20 group renames / 10 min.
 
 ## API
 
@@ -67,7 +67,7 @@ Needs the group token.
 ```json
 {
   "serverTime": 1796470000000,
-  "features": ["trail", "stats", "meetup", "status", "invite"],
+  "features": ["trail", "stats", "meetup", "status", "invite", "groupname"],
   "group": {"code": "7KQ2-M4XD", "name": "Menuires crew"},
   "meetup": {"lat": 45.2936, "lon": 6.5106, "label": "Masse 1 top", "time": 1796472000000,
              "by": "0f9e8d7c6b5a", "byName": "Sam", "at": 1796469000000, "expiresAt": 1796479800000},
@@ -89,15 +89,17 @@ Needs the group token.
 }
 ```
 
-This member list is also the reply to every write below (positions, meet-up, status), so a client
+This member list is also the reply to every write below (positions, meet-up, status, group name), so a client
 rarely needs to ask for it separately.
 
 - `lastSeen` is the **server** time of the member's last post; compare with `serverTime` for "2 min ago"
   (immune to wrong phone clocks). `position.t` is the phone's GPS fix time (clamped to server time).
 - `position` is `null` if the member has not posted in the last 2 h.
 - `state`: `idle | skiing | lift | unknown`.
-- `features`: what this server can do. A client should offer meet-up, status and the invite link
-  only when they are listed (a server from before this list existed sends no `features` at all).
+- `group.name` is the group's current name: a rename by any member reaches everyone with their
+  next member list.
+- `features`: what this server can do. A client should offer meet-up, status, the invite link and
+  renaming the group only when they are listed (a server from before this list existed sends no `features` at all).
 - `meetup`: the group's meeting point or `null` (see below). `stats`: the member's day summary or
   `null` (see positions). `status`: the member's quick status or `null` (see below). `at` and
   `expiresAt` are server times.
@@ -174,6 +176,20 @@ or the position. `DELETE` on the same URL clears it.
 
 Errors: `400 bad_status`, `401`/`403` as for positions, `429 rate_limited`.
 
+### `PUT /api/groups/{code}/members/{memberId}/groupname` – rename the group
+Group token + member secret (`PATCH` works too). Any member may rename the group, not only the one
+who created it. Listed in `features` as `groupname`.
+
+Body: `{"groupName": "Val Thorens 2027"}` – cleaned like a name, 1–40 characters (longer is cut), as
+at creation.
+
+`200 {"ok":true, "groupName":"Val Thorens 2027", ...member list...}` with `group.name` the new name.
+Everyone else sees it in their next member list (and anyone joining in the join answer's
+`groupName`); there is nothing to do on their side. It is kept in `state.json` in the group's
+existing `name` field.
+
+Errors: `400 bad_group_name`, `401`/`403` as for positions, `429 rate_limited`.
+
 ### `GET /j/{code}` – invite page (HTML)
 The page behind an invite link such as `https://ski-tracker.maxkendall.com/j/7KQ2-M4XD`: it shows the
 code large with a copy button and the three steps to join. No authentication.
@@ -202,7 +218,8 @@ any of them. The rules that keep that working:
 - **Additions only.** New things are new optional request fields, new response fields and new routes.
   Nothing that existed changes meaning, type or status code.
 - **Older app, newer server.** Old requests are valid as they are. Answers carry extra fields
-  (`features`, `meetup`, `stats`, `status`) that an older app does not read.
+  (`features`, `meetup`, `stats`, `status`) that an older app does not read. A group renamed from a
+  newer app shows up where an older app always read the name (`group.name`, join's `groupName`).
 - **Newer app, older server.** Extra request fields (`stats`, `trailSince`) are ignored by a server
   that does not know them. The answer then lacks `features`, which is how the app knows not to offer
   meet-up, status or the invite link. A call to a route the server does not have gets
@@ -277,8 +294,8 @@ PORT=4000 DATA_DIR=/tmp/ski node server/server.js
 node --test server/test/*.test.js
 ```
 
-`server.test.js` covers the original API, `features.test.js` trails-since, stats, meet-up, status and
-the invite page, `compat.test.js` old and new versions against each other, `strava.test.js` the
+`server.test.js` covers the original API, `features.test.js` trails-since, stats, meet-up, status,
+renaming the group and the invite page, `compat.test.js` old and new versions against each other, `strava.test.js` the
 optional Strava connection against a fake Strava.
 
 ## Simulator
@@ -378,7 +395,7 @@ The app stays far below that limit by construction (`lib/core/friends/friend_syn
 | Position post while recording | 1 every 20 s (every 60 s under 20 % battery) |
 | Member list while the map or Friends tab is open | 1 every 20 s (with trails: the first answer carries each member's 15 min, later ones only new points) |
 | Day summary for the leaderboard | rides on the position post (about 70 bytes), no extra request |
-| Meet-up point, quick status | 1 request each time the user sets or clears one |
+| Meet-up point, quick status, group name | 1 request each time the user sets or clears one |
 | Retries after a failure | exponential backoff: 5 s, 10 s, … capped at 5 min |
 | After being offline | the backlog goes out as **one** request with the newest 5 positions (about 1 kB); the rest is dropped on the phone |
 

@@ -138,6 +138,7 @@ test('old app -> new server: other members using the new features do not disturb
   });
   await ctx.call('PUT', url(joined, '/meetup'), { token, secret: joined.memberSecret, body: { lat: 45.3, lon: 6.5, label: 'Masse 1' } });
   await ctx.call('PUT', url(joined, '/status'), { token, secret: joined.memberSecret, body: { text: 'Lunch' } });
+  await ctx.call('PUT', url(joined, '/groupname'), { token, secret: joined.memberSecret, body: { groupName: 'Renamed' } });
 
   // The old phone posts and polls exactly as before and reads only what it knows.
   const r = await ctx.call('POST', url(created, '/positions'), {
@@ -154,6 +155,8 @@ test('old app -> new server: other members using the new features do not disturb
   });
   const seen = readAsOldClient(r.json);
   assert.equal(seen.serverTime, ctx.clock.now);
+  // A rename by someone else reaches it where it always read the name.
+  assert.equal(seen.groupName, 'Renamed');
   assert.deepEqual(seen.members.map((m) => [m.name, m.state, m.position.t]), [
     ['Old phone', 'lift', ctx.clock.now], ['New phone', 'skiing', ctx.clock.now],
   ]);
@@ -194,6 +197,7 @@ test('new app -> old server: new request shapes are harmless, new routes say not
   // which is told apart from "wrong group" (403) and "member gone" (403 member_gone).
   for (const [method, tail, body] of [
     ['PUT', '/meetup', { lat: 45.3, lon: 6.5 }], ['DELETE', '/meetup'], ['PUT', '/status', { text: 'Lunch' }], ['DELETE', '/status'],
+    ['PUT', '/groupname', { groupName: 'Crew' }],
   ]) {
     const r = await ctx.call(method, url(tail), { ...auth, body });
     assert.equal(r.status, 404, `${method} ${tail}`);
@@ -278,7 +282,7 @@ test('a hand-written snapshot in the old format loads (no new keys anywhere)', a
   assert.equal(list.status, 200);
   assert.deepEqual(list.json, {
     serverTime: now,
-    features: ['trail', 'stats', 'meetup', 'status', 'invite'],
+    features: ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname'],
     group: { code: '7KQ2-M4XD', name: 'Menuires crew' },
     meetup: null,
     members: [{
@@ -307,6 +311,7 @@ test('rollback: a snapshot written by the new server loads in the old one', asyn
   });
   await ctx.call('PUT', url('/meetup'), { ...auth, body: { lat: 45.3, lon: 6.5, label: 'Masse 1' } });
   await ctx.call('PUT', url('/status'), { ...auth, body: { text: 'Lunch' } });
+  await ctx.call('PUT', url('/groupname'), { ...auth, body: { groupName: 'Les Menuires' } });
   await ctx.app.stop();
   assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).version, 1);
 
@@ -315,5 +320,7 @@ test('rollback: a snapshot written by the new server loads in the old one', asyn
   const list = await oldCtx.call('GET', `/api/groups/${created.code}/members`, { token });
   assert.equal(list.status, 200);
   assert.deepEqual(list.json.members.map((m) => [m.name, m.state, m.position.t]), [['Max', 'skiing', ctx.clock.now]]);
+  // A rename is kept by the old server too: it is the same field it always had.
+  assert.equal(list.json.group.name, 'Les Menuires');
   assert.equal((await oldCtx.call('POST', url('/positions'), { ...auth, body: { positions: [pos(ctx.clock.now)] } })).status, 200);
 });

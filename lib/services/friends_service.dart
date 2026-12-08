@@ -42,10 +42,27 @@ class FriendsService extends ChangeNotifier {
     );
     engine.sharingEnabled = settings.sharingEnabled;
     await engine.init(settings.group);
-    _changeSub = engine.changes.listen((_) => notifyListeners());
+    watchEngine();
     tracking.addListener(_onTrackingChanged);
     // One light timer drives polling and its retries.
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _tick());
+  }
+
+  /// Follow [engine]: the screens rebuild on its changes, and a new group
+  /// name from the server is stored with the membership.
+  void watchEngine() {
+    engine.onCredentialsChanged = (c) => unawaited(_rememberGroupName(c));
+    _changeSub?.cancel();
+    _changeSub = engine.changes.listen((_) => notifyListeners());
+  }
+
+  /// Store [c] only while it is still the membership on file (not one left
+  /// or switched from meanwhile).
+  Future<void> _rememberGroupName(GroupCredentials c) async {
+    final saved = settings.group;
+    if (saved == null || saved.code != c.code || saved.memberId != c.memberId || saved.serverUrl != c.serverUrl) return;
+    if (saved.groupName == c.groupName) return;
+    await settings.setGroup(c);
   }
 
   bool get inGroup => engine.inGroup;
@@ -141,6 +158,12 @@ class FriendsService extends ChangeNotifier {
   Future<void> setStatus(String text, {Duration? ttl}) => engine.setStatus(text, ttl: ttl);
 
   Future<void> clearStatus() => engine.clearStatus();
+
+  // ---- the group's name ----
+
+  /// Rename the group for everyone. Throws an [ApiException] (to show to the
+  /// user) when it fails; the name stays as it was.
+  Future<void> renameGroup(String name) => engine.renameGroup(name);
 
   Future<void> _adopt(GroupCredentials c) async {
     await settings.setGroup(c);

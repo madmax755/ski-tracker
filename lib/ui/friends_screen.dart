@@ -427,6 +427,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
           ],
           const SizedBox(height: Space.xl),
           const SectionHeader('GROUP'),
+          _renameRow(),
+          const SizedBox(height: Space.sm),
           // On a narrow phone the code keeps its place and the hint goes:
           // squeezed beside it, the words stack a few letters wide.
           LayoutBuilder(
@@ -465,6 +467,21 @@ class _FriendsScreenState extends State<FriendsScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  /// The group's name, and the way to change it for everyone.
+  Widget _renameRow() {
+    final friends = App.instance.friends;
+    final note = renameGroupNote(friends);
+    return ListRow(
+      card: true,
+      subtitleLines: 3,
+      leading: const Icon(Icons.edit_outlined, color: AppColors.accent),
+      title: 'Rename group',
+      subtitle: note ?? 'A new name for everyone in the group',
+      enabled: note == null,
+      onTap: () => showRenameGroupSheet(context),
     );
   }
 

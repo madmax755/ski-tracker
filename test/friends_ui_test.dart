@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
 import 'package:skitracker/ui/friends/friend_map_layers.dart';
 import 'package:skitracker/ui/friends/invite_sheet.dart';
@@ -204,6 +205,80 @@ void main() {
     await frames(tester);
     expect(find.byType(QrView), findsNothing);
     expect(find.text('7KQ2-M4XD'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('renaming the group: the sheet, its checks, and the new name everywhere', (tester) async {
+    final a = await makeFriendsApp(tester, server: FakeFriendServer(members: crew()), fonts: false);
+    await pump(tester, screen(), size: const Size(412, 2400));
+    expect(find.text('Menuires crew'), findsOneWidget);
+
+    await tester.tap(find.text('Rename group'));
+    await frames(tester);
+    final field = find.byType(TextField);
+    expect(tester.widget<TextField>(field).controller!.text, 'Menuires crew', reason: 'starts from the current name');
+
+    // Blank: said in words, nothing sent.
+    await tester.enterText(field, '   ');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    expect(find.textContaining('Enter a name first'), findsOneWidget);
+    expect(a.server.groupName, 'Menuires crew');
+
+    // A failure is said in words and changes nothing.
+    await tester.enterText(field, 'Val Thorens 2027');
+    a.server.failNext = const ApiException(400, 'bad_group_name', 'groupName must be a non-empty string');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.textContaining('40 characters at most'), findsOneWidget);
+    expect(a.app.settings.group!.groupName, 'Menuires crew');
+
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(a.server.groupName, 'Val Thorens 2027');
+    expect(find.text('Save'), findsNothing, reason: 'the sheet closes');
+    expect(find.text('Val Thorens 2027'), findsOneWidget);
+    expect(find.text('Menuires crew'), findsNothing);
+    // Kept with the membership, so the other screens and texts follow it.
+    expect(a.app.settings.group!.groupName, 'Val Thorens 2027');
+    expect(a.app.friends.inviteText, contains('Val Thorens 2027'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('renamed by someone else: shown after the next sync, nothing to do here', (tester) async {
+    final a = await makeFriendsApp(tester, server: FakeFriendServer(members: crew()), fonts: false);
+    await pump(tester, screen());
+    expect(find.text('Menuires crew'), findsOneWidget);
+    a.server.groupName = 'Chez Sam';
+    await syncFriends(tester, a);
+    expect(find.text('Chez Sam'), findsOneWidget);
+    expect(find.text('Menuires crew'), findsNothing);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    expect(a.app.settings.group!.groupName, 'Chez Sam');
+    expect(a.app.settings.group!.code, '7KQ2-M4XD');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('renaming the group needs a server that does it and a connection', (tester) async {
+    final a = await makeFriendsApp(tester,
+        server: FakeFriendServer(members: crew(), features: allFeatures.difference({ServerFeature.groupName})), fonts: false);
+    await pump(tester, screen(), size: const Size(412, 2400));
+    expect(find.text('Your group\'s server cannot rename groups yet.'), findsOneWidget);
+    await tester.tap(find.text('Rename group'));
+    await frames(tester);
+    expect(find.text('Save'), findsNothing, reason: 'nothing to open');
+
+    a.server.features = allFeatures;
+    await syncFriends(tester, a);
+    expect(find.text('A new name for everyone in the group'), findsOneWidget);
+
+    a.server.offline = true;
+    await syncFriends(tester, a);
+    expect(find.textContaining('Needs a connection'), findsOneWidget);
+    await tester.tap(find.text('Rename group'));
+    await frames(tester);
+    expect(find.text('Save'), findsNothing);
+    expect(a.server.groupName, 'Menuires crew');
     expect(tester.takeException(), isNull);
   });
 

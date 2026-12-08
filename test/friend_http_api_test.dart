@@ -74,6 +74,20 @@ void main() {
     expect(requests.last.url.hasQuery, isFalse);
   });
 
+  test('group name: PUT as this member, and the answer is a member list', () async {
+    final snap = await api.renameGroup(creds, '  Val Thorens 2027 ');
+    expect(requests.last.method, 'PUT');
+    expect(requests.last.url.toString(), '$member/groupname');
+    expect(requests.last.headers['Authorization'], 'Bearer group-token');
+    expect(requests.last.headers['X-Member-Secret'], 'member-secret');
+    expect(body(requests.last), {'groupName': 'Val Thorens 2027'});
+    expect(snap.groupName, 'Crew');
+
+    // An older server has no such route: told apart as "not supported here".
+    answer = (_) => http.Response('{"error":"not_found","message":"no such endpoint"}', 404);
+    await expectLater(api.renameGroup(creds, 'X'), throwsA(isA<ApiException>().having((e) => e.isUnsupported, 'isUnsupported', isTrue)));
+  });
+
   test('meet-up: PUT with lat/lon and only the optional parts that were given; DELETE to clear', () async {
     await api.setMeetup(creds, lat: 45.2936, lon: 6.5106, label: '  Masse 1 top ', time: 1796472000000);
     expect(requests.last.method, 'PUT');
