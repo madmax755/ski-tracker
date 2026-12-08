@@ -417,16 +417,21 @@ class _LiftSymbol extends CustomPainter {
     switch (kind) {
       case _LiftSymbolKind.cabin:
         canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
-        // Drops pointing the way the lift carries, as on the map.
-        for (final x in [4.0, size.width - 8]) {
-          canvas.drawCircle(Offset(x, y), 2.4, line);
+        // Round cabins, each with a chevron ahead of it, as on the map.
+        final ahead = Paint()
+          ..color = line.color
+          ..strokeWidth = 1.4
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round;
+        for (final x in [4.0, size.width - 9]) {
+          canvas.drawCircle(Offset(x, y), 2.5, line);
           canvas.drawPath(
               Path()
-                ..moveTo(x + 0.6, y - 2.3)
-                ..lineTo(x + 5.6, y)
-                ..lineTo(x + 0.6, y + 2.3)
-                ..close(),
-              line);
+                ..moveTo(x + 4.2, y - 2.6)
+                ..lineTo(x + 6.8, y)
+                ..lineTo(x + 4.2, y + 2.6),
+              ahead);
         }
       case _LiftSymbolKind.chair:
         canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
