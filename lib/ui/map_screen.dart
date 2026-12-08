@@ -14,6 +14,7 @@ import '../core/slope_status.dart';
 import '../services/app.dart';
 import '../services/auto_region.dart';
 import '../services/offline_regions.dart';
+import '../services/permissions.dart';
 import '../services/ratings.dart';
 import 'run_rating.dart';
 import 'friends/friend_map_layers.dart';
@@ -128,6 +129,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     void noteMemory() => _hadMemory = prefs.lastFix != null || prefs.lastCenter != null;
     prefs.loaded ? noteMemory() : prefs.load().then((_) => noteMemory());
     OfflineRegions.of().load().then((_) => _openOnRegion());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _directions.mapShown = _shown;
+    });
   }
 
   /// With nothing else to go on, open on the newest downloaded region. Called
@@ -152,7 +156,11 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     widget.focusMember.removeListener(_onFocus);
     App.instance.tracking.removeListener(_onTracking);
     _directions.removeListener(_onDirections);
-    if (widget.directions == null) _directions.dispose();
+    if (widget.directions == null) {
+      _directions.dispose();
+    } else {
+      _directions.mapShown = false;
+    }
     _showWay.dispose();
     _changes.dispose();
     _cameraMoves?.cancel();
@@ -166,6 +174,14 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final fix = App.instance.tracking.lastFix;
     return fix == null ? null : LatLng(fix.lat, fix.lon);
   }
+
+  /// Where I am now: the recorder's fix while it records, else the position
+  /// the map listens for by itself while it is looked at.
+  LatLng? get _here => App.instance.tracking.isRecording ? _me : _directions.ownFix;
+
+  /// "Centre on me" was tapped with nothing recording: the map goes to the
+  /// position when it is found and stays on it.
+  bool _idleFollow = false;
 
   void _onTracking() {
     _directions.refreshOverview();
@@ -228,6 +244,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   void _shownChanged() {
     if (!mounted) return;
     _changes.open = _shown;
+    _directions.mapShown = _shown;
     if (!_shown) {
       _animator.stop();
       MapPrefs.instance.persist();
@@ -333,6 +350,20 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final started = phase == DirectionsPhase.guiding && _lastPhase != DirectionsPhase.guiding;
     _lastPhase = phase;
     if (!_ready || !mounted) return;
+    final own = d.ownFix;
+    if (own != null && !App.instance.tracking.isRecording) {
+      MapPrefs.instance.rememberFix(own, background: !_shown);
+      if (_followMe && _idleFollow && _shown && own != _idleAt) {
+        final first = _idleAt == null;
+        _idleAt = own;
+        if (first) {
+          final zoom = _controller.camera.zoom;
+          _animator.moveTo(own, zoom: zoom < 14.5 ? 15 : zoom);
+        } else {
+          _follow(own);
+        }
+      }
+    }
     if (started) {
       final f = d.myFix();
       setState(() => _followMe = true);
@@ -506,6 +537,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final tracking = App.instance.tracking;
     final fix = tracking.lastFix;
     final at = tracking.lastFixAt;
+    final own = _directions.ownFix;
+    if (!tracking.isRecording && own != null) return MyPosition(own.latitude, own.longitude);
     if (fix == null) return null;
     if (!tracking.isRecording && (at == null || DateTime.now().difference(at).inMinutes >= 15)) return null;
     return MyPosition(fix.lat, fix.lon, fix.alt);
@@ -539,22 +572,49 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     ));
   }
 
-  void _centreOnMe() {
-    final me = _me ?? MapPrefs.instance.lastFix;
-    if (me == null) {
-      showSnack(context, 'No GPS position yet. Start recording to see yourself on the map.');
-      return;
-    }
-    if (_me == null || !App.instance.tracking.isRecording) {
-      showSnack(context, 'Showing your last known position. Start recording to follow yourself.');
-    }
+  /// Where the map last went to by itself with nothing recording.
+  LatLng? _idleAt;
+
+  Future<void> _centreOnMe() async {
+    final recording = App.instance.tracking.isRecording;
+    final me = _here;
     setState(() {
       _followMe = true;
+      _idleFollow = !recording;
       _selectedKey = null;
     });
-    if (!_ready) return;
-    final zoom = _controller.camera.zoom;
-    _animator.moveTo(me, zoom: zoom < 14.5 ? 15 : zoom);
+    if (me != null) {
+      _idleAt = recording ? null : me;
+      if (!_ready) return;
+      final zoom = _controller.camera.zoom;
+      _animator.moveTo(me, zoom: zoom < 14.5 ? 15 : zoom);
+      return;
+    }
+    // Nothing yet: the map goes there by itself when the position comes.
+    _idleAt = null;
+    final d = _directions;
+    if (!recording && !d.watchingPosition && d.canWatchPosition) {
+      // The stream ended: location is not allowed (yet), or switched off.
+      if (await Permissions.locationNotYetAsked()) {
+        await Permissions.perform(FixAction.requestLocation);
+        if (!mounted) return;
+      }
+      d.lookForPosition();
+      // Opening the stream checks the permission first; give it a moment.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (!mounted) return;
+      if (!d.watchingPosition) {
+        showSnack(context, 'Fall Line cannot see your position. Allow location for it and switch location on.');
+        return;
+      }
+    }
+    final last = MapPrefs.instance.lastFix;
+    if (last != null && _ready) {
+      final zoom = _controller.camera.zoom;
+      _animator.moveTo(last, zoom: zoom < 14.5 ? 15 : zoom);
+    }
+    if (!mounted) return;
+    showSnack(context, recording || d.watchingPosition ? 'Finding your position…' : 'No position here yet.');
   }
 
   /// Everyone in view: me, every friend who has shared a position, and the
@@ -601,6 +661,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         ];
         final sessions = app.tracking.todayAnalysis.sessions;
         final recording = app.tracking.isRecording;
+        final following = _followMe && (recording || (_idleFollow && _directions.ownFix != null));
         final fix = app.tracking.lastFix;
         // The selected run or lift as this analysis has it (a run in progress
         // comes back longer each time).
@@ -681,7 +742,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 pistes: app.pistes.index,
                 selectedId: _selectedFriend,
                 meetup: meetup,
-                myPosition: _me,
+                myPosition: recording ? _me : dir.ownFix,
                 myAltitude: fix?.alt,
                 statusOf: engine.statusOf,
                 onTap: _centreOn,
@@ -699,7 +760,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               myPosition: recording ? _me : dir.ownFix,
               // A course is only meaningful while actually moving.
               myHeading: fix != null && fix.heading >= 0 && app.tracking.currentSpeed > 1.0 ? fix.heading : null,
-              myAccuracyM: app.tracking.lastFixAccuracy,
+              myAccuracyM: recording ? app.tracking.lastFixAccuracy : dir.ownAccuracyM,
               initialCenter: _me,
               // The directions panel takes the legend's corner.
               showLegend: !panel,
@@ -883,9 +944,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                           onPressed: () => _fitEveryone(others),
                         ),
                       MapButton(
-                        icon: _followMe && recording ? Icons.navigation : Icons.my_location,
-                        tooltip: _followMe && recording ? 'Following you' : 'Centre on me',
-                        active: _followMe && recording,
+                        icon: following ? Icons.navigation : Icons.my_location,
+                        tooltip: following ? 'Following you' : 'Centre on me',
+                        active: following,
                         onPressed: _centreOnMe,
                       ),
                     ],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_map/flutter_map.dart';
@@ -12,6 +13,7 @@ import 'package:skitracker/core/slope_status.dart';
 import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/main.dart';
 import 'package:skitracker/services/app.dart';
+import 'package:skitracker/services/recorder.dart';
 import 'package:skitracker/ui/map/chrome.dart';
 import 'package:skitracker/ui/map/directions.dart';
 import 'package:skitracker/ui/map/map_style.dart';
@@ -339,6 +341,47 @@ void main() {
       expect(dirs.phase, DirectionsPhase.overview);
       expect(find.byType(DirectionsPanel), findsOneWidget);
     });
+  });
+
+  testWidgets('nothing recording: the map finds my position and goes there', (tester) async {
+    await makeApp(tester);
+    s.tracking.lastFix = null;
+    s.tracking.lastFixAt = null;
+    var opened = 0;
+    final ctl = StreamController<RawFix>.broadcast();
+    addTearDown(ctl.close);
+    final dirs = DirectionsController(clock: () => now, positions: () {
+      opened++;
+      return ctl.stream;
+    });
+    addTearDown(dirs.dispose);
+    final focus = ValueNotifier<String?>(null);
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(),
+      home: Scaffold(body: MapScreen(focusMember: focus, directions: dirs)),
+    ));
+    await settle(tester);
+    // Looking at the map is enough to listen.
+    expect(opened, 1);
+    expect(dirs.watchingPosition, isTrue);
+    await tester.tap(find.byTooltip('Centre on me'));
+    await tester.pump();
+    expect(find.text('Finding your position…'), findsOneWidget);
+    expect(find.textContaining('Start recording'), findsNothing);
+    final here = LatLng(45.3301, 6.5402);
+    ctl.add(RawFix(lat: here.latitude, lon: here.longitude, alt: 1800, accuracy: 8, speed: 0, heading: 0, t: 0));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(dirs.ownFix, here);
+    final c = controllerOf(tester).camera;
+    expect(const Distance().distance(c.center, here), lessThan(30));
+    expect(find.byTooltip('Following you'), findsOneWidget);
+    // The map left: nothing is listened for any more.
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const Scaffold()));
+    expect(dirs.watchingPosition, isFalse);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('a lift picked in the valley\'s list opens its card', (tester) async {

@@ -277,7 +277,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
                     leading: const Icon(Icons.my_location, color: AppColors.accent),
                     title: 'Where I am now',
                     subtitle: me == null
-                        ? 'No GPS position yet. Start recording first.'
+                        ? 'Finding your position… Open the Map tab if this stays.'
                         : hereWhere == null
                             ? 'Your last GPS position'
                             : hereWhere.kind == WhereKind.piste

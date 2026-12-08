@@ -43,6 +43,9 @@ class GuidePosition extends ChangeNotifier {
   /// The recorder is running: its fixes are used, this stream is not needed.
   set recording(bool v) => _set(() => _recording = v);
 
+  /// Try the stream again (a permission was just given, say).
+  void lookAgain() => _sync();
+
   void _set(void Function() change) {
     change();
     _sync();
