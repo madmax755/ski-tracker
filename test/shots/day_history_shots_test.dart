@@ -192,6 +192,36 @@ void main() {
     }, skip: skipShots != null);
   }
 
+  // Two orderings of the page while one is being chosen: tall pictures of
+  // each, and of each tab.
+  testWidgets('history: orderings compared', (tester) async {
+    final now = DateTime.now();
+    int ago(int d) => dayKey(DateTime(now.year, now.month, now.day - d));
+    Future<void> show(HistoryLayout layout) async {
+      final s = await _app(tester);
+      s.db.days = [
+        for (final (d, size, top) in const [
+          (0, 0.62, 23.4), (1, 0.48, 22.0), (2, 0.85, 25.3), (4, 0.40, 20.6), (5, 0.55, 21.8), (6, 0.22, 17.9),
+          (30, 0.35, 19.0), (31, 0.30, 18.2), (340, 0.5, 21.0), (341, 0.6, 22.0),
+        ])
+          DayRow(ago(d), 9000, 0, 0, statsOf(size, top: top)),
+      ];
+      final reload = ValueNotifier(0);
+      addTearDown(reload.dispose);
+      await pumpShot(tester, Scaffold(body: HistoryScreen(key: UniqueKey(), reload: reload, layout: layout)));
+    }
+
+    shotPhone(tester, size: const Size(412, 1900));
+    await show(HistoryLayout.stacked);
+    await shot(tester, 'history_order_a_stacked');
+    await show(HistoryLayout.tabs);
+    await shot(tester, 'history_order_b_trip');
+    await tester.tap(find.text('Season'));
+    await shot(tester, 'history_order_b_season');
+    await tester.tap(find.text('All time'));
+    await shot(tester, 'history_order_b_all');
+  }, skip: skipShots != null);
+
   testWidgets('history: days being recomputed', (tester) async {
     shotPhone(tester, size: const Size(412, 480));
     await _app(tester);

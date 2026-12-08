@@ -717,7 +717,15 @@ void main() {
       expect(find.text('PERSONAL BESTS'), findsOneWidget);
       expect(find.byType(RecordsGrid), findsOneWidget);
       expect(find.byType(DayCard), findsNWidgets(days.length));
-      final months = {for (final d in days) d.day ~/ 100};
+      // The days of the trip under way are listed under it, the others by month.
+      final onTrip = {
+        for (final c in tester.widgetList<DayCard>(find.byType(DayCard)))
+          if (tester.getTopLeft(find.byWidget(c)).dy < tester.getTopLeft(find.byType(SeasonHeader).first).dy) c.day,
+      };
+      final months = {
+        for (final d in days)
+          if (!onTrip.contains(d.day)) d.day ~/ 100,
+      };
       expect(find.byType(MonthHeader), findsNWidgets(months.length));
       // The best day of all carries its records on its card.
       expect(find.descendant(of: find.byType(DayCard), matching: find.textContaining('Most vertical')), findsOneWidget);
