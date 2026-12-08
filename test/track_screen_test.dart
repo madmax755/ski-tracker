@@ -369,8 +369,21 @@ void main() {
       await settle(tester);
       expect(tester.takeException(), isNull);
       expect(find.text('Olympe 2'), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^Mid-station in ~\d+ min$')), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^Top in ~\d+ min$')), findsOneWidget);
+      expect(find.text('MID-STATION'), findsOneWidget);
+      expect(find.text('TOP'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^~\d+ min$')), findsNWidgets(2));
+    });
+
+    testWidgets('standing part-way up a mapped lift with no fixes coming: still on the lift', (tester) async {
+      final app = await pumpShell(tester);
+      final m = gondolaSections();
+      app.app.pistes.index = PisteIndex(m.ways);
+      setRecording(app, m.live, activity: Activity.idle, speed: 0);
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('ON A LIFT'), findsOneWidget);
+      expect(find.byType(LiftBar), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^(At the mid-station|Lift stopped)$')), findsOneWidget);
     });
 
     testWidgets('an unmapped lift, or no map here: the card as it always was', (tester) async {

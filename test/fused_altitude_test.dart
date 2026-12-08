@@ -89,16 +89,18 @@ void main() {
   group('a recording without pressure', () {
     // Fingerprints of the analysis taken before the barometer was used: every
     // altitude and speed to the last bit, every segment, every total.
+    // Day 3 and the resort days taken again at analysis version 5 (a reported
+    // speed stuck at nothing gives way to the positions), still without pressure.
     const before = {
       'day 1': '2677:5a1f1c88b3b0b456',
       'day 2': '2692:b44e14204db98d4',
-      'day 3': '2685:1e4bd5dc192fbc4c',
+      'day 3': '2685:4cd8df642cdc97d',
       'day 7': '2670:-d0e8306d19a90b1',
       'day 42': '2699:4ba9de10d1490d1f',
-      'resort 1': '10047:-106b7bc4f07493a3',
-      'resort-inc 1': '10047:2c9082c99a8a4971',
-      'resort 2': '10047:-7f391591fe511a90',
-      'resort-inc 2': '10047:-793613ef6e3e0a9d',
+      'resort 1': '10047:7a3279e9c89edfef',
+      'resort-inc 1': '10047:-387eb9bf5b53f3b9',
+      'resort 2': '10047:-f4cb2e83a114fb5',
+      'resort-inc 2': '10047:-61f2241037ee33d0',
     };
 
     test('is classified exactly as before, altitude to the last bit', () {

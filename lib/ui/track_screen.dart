@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/pistes.dart';
 import '../core/day_profile.dart';
 import '../core/format.dart';
 import '../core/geo.dart';
@@ -250,6 +251,21 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
 
   final _liftProgress = LiftProgressTracker();
 
+  /// No fixes for a while, yet the newest ones were on a mapped lift well
+  /// short of its top: the cabin stands (a mid-station, a stoppage) and the
+  /// rider is still on the lift. Not for ever: after [_heldLimit] it is a stop.
+  static const Duration _heldLimit = Duration(minutes: 10);
+  bool _heldOnLift(TrackingService tracking, List<TrackAnalysis> sessions, PisteIndex? index) {
+    final live = tracking.live;
+    final at = tracking.lastFixAt;
+    if (live.points.isEmpty || live.segments.isEmpty || at == null) return false;
+    if (DateTime.now().difference(at) > _heldLimit) return false;
+    final seg = live.segments.last;
+    if (seg.type != SegmentType.lift || live.points.last.t - seg.endTime > live.config.liftTrailMs) return false;
+    final p = _liftProgress.of(live, seg, sessions, index);
+    return p != null && p.remainingM > 120;
+  }
+
   // One key, so the card keeps its state as it moves when recording starts.
   final _conditionsKey = GlobalKey();
 
@@ -297,7 +313,11 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
             ),
         ];
         final day = tracking.todayAnalysis;
-        final activity = tracking.activity;
+        var activity = tracking.activity;
+        // A cabin standing in a mid-station sends no fixes, which reads as
+        // stopped: part-way up a mapped line, it is still the lift.
+        final held = recording && activity == Activity.idle && _heldOnLift(tracking, day.sessions, app.pistes.index);
+        if (held) activity = Activity.lift;
         final checklist = _checklist;
         final readiness = _Readiness.of(checklist, _sharingNote(app));
         final toFix = [
@@ -371,8 +391,11 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                           : null,
                       // Fixes come every second or so: the bar runs on from
                       // the newest by the time since it came in.
+                      held: held,
                       nowMs: tracking.live.points.isEmpty
                           ? 0
+                          : held
+                              ? tracking.live.points.last.t
                           : tracking.live.points.last.t +
                               DateTime.now().difference(tracking.lastFixAt ?? DateTime.now()).inMilliseconds,
                     ),
@@ -1007,7 +1030,10 @@ class _NowCard extends StatelessWidget {
   /// How far up the mapped lift being ridden; null on an unmapped lift.
   final LiftProgress? progress;
   final int nowMs;
-  const _NowCard({required this.now, required this.today, this.progress, this.nowMs = 0});
+
+  /// Standing on the line with no fixes coming: see [_TrackScreenState._heldOnLift].
+  final bool held;
+  const _NowCard({required this.now, required this.today, this.progress, this.nowMs = 0, this.held = false});
 
   @override
   Widget build(BuildContext context) {
@@ -1038,7 +1064,7 @@ class _NowCard extends StatelessWidget {
         style: AppType.caption,
       );
     } else if (seg.type == SegmentType.lift && progress != null) {
-      body = LiftProgressView(progress: progress!, lift: seg, nowMs: nowMs);
+      body = LiftProgressView(progress: progress!, lift: seg, nowMs: nowMs, held: held);
     } else if (seg.type == SegmentType.lift) {
       final down = seg.verticalGainM < 0;
       body = StatStrip(

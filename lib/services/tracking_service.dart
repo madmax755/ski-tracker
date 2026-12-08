@@ -138,7 +138,11 @@ class TrackingService extends ChangeNotifier {
     final at = lastFixAt;
     if (!_recording || at == null || DateTime.now().difference(at) > const Duration(seconds: 8)) return 0;
     final v = lastFix?.speed ?? -1;
-    return v >= 0 ? v : _live.tailSpeed;
+    // A phone can report nothing for a while as it moves off: see
+    // MotionClassifier._movedSpeed. The analysed speed has that put right.
+    if (v < 0) return _live.tailSpeed;
+    final seen = _live.speed.isEmpty ? 0.0 : _live.speed.last;
+    return seen > 2 && v < 0.5 * seen ? seen : v;
   }
 
   /// The piste data was loaded, downloaded or removed. Lifts are found by its

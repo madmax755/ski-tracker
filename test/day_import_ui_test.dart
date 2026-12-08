@@ -145,7 +145,8 @@ void main() {
     final app = await makeApp(tester);
     final today = DateTime.now();
     final first = DateTime.fromMillisecondsSinceEpoch(points.first.t);
-    final shift = DateTime(today.year, today.month, today.day, first.hour, first.minute).difference(first).inDays;
+    final shift =
+        (DateTime(today.year, today.month, today.day, first.hour, first.minute).difference(first).inMinutes / 1440).round();
     final todays = importDayPoints(daysLater: shift);
     expect(dayKey(DateTime.fromMillisecondsSinceEpoch(todays.first.t)), dayKey(today));
     (app.tracking as LiveTracking)

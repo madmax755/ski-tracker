@@ -645,7 +645,7 @@ class MotionClassifier {
           v = hSpeed[i];
         }
       }
-      rawV[i] = v;
+      rawV[i] = math.max(v, _movedSpeed(pts, i));
     }
     final out = List<double>.filled(n, 0);
     final buf = <double>[];
@@ -669,6 +669,38 @@ class MotionClassifier {
     // Twice, so that a bad reading cannot vouch for the next one; not more,
     // so that a speed still depends only on the fixes of the last minute.
     return _energyBound(pts, alt, _energyBound(pts, alt, out));
+  }
+
+  /// Some phones go on reporting a speed of nothing for half a minute after a
+  /// long stand (the queue, then the lift moves off) while their positions
+  /// march away. Where the fixes of the last seconds are clearly apart, more
+  /// than their accuracy allows, and the reported speed is under half of what
+  /// that takes, as it was through most of them, the positions are believed: most of the speed they imply.
+  /// Looks back only, so the newest fix is judged live as it will be later.
+  double _movedSpeed(List<TrackPoint> pts, int i) {
+    int a = i;
+    while (a > 0 && pts[i].t - pts[a - 1].t <= 12000) {
+      a--;
+    }
+    final dt = (pts[i].t - pts[a].t) / 1000.0;
+    if (dt < 1.5) return 0;
+    final accA = pts[a].accuracy, accI = pts[i].accuracy;
+    if (!(accA >= 0 && accI >= 0) || accA > 25 || accI > 25) return 0;
+    final net = haversine(pts[a].lat, pts[a].lon, pts[i].lat, pts[i].lon);
+    if (net < math.max(12.0, accA + accI)) return 0;
+    final moved = net / dt;
+    // Still moving at this very fix: coming to a stand is not a stuck speed.
+    final stepS = (pts[i].t - pts[i - 1].t) / 1000.0;
+    final step = haversine(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+    if (stepS <= 0 || stepS > 12 || step / stepS < 1.5) return 0;
+    final v = pts[i].speed;
+    if (!(v >= 0 && v < 0.5 * moved)) return 0;
+    // Stuck, not braking: most of those seconds were reported as standing.
+    int still = 0;
+    for (int k = a; k <= i; k++) {
+      if (pts[k].speed >= 0 && pts[k].speed < 1) still++;
+    }
+    return 2 * still > i - a + 1 ? 0.8 * moved : 0;
   }
 
   /// Positions that jump about (a receiver that reports no accuracy to reject
