@@ -276,8 +276,18 @@ class _Summary extends StatelessWidget {
             _SkyIcon(top.sky.icon, size: Sizes.icon),
             const SizedBox(width: Space.sm + 2),
             Expanded(
-              child: Text(top.sky.word,
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(fontSize: 16)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Whose weather this is, as the open card says in its header.
+                  if (placeName case final name?)
+                    Text(name.toUpperCase(),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.label.copyWith(fontSize: 11)),
+                  Text(top.sky.word,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: AppType.heading.copyWith(fontSize: 16)),
+                ],
+              ),
             ),
             if (staleFor != null) ...[
               const SizedBox(width: Space.sm),
