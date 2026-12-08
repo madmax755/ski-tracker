@@ -118,6 +118,13 @@ class AppSettings extends ChangeNotifier {
   String? recapFormat, recapStyle, recapHero;
   bool recapPlace = true;
 
+  /// Strava: the connected account as JSON (tokens included; `strava.account`),
+  /// the activity each day was sent as (`strava.sent`, day → activity id) and
+  /// the sport chosen last (`strava.sport`). See `services/strava.dart`.
+  String? stravaAccount;
+  Map<int, int> stravaSent = const {};
+  String? stravaSport;
+
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     hadStoredValues = _prefs.getKeys().any((k) => k != 'onboardingSeen');
@@ -165,6 +172,9 @@ class AppSettings extends ChangeNotifier {
     recapStyle = _prefs.getString('recap.style');
     recapHero = _prefs.getString('recap.hero');
     recapPlace = _prefs.getBool('recap.place') ?? true;
+    stravaAccount = _prefs.getString('strava.account');
+    stravaSent = _decodeSent(_prefs.getString('strava.sent'));
+    stravaSport = _prefs.getString('strava.sport');
     final g = _prefs.getString('group');
     if (g != null) {
       try {
@@ -374,5 +384,42 @@ class AppSettings extends ChangeNotifier {
     if (style != null) await _prefs.setString('recap.style', recapStyle = style);
     if (hero != null) await _prefs.setString('recap.hero', recapHero = hero);
     if (place != null) await _prefs.setBool('recap.place', recapPlace = place);
+  }
+
+  /// The Strava account, or null to forget it.
+  Future<void> setStravaAccount(String? json) async {
+    stravaAccount = json;
+    if (json == null) {
+      await _prefs.remove('strava.account');
+    } else {
+      await _prefs.setString('strava.account', json);
+    }
+    notifyListeners();
+  }
+
+  /// [day] was sent to Strava as [activityId].
+  Future<void> setStravaSent(int day, int activityId) async {
+    stravaSent = {...stravaSent, day: activityId};
+    await _prefs.setString('strava.sent', jsonEncode({for (final e in stravaSent.entries) '${e.key}': e.value}));
+    notifyListeners();
+  }
+
+  Future<void> setStravaSport(String v) async {
+    stravaSport = v;
+    await _prefs.setString('strava.sport', v);
+  }
+
+  static Map<int, int> _decodeSent(String? s) {
+    if (s == null) return const {};
+    try {
+      final j = jsonDecode(s);
+      if (j is! Map) return const {};
+      return {
+        for (final e in j.entries)
+          if (int.tryParse('${e.key}') case final day? when e.value is num) day: (e.value as num).toInt(),
+      };
+    } catch (_) {
+      return const {};
+    }
   }
 }

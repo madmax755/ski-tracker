@@ -1,6 +1,6 @@
 # Fall Line: Ski Tracker privacy policy
 
-_Last updated: 7 December 2026_
+_Last updated: 8 December 2026_
 
 Fall Line: Ski Tracker records your ski days on your phone. There are no accounts, no advertising and no
 analytics. This page says what the app collects, where it is kept, and what leaves the phone.
@@ -11,11 +11,12 @@ analytics. This page says what the app collects, where it is kept, and what leav
 
 - **Your recorded days.** Position, altitude, speed and time for each recording, and what the app
   works out from them (runs, lifts, distances, top speeds). Stored in the app's own storage on the
-  phone. Never uploaded.
+  phone. Never uploaded, except a day you send to Strava yourself (below).
 - **Health data.** If you switch on Health Connect (Android) or Apple Health (iPhone), the app reads
   your heart rate to show it on your days and runs, and writes each ski day as a workout (start, end,
   distance). Health data is not sent anywhere, is not shared with friends, and is not used for
-  advertising or any purpose other than showing it to you.
+  advertising or any purpose other than showing it to you. The one exception is a day you upload
+  to Strava yourself: its heart rate goes with it.
 - **Piste ratings, settings, saved places (such as Home), recent destinations and downloaded maps.**
 - **Directions.** Worked out on the phone. Where you are and where you are going are not sent
   anywhere.
@@ -37,6 +38,7 @@ screen.
 | Mountain weather | Open-Meteo | The ski area's position rounded to about 1 km and its base and top heights | Switch off "Mountain weather" |
 | Open lifts and pistes | A lift status service and les3vallees.com | Which resort to report on. No position | Switch off "Open lifts and pistes" |
 | Friends | The friend server set in the app | See below | Do not join a group, switch off "Share my position", or leave the group |
+| Strava, if you connect it | Strava; and, while connecting, the friend server | Only a day you tap Upload on: its track, times, heights and heart rate, as one activity in your Strava account. Connecting goes through Strava's own page; the friend server passes the sign-in on to the app and renews it, and keeps none of it | Do not connect Strava, or disconnect it in Settings |
 
 Each of these services receives your IP address, as any internet request does. The app's Settings
 page "What leaves this phone" lists the same, with the actual server names.
@@ -54,8 +56,9 @@ the app removes you from it on the server. Recorded tracks are never sent.
 
 ## Sharing you start yourself
 
-Exporting your data or a diagnostics report creates a file and opens your phone's share sheet. It
-goes only where you send it.
+Exporting your data or a diagnostics report, or saving a day's file for Strava, creates a file and
+opens your phone's share sheet or file picker. It goes only where you send it. A day uploaded to
+Strava is then held by Strava under its own privacy policy and your Strava privacy settings.
 
 ## Deleting your data
 

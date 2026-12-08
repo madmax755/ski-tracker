@@ -13,6 +13,7 @@ import 'settings/haptics_setting.dart';
 import 'settings/heart_max.dart';
 import 'settings/offline_maps_row.dart';
 import 'settings/setting_rows.dart';
+import 'settings/strava_row.dart';
 import 'setup_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -66,6 +67,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Permissions are changed in the system's settings: look again on return.
     if (state == AppLifecycleState.resumed && _wasVisible) _refreshChecklist();
+    // Back from Strava's page in the browser.
+    if (state == AppLifecycleState.resumed) App.instance.strava.resume();
   }
 
   Future<void> _refreshChecklist() async {
@@ -289,8 +292,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               ),
               SettingsGroup(
                 title: 'HEALTH',
-                footnote: 'Heart rate shows up once the watch\'s own app has synced. It all stays on this phone: '
-                    'nothing is sent anywhere.',
+                footnote: 'Heart rate shows up once the watch\'s own app has synced. It stays on this phone: '
+                    'nothing is sent anywhere, unless you upload a day to Strava yourself.',
                 children: [
                   SwitchRow(
                     icon: Icons.favorite_border,
@@ -320,6 +323,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     ),
                 ],
               ),
+              const StravaSettings(),
               const _DataSection(),
               SettingsGroup(
                 title: 'ABOUT',

@@ -9,7 +9,8 @@ const String gpxCreator = 'Fall Line: Ski Tracker';
 /// hPa). Other tools ignore elements they do not know inside `<extensions>`.
 const String gpxExtensionNamespace = 'urn:skitracker:gpx:1';
 
-String _xmlEscape(String s) => s
+/// [s] as XML text or attribute value.
+String xmlEscape(String s) => s
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
@@ -35,7 +36,7 @@ bool _known(double v) => v >= 0 && v.isFinite;
 String buildGpx(List<GpxTrack> tracks, {String creator = gpxCreator, String? name}) {
   final b = StringBuffer()
     ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
-    ..writeln('<gpx version="1.1" creator="${_xmlEscape(creator)}"'
+    ..writeln('<gpx version="1.1" creator="${xmlEscape(creator)}"'
         ' xmlns="http://www.topografix.com/GPX/1/1"'
         ' xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2"'
         ' xmlns:skt="$gpxExtensionNamespace"'
@@ -49,14 +50,14 @@ String buildGpx(List<GpxTrack> tracks, {String creator = gpxCreator, String? nam
     }
   }
   b.writeln('  <metadata>');
-  if (name != null) b.writeln('    <name>${_xmlEscape(name)}</name>');
+  if (name != null) b.writeln('    <name>${xmlEscape(name)}</name>');
   if (first != null) b.writeln('    <time>${first.time.toIso8601String()}</time>');
   b.writeln('  </metadata>');
   for (final t in tracks) {
     if (t.points.isEmpty) continue;
     b
       ..writeln('  <trk>')
-      ..writeln('    <name>${_xmlEscape(t.name)}</name>')
+      ..writeln('    <name>${xmlEscape(t.name)}</name>')
       ..writeln('    <type>skiing</type>')
       ..writeln('    <trkseg>');
     for (final p in t.points) {

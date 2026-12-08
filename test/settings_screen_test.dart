@@ -77,6 +77,7 @@ void main() {
         'LIFTS AND WEATHER', 'Open lifts and pistes', 'Mountain weather',
         'UNITS AND HEIGHTS', 'Miles and mph', 'Altitude',
         'HEALTH', 'Health Connect',
+        'STRAVA', 'Strava',
         'YOUR DATA', 'Export all days', 'Share diagnostics',
         'ABOUT', 'Fall Line: Ski Tracker', 'How it works', 'What leaves this phone', 'Map and data credits', 'Open-source licences',
         'Advanced',
@@ -520,7 +521,7 @@ void main() {
         usePhone(fakePhone(manufacturer: 'OnePlus', battery: false, notifications: false));
         await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
         expect(tester.takeException(), isNull);
-        for (int i = 0; i < 18; i++) {
+        for (int i = 0; i < 22; i++) {
           await tester.drag(find.byType(Scrollable).first, const Offset(0, -350));
           await tester.pump(const Duration(milliseconds: 100));
           expect(tester.takeException(), isNull, reason: 'after scroll $i');

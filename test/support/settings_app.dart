@@ -13,6 +13,7 @@ import 'package:skitracker/data/settings.dart';
 import 'package:skitracker/services/app.dart';
 import 'package:skitracker/services/friends_service.dart';
 import 'package:skitracker/services/piste_service.dart';
+import 'package:skitracker/services/strava.dart';
 import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/theme.dart';
@@ -51,6 +52,7 @@ Future<TestApp> makeTestApp(
   Map<String, Object> prefs = const {},
   AppDatabase? db,
   GroupCredentials? group,
+  StravaService Function(AppSettings settings)? strava,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
   final dir = Directory.systemTemp.createTempSync('ski-settings-test-');
@@ -63,7 +65,8 @@ Future<TestApp> makeTestApp(
     final tracking = TrackingService(database, settings);
     final friends = SpyFriends(settings, tracking);
     final tiles = TileStore(Directory('${dir.path}/tiles'));
-    app = App.forTesting(settings, database, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir));
+    app = App.forTesting(settings, database, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
+        strava: strava?.call(settings));
     await friends.init(dir);
   });
   addTearDown(() {

@@ -182,16 +182,32 @@ List<DataFlow> dataFlows(AppSettings s) => [
             'and nothing records, the app reads your position itself, in the foreground only.',
       ),
       DataFlow(
+        icon: Icons.upload_outlined,
+        purpose: 'Strava',
+        hosts: [stravaHost, _host(s.serverUrl)],
+        tells: 'Only when you tap Upload on a day: that day\'s track, times, heights and heart rate go to Strava, '
+            'as one activity in your account. Connecting goes through Strava\'s own page; the friends server '
+            'passes the sign-in on to the app (Strava requires a secret an app cannot keep) and renews it now '
+            'and then, and keeps none of it. "Save the file" and "Share the file" send nothing themselves.',
+        off: s.stravaAccount == null
+            ? 'Not connected: nothing is sent.'
+            : 'Disconnect Strava in Settings. Nothing is ever uploaded without a tap.',
+      ),
+      DataFlow(
         icon: Icons.favorite_border,
         purpose: healthStoreName,
         hosts: const [],
         tells: 'Heart rate is read from it for your days and runs, and each ski day is written to it as a workout '
-            '(start, end and distance). It stays on this phone: the app sends none of it anywhere, friends included.',
+            '(start, end and distance). It stays on this phone: the app sends none of it anywhere, friends included, '
+            'except the heart rate of a day you upload to Strava yourself.',
         off: s.healthEnabled
             ? 'Switch off "$healthStoreName" in Settings.'
             : 'Switched off in Settings: nothing is read or written.',
       ),
     ];
+
+/// Strava's website and API (see `services/strava.dart`).
+const stravaHost = 'www.strava.com';
 
 /// What leaves the phone, as a sheet.
 Future<void> showDataFlowsSheet(BuildContext context, AppSettings settings) {

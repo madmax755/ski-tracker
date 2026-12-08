@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../data/database.dart';
 import '../core/format.dart' as format;
@@ -18,6 +19,7 @@ import 'recorder_link.dart';
 import 'tile_cache.dart';
 import 'tracking_service.dart';
 import 'slope_status_service.dart';
+import 'strava.dart';
 import 'weather_service.dart';
 
 /// The app's long-lived objects, created once in main().
@@ -34,23 +36,29 @@ class App {
   final SlopeStatusService slopeStatus;
   final RatingsService ratings;
   final HealthService health;
+  final StravaService strava;
 
   /// Bumped when stored days change outside History (a deletion undone,
   /// something restored), so History reads its list again.
   final ValueNotifier<int> historyChanged = ValueNotifier(0);
 
   App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics,
-      this.weather, this.slopeStatus, this.ratings, this.health);
+      this.weather, this.slopeStatus, this.ratings, this.health, this.strava);
 
   /// Assemble an app from parts without touching any plugin (widget tests).
   @visibleForTesting
   App.forTesting(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes,
-      {WeatherService? weather, SlopeStatusService? slopeStatus, RatingsService? ratings, HealthService? health})
+      {WeatherService? weather,
+      SlopeStatusService? slopeStatus,
+      RatingsService? ratings,
+      HealthService? health,
+      StravaService? strava})
       : diagnostics = Diagnostics(db, source: 'app'),
         weather = weather ?? WeatherService(Directory.systemTemp, enabled: false),
         slopeStatus = slopeStatus ?? SlopeStatusService(Directory.systemTemp, enabled: false),
         ratings = ratings ?? RatingsService(Directory.systemTemp.createTempSync('ratings')),
-        health = health ?? HealthService(Directory.systemTemp, backend: const NoHealthBackend()) {
+        health = health ?? HealthService(Directory.systemTemp, backend: const NoHealthBackend()),
+        strava = strava ?? StravaService(settings, launch: (_) async => false, online: false) {
     instance = this;
   }
 
@@ -88,8 +96,9 @@ class App {
     settings.addListener(() => health.enabled = settings.healthEnabled);
     final ratings = RatingsService(support);
     unawaited(ratings.load());
-    final app =
-        App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus, ratings, health);
+    final strava = StravaService(settings, launch: (uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
+    final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus,
+        ratings, health, strava);
     instance = app;
     // A recording that has just stopped goes to the health store as a workout.
     bool wasRecording = tracking.isRecording;

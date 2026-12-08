@@ -26,6 +26,7 @@ import 'day/pistes_card.dart';
 import 'day/recordings_sheet.dart';
 import 'day/runs_compared.dart';
 import 'day/segment_cards.dart';
+import 'day/strava_sheet.dart';
 import 'share/recap_sheet.dart';
 import 'ski_map.dart';
 import 'theme.dart';
@@ -42,7 +43,7 @@ class DayScreen extends StatefulWidget {
   State<DayScreen> createState() => _DayScreenState();
 }
 
-enum _Menu { shareGpx, saveGpx, recordings, delete }
+enum _Menu { strava, shareGpx, saveGpx, recordings, delete }
 
 class _DayScreenState extends State<DayScreen> {
   final MapController _map = MapController();
@@ -303,6 +304,16 @@ class _DayScreenState extends State<DayScreen> {
     }
   }
 
+  void _sendToStrava() {
+    final a = _analysis;
+    if (a == null || a.isEmpty) return;
+    if (_isLive) {
+      showSnack(context, 'Stop recording first: Strava takes the day once it is over.');
+      return;
+    }
+    showStravaSheet(context, day: widget.day, sessions: a.sessions, stats: a.stats, profile: _profile);
+  }
+
   void _shareCard() {
     final a = _analysis;
     if (a == null || a.isEmpty) return;
@@ -328,6 +339,7 @@ class _DayScreenState extends State<DayScreen> {
             tooltip: 'More',
             enabled: a != null,
             onSelected: (v) => switch (v) {
+              _Menu.strava => _sendToStrava(),
               _Menu.shareGpx => _shareGpx(),
               _Menu.saveGpx => _saveGpx(),
               _Menu.recordings => _recordings(),
@@ -335,6 +347,7 @@ class _DayScreenState extends State<DayScreen> {
             },
             itemBuilder: (_) => [
               if (ready) ...[
+                _menuItem(_Menu.strava, Icons.upload_outlined, 'Send to Strava'),
                 _menuItem(_Menu.shareGpx, Icons.route_outlined, 'Share GPX file'),
                 _menuItem(_Menu.saveGpx, Icons.save_alt, 'Save GPX to a file…'),
                 const PopupMenuDivider(),
