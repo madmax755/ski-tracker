@@ -24,6 +24,8 @@ dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`), Node 20+.
 | `MAX_MEMBERS_PER_GROUP` | `30` | Member cap per group |
 | `MAX_GROUPS` | `5000` | Total group cap |
 | `APP_URL` | *(none)* | Optional `https://` link shown on the invite page as "Get the app" |
+| `STRAVA_CLIENT_ID` | *(none)* | Optional: the Strava API application's Client ID. With `STRAVA_CLIENT_SECRET`, switches on `/strava/*` (see "Strava" below) |
+| `STRAVA_CLIENT_SECRET` | *(none)* | Optional: that application's Client Secret. Keep it in `/etc/ski-tracker.env` only |
 
 Rate limits per client IP: 10 group creations / hour, 30 joins / 10 min, 60 invite page views /
 10 min, 60 failed auth attempts / 10 min (then all group requests from that IP get 429 until the
@@ -219,6 +221,41 @@ Group token + member secret. Body `{"name": "New name"}` → `200 {"ok":true,"na
 ### `DELETE /api/groups/{code}/members/{memberId}` – leave
 Group token + member secret → `200 {"ok":true}`
 
+## Strava (optional)
+
+Off unless both `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` are set; then every `/strava/...` path
+is a 404, exactly as before. Strava requires the client secret both to turn the code from its consent
+page into tokens and to refresh them (it offers no PKCE), and an app cannot keep a secret, so this
+server makes those calls. Tokens pass through memory only: never written to `state.json`, never
+logged. Uploads go from the phone straight to Strava, not through here.
+
+- `GET /strava/config` → `200 {"clientId":"12345","scope":"activity:write"}`
+- `POST /strava/begin` → `200 {"clientId","state","key"}`. The app opens Strava's authorize page with
+  `state` and `redirect_uri=<this server>/strava/callback`, and keeps `key`. A pending connection
+  lasts 15 minutes.
+- `GET /strava/callback?state&code|error` – where Strava sends the browser back. Swaps the code for
+  tokens and shows a short page ("Connected to Strava. Go back to Fall Line").
+- `POST /strava/claim {"state","key"}` → `202` while waiting; `200 {access_token, refresh_token,
+  expires_at, scope, athlete:{id,firstname,lastname}}` once (then forgotten); `403 denied` if the
+  skier said no on Strava; `404` unknown or expired; `403 forbidden` for a wrong key.
+- `POST /strava/refresh {"refresh_token"}` → `200` the new tokens; `401 strava_refused` when Strava
+  no longer accepts it.
+- `POST /strava/revoke {"token"}` → `200 {"ok":true}` (Strava's `/oauth/revoke`, with the secret).
+
+60 of these POSTs per IP per 10 minutes.
+
+To switch it on:
+
+1. At https://www.strava.com/settings/api create an API application (name, website, and an icon of
+   your own: it may not be a Strava logo). Set **Authorization Callback Domain** to this server's
+   host name, `ski-tracker.maxkendall.com` (no scheme, no path).
+2. Add `STRAVA_CLIENT_ID=...` and `STRAVA_CLIENT_SECRET=...` to `/etc/ski-tracker.env` and restart.
+3. `curl -s https://ski-tracker.maxkendall.com/strava/config` shows the client id.
+4. In the app: Settings, Strava, Connect with Strava.
+
+A new Strava application is in "Single Player Mode": only the account that created it can connect.
+Up to 10 athletes is a self-serve upgrade in the API settings; more needs Strava's review.
+
 ## Security notes
 
 - The join code is the group's secret (32^8 ≈ 10^12 codes, joins rate-limited per IP). Anyone holding
@@ -241,7 +278,8 @@ node --test server/test/*.test.js
 ```
 
 `server.test.js` covers the original API, `features.test.js` trails-since, stats, meet-up, status and
-the invite page, `compat.test.js` old and new versions against each other.
+the invite page, `compat.test.js` old and new versions against each other, `strava.test.js` the
+optional Strava connection against a fake Strava.
 
 ## Simulator
 

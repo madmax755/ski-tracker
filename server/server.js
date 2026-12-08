@@ -51,6 +51,12 @@ const DEFAULTS = {
   statusMaxTtlMs: 4 * HOUR,
   // Optional https link shown on the invite page as "Get the app".
   appUrl: '',
+  // Optional Strava connection, {clientId, clientSecret}, from the
+  // environment. Null keeps every /strava path a 404, as before.
+  strava: null,
+  stravaPendingMs: 15 * MIN,
+  stravaMaxPending: 500,
+  rateStrava: [60, 10 * MIN],
   now: () => Date.now(),
   log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
 };
@@ -606,11 +612,195 @@ The code is the last part of the link you were sent: you can type it into Fall L
   return { forCode, invalid, limited, headers };
 }
 
+// ---------------------------------------------------------------------------
+// Strava (optional): off unless STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET are
+// set. Strava wants the app's client secret to swap the code from its consent
+// page for tokens and to refresh them, and an app cannot keep a secret, so
+// this server does those calls for it. Tokens pass through in memory only:
+// never written to disk, never logged.
+// ---------------------------------------------------------------------------
+
+const STRAVA_TOKEN_URL = 'https://www.strava.com/oauth/token';
+const STRAVA_REVOKE_URL = 'https://www.strava.com/oauth/revoke';
+
+function stravaPage(title, text) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>${escapeHtml(title)}</title>
+<style>${INVITE_CSS}</style>
+</head>
+<body>
+<main>
+<div class="brand">${INVITE_LOGO}<span>Fall Line</span></div>
+<h1>${escapeHtml(title)}</h1>
+<p class="lead">${escapeHtml(text)}</p>
+</main>
+</body>
+</html>`;
+}
+
+/**
+ * The Strava routes, or null when Strava is not configured. [cfg.strava] is
+ * {clientId, clientSecret}; [cfg.stravaFetch] stands in for fetch in tests.
+ */
+function createStrava(cfg, limiter, pageHeaders) {
+  const sc = cfg.strava;
+  if (!sc || !sc.clientId || !sc.clientSecret) return null;
+  const doFetch = cfg.stravaFetch || ((...a) => fetch(...a));
+  // state -> {keyHash, expires, result}; result stays null until Strava answered.
+  const pending = new Map();
+
+  function sweep() {
+    const now = cfg.now();
+    for (const [k, v] of pending) if (v.expires <= now) pending.delete(k);
+  }
+
+  async function strava(url, params, headers = {}) {
+    const res = await doFetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', ...headers },
+      body: new URLSearchParams(params).toString(),
+      signal: AbortSignal.timeout(15 * 1000),
+    });
+    let json = null;
+    try { json = await res.json(); } catch (_) { /* empty or not JSON */ }
+    return { status: res.status, json };
+  }
+
+  /** Only what the app needs from a token answer. */
+  function tokens(j) {
+    if (!j || typeof j.access_token !== 'string' || typeof j.refresh_token !== 'string' || typeof j.expires_at !== 'number') {
+      return null;
+    }
+    const out = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at };
+    if (typeof j.scope === 'string') out.scope = j.scope;
+    if (j.athlete && typeof j.athlete === 'object') {
+      out.athlete = { id: j.athlete.id, firstname: j.athlete.firstname, lastname: j.athlete.lastname };
+    }
+    return out;
+  }
+
+  function page(status, title, text) {
+    return [status, new Html(stravaPage(title, text), pageHeaders)];
+  }
+
+  async function callback(url) {
+    sweep();
+    const state = url.searchParams.get('state') || '';
+    const entry = pending.get(state);
+    if (!entry || entry.result) {
+      return page(400, 'This link has run out', 'Start again from Settings in Fall Line.');
+    }
+    const code = url.searchParams.get('code');
+    if (url.searchParams.get('error') || !code) {
+      entry.result = { error: 'denied' };
+      return page(200, 'Not connected', 'Strava was not given access. Go back to Fall Line.');
+    }
+    entry.result = { error: 'failed' };
+    try {
+      const r = await strava(STRAVA_TOKEN_URL, {
+        client_id: sc.clientId, client_secret: sc.clientSecret, code, grant_type: 'authorization_code',
+      });
+      const t = r.status === 200 ? tokens(r.json) : null;
+      if (!t) {
+        cfg.log(`strava: code exchange answered ${r.status}`);
+        return page(502, 'Not connected', 'Strava did not complete the connection. Go back to Fall Line and try again.');
+      }
+      entry.result = { tokens: t };
+      return page(200, 'Connected to Strava', 'Go back to Fall Line: it finishes on its own.');
+    } catch (e) {
+      cfg.log(`strava: code exchange failed (${e && e.name})`);
+      return page(502, 'Not connected', 'Strava could not be reached. Go back to Fall Line and try again.');
+    }
+  }
+
+  function token(v, name) {
+    if (typeof v !== 'string' || v.length === 0 || v.length > 200) {
+      throw new HttpError(400, 'bad_token', `${name} must be a string`);
+    }
+    return v;
+  }
+
+  async function handle(req, ip, parts, url, readBody, authFail) {
+    const method = req.method;
+    const what = parts[1];
+    if (parts.length !== 2) return null;
+    if (what === 'config') {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed');
+      return [200, { clientId: String(sc.clientId), scope: 'activity:write' }];
+    }
+    if (what === 'callback') {
+      if (method !== 'GET') throw new HttpError(405, 'method_not_allowed');
+      return callback(url);
+    }
+    if (!['begin', 'claim', 'refresh', 'revoke'].includes(what)) return null;
+    if (method !== 'POST') throw new HttpError(405, 'method_not_allowed');
+    if (!limiter.hit('strava', ip, cfg.rateStrava)) throw new HttpError(429, 'rate_limited', 'too many requests');
+    const body = await readBody(req);
+    if (what === 'begin') {
+      sweep();
+      if (pending.size >= cfg.stravaMaxPending) throw new HttpError(503, 'busy', 'try again in a few minutes');
+      const state = randomToken(18);
+      const key = randomToken(24);
+      pending.set(state, { keyHash: sha256(key), expires: cfg.now() + cfg.stravaPendingMs, result: null });
+      return [200, { clientId: String(sc.clientId), state, key }];
+    }
+    if (what === 'claim') {
+      sweep();
+      const entry = typeof body.state === 'string' ? pending.get(body.state) : null;
+      if (!entry) throw new HttpError(404, 'not_found', 'unknown or expired state');
+      if (typeof body.key !== 'string' || !safeEqualHex(sha256(body.key), entry.keyHash)) {
+        throw authFail(ip, 403, 'forbidden', 'wrong key');
+      }
+      if (!entry.result) return [202, { pending: true }];
+      pending.delete(body.state);
+      if (entry.result.tokens) return [200, entry.result.tokens];
+      if (entry.result.error === 'denied') throw new HttpError(403, 'denied', 'access was not given on Strava');
+      throw new HttpError(502, 'strava_failed', 'Strava did not complete the connection');
+    }
+    if (what === 'refresh') {
+      const refresh = token(body.refresh_token, 'refresh_token');
+      let r;
+      try {
+        r = await strava(STRAVA_TOKEN_URL, {
+          client_id: sc.clientId, client_secret: sc.clientSecret, grant_type: 'refresh_token', refresh_token: refresh,
+        });
+      } catch (_) {
+        throw new HttpError(502, 'strava_unreachable', 'Strava could not be reached');
+      }
+      if (r.status === 400 || r.status === 401) throw new HttpError(401, 'strava_refused', 'Strava refused the refresh token');
+      const t = r.status === 200 ? tokens(r.json) : null;
+      if (!t) throw new HttpError(502, 'strava_failed', `Strava answered ${r.status}`);
+      return [200, t];
+    }
+    // revoke
+    const t = token(body.token, 'token');
+    const basic = Buffer.from(`${sc.clientId}:${sc.clientSecret}`).toString('base64');
+    let r;
+    try {
+      r = await strava(STRAVA_REVOKE_URL, { token: t }, { authorization: `Basic ${basic}` });
+    } catch (_) {
+      throw new HttpError(502, 'strava_unreachable', 'Strava could not be reached');
+    }
+    if (r.status !== 200) throw new HttpError(502, 'strava_failed', `Strava answered ${r.status}`);
+    return [200, { ok: true }];
+  }
+
+  return { handle, sweep, pending };
+}
+
 function createApp(options = {}) {
   const cfg = { ...DEFAULTS, ...options };
   const store = new Store(cfg);
   const limiter = new RateLimiter(cfg.now);
   const invitePage = buildInvitePage(cfg.appUrl);
+  const stravaRoutes = createStrava(cfg, limiter, invitePage.headers);
 
   function clientIp(req) {
     if (cfg.trustProxy) {
@@ -1032,6 +1222,10 @@ function createApp(options = {}) {
       if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'method_not_allowed');
       return handleInvite(ip, parts[1]);
     }
+    if (parts[0] === 'strava' && stravaRoutes) {
+      const out = await stravaRoutes.handle(req, ip, parts, url, readBody, authFail);
+      if (out) return out;
+    }
     if (parts[0] === 'api' && parts[1] === 'groups') {
       if (parts.length === 2) {
         if (method !== 'POST') throw new HttpError(405, 'method_not_allowed');
@@ -1114,6 +1308,7 @@ function createApp(options = {}) {
   function maintenance() {
     const removed = store.purge();
     limiter.sweep();
+    if (stravaRoutes) stravaRoutes.sweep();
     if (removed.groups || removed.members) {
       cfg.log(`purged ${removed.groups} groups, ${removed.members} members, ${removed.positions} positions`);
     }
@@ -1183,6 +1378,9 @@ function main() {
     maxMembersPerGroup: envInt('MAX_MEMBERS_PER_GROUP', DEFAULTS.maxMembersPerGroup),
     maxGroups: envInt('MAX_GROUPS', DEFAULTS.maxGroups),
     appUrl: process.env.APP_URL || DEFAULTS.appUrl,
+    strava: process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET
+      ? { clientId: process.env.STRAVA_CLIENT_ID, clientSecret: process.env.STRAVA_CLIENT_SECRET }
+      : null,
   });
   let stopping = false;
   const shutdown = (sig) => {

@@ -39,6 +39,10 @@ Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-lo
 - **Mountain conditions** (Open-Meteo): temperature and wind chill at the top and the base, wind at
   summit height, fresh and expected snow, an hourly strip. For the Three Valleys only so far; the
   card names its place and is not shown to someone known to be elsewhere.
+- **Send to Strava** (a day's menu): the day as one Alpine Ski or Snowboard activity, named
+  "Les Menuires · 12 runs · 6,480 m", lifts in, barometer heights and heart rate when there are
+  some. One tap once a Strava account is connected in Settings (needs the server's optional Strava
+  set-up, server/README.md); otherwise a ready file for strava.com/upload/select.
 - **Your data:** GPX export per day, **Export all days** as one zip, and **Share diagnostics**, a
   text log of what the recorder did. Settings → About → *What leaves this phone* lists every server
   the app talks to and what each request tells it.

@@ -396,6 +396,17 @@ void main() {
       expect(find.text('Share GPX file'), findsOneWidget);
       expect(find.text('Save GPX to a file…'), findsOneWidget);
       expect(find.text('Delete day'), findsOneWidget);
+
+      // Send to Strava: the day as one activity, offered as a file while no
+      // account is connected.
+      await tester.tap(find.text('Send to Strava'));
+      await settle(tester);
+      expect(find.text('Title on Strava'), findsOneWidget);
+      expect(find.text('Alpine Ski'), findsOneWidget);
+      expect(find.text('Upload to Strava'), findsNothing);
+      await tester.ensureVisible(find.text('Share the file'));
+      expect(find.text('Share the file'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the recordings of a day are listed, and a stray one can be deleted', (tester) async {
