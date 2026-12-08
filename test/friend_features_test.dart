@@ -21,7 +21,7 @@ const creds = GroupCredentials(
   memberSecret: 'ms',
 );
 
-const allFeatures = {'trail', 'stats', 'meetup', 'status', 'invite', 'groupname'};
+const allFeatures = {'trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone'};
 
 /// A member list exactly as the server from before these features sends it
 /// (the example in its README, plus a trail as with ?trail=1).
@@ -50,7 +50,7 @@ const newServerJson = '''
 {
   "ok": true,
   "serverTime": 1796470000000,
-  "features": ["trail", "stats", "meetup", "status", "invite", "groupname", "something-from-the-future"],
+  "features": ["trail", "stats", "meetup", "status", "invite", "groupname", "statsalone", "something-from-the-future"],
   "group": {"code": "7KQ2-M4XD", "name": "Menuires crew"},
   "meetup": {"lat": 45.2936, "lon": 6.5106, "label": "Masse 1 top", "time": 1796472000000,
              "by": "0f9e8d7c6b5a", "byName": "Sam", "at": 1796469000000, "expiresAt": 1796479800000},
@@ -229,6 +229,13 @@ class FakeServer implements FriendsApiV2 {
   Future<MembersSnapshot> clearStatus(GroupCredentials c) async {
     _route('clearStatus');
     _update(c.memberId, (m) => GroupMember(id: m.id, name: m.name, stats: m.stats));
+    return _snapshot();
+  }
+
+  @override
+  Future<MembersSnapshot> putStats(GroupCredentials c, SharedDayStats stats) async {
+    _route('putStats');
+    _update(c.memberId, (m) => GroupMember(id: m.id, name: m.name, stats: stats, status: m.status));
     return _snapshot();
   }
 
@@ -754,6 +761,37 @@ void main() {
         advance(const Duration(seconds: 20));
         await e.tick();
         expect(stored, hasLength(1));
+      });
+
+      test('not recording: the day goes on its own, once, and again when it changes', () async {
+        final e = await engineFor(server);
+        var runs = 0;
+        e.currentStats = () => SharedDayStats(day: 20270115, runs: runs, verticalM: 700.0 * runs, topSpeed: 20);
+        await e.tick();
+        expect(server.actions.where((a) => a == 'putStats'), isEmpty, reason: 'nothing skied');
+
+        runs = 6;
+        advance(const Duration(seconds: 20));
+        await e.tick();
+        expect(server.actions.where((a) => a == 'putStats'), hasLength(1));
+        expect(e.members.firstWhere((m) => m.id == creds.memberId).stats!.runs, 6);
+
+        // The group has it: plain polls from here.
+        advance(const Duration(seconds: 20));
+        await e.tick();
+        expect(server.actions.where((a) => a == 'putStats'), hasLength(1));
+
+        runs = 7;
+        advance(const Duration(seconds: 20));
+        await e.tick();
+        expect(server.actions.where((a) => a == 'putStats'), hasLength(2));
+
+        // While recording the numbers ride with the positions, not alone.
+        e.tracking = true;
+        runs = 8;
+        advance(const Duration(seconds: 20));
+        await e.tick();
+        expect(server.actions.where((a) => a == 'putStats'), hasLength(2));
       });
 
       test('renaming it ourselves: one request, and the answer brings the new name', () async {

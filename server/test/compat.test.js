@@ -282,7 +282,7 @@ test('a hand-written snapshot in the old format loads (no new keys anywhere)', a
   assert.equal(list.status, 200);
   assert.deepEqual(list.json, {
     serverTime: now,
-    features: ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname'],
+    features: ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone'],
     group: { code: '7KQ2-M4XD', name: 'Menuires crew' },
     meetup: null,
     members: [{

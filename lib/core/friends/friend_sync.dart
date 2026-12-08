@@ -445,6 +445,21 @@ class FriendSyncEngine {
     // Trails are only worth their bytes while somebody is looking at the map.
     final withTrails = visible && a is FriendsApiV2;
     try {
+      // Not recording, and the group does not have our day as it stands:
+      // the numbers go on their own, and the answer is the poll.
+      final own = _statsAlone(c);
+      if (own != null) {
+        try {
+          final snap = await (a as FriendsApiV2).putStats(c, own);
+          if (!_stillIn(c)) return;
+          _onSuccess(snap, overtaken: epoch != _actionEpoch);
+          return;
+        } on ApiException catch (e) {
+          // Refused or unknown there: not again, and the poll goes ahead.
+          if (e.isTransient || e.isMemberGone) rethrow;
+          _unsupported.add(ServerFeature.statsAlone);
+        }
+      }
       final snap = withTrails
           ? await a.getMembers(c, trail: true, trailSince: _trailsSyncedAt)
           : await api.getMembers(c);
@@ -457,6 +472,22 @@ class FriendSyncEngine {
     } finally {
       _busy = false;
     }
+  }
+
+  /// Our day's numbers when they should go without a position: not sharing
+  /// positions now, something was skied today, and the last member list
+  /// does not show it as it is.
+  SharedDayStats? _statsAlone(GroupCredentials c) {
+    if (tracking || membershipLost || !supports(ServerFeature.statsAlone)) return null;
+    final own = _statsToSend();
+    if (own == null || (own.runs ?? 0) <= 0) return null;
+    final there = members.where((m) => m.id == c.memberId).firstOrNull?.stats;
+    final same = there != null &&
+        there.day == own.day &&
+        there.runs == own.runs &&
+        ((there.verticalM ?? 0) - (own.verticalM ?? 0)).abs() < 1 &&
+        ((there.topSpeed ?? 0) - (own.topSpeed ?? 0)).abs() < 0.05;
+    return same ? null : own;
   }
 
   SharedDayStats? _statsToSend() {

@@ -44,6 +44,7 @@ const DEFAULTS = {
   rateMeetup: [20, 10 * MIN],
   rateStatus: [30, 10 * MIN],
   rateGroupName: [20, 10 * MIN],
+  rateStatsAlone: [30, 10 * MIN],
   // Meet-up point: one per group, gone a few hours after it was set.
   maxLabelLen: 40,
   meetupTtlMs: 3 * HOUR,
@@ -70,7 +71,7 @@ const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const STATES = new Set(['idle', 'skiing', 'lift', 'unknown']);
 // Sent with every member list so a client can tell what this server can do
 // (a server from before this list existed sends none).
-const FEATURES = ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname'];
+const FEATURES = ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone'];
 
 function randomCode(len = 8) {
   const bytes = crypto.randomBytes(len);
@@ -1188,6 +1189,24 @@ function createApp(options = {}) {
     return [200, new Html(invitePage.forCode(formatCode(code)))];
   }
 
+  /**
+   * The member's day summary on its own, without a position: after STOP, or
+   * in the evening, so the leaderboard has the day's final numbers.
+   */
+  async function handleStatsAlone(req, ip, rawCode, memberId) {
+    const group = requireGroup(req, ip, rawCode);
+    const member = requireMember(req, ip, group, memberId);
+    memberRate('statsalone', group, member, cfg.rateStatsAlone);
+    const body = await readBody(req);
+    const now = cfg.now();
+    if (body.stats === undefined || body.stats === null) throw new HttpError(400, 'bad_stats', 'stats must be an object');
+    member.stats = cleanStats(body.stats, now);
+    member.lastSeen = now;
+    group.lastActive = now;
+    store.dirty = true;
+    return [200, { ok: true, ...membersPayload(group) }];
+  }
+
   /** Any member may rename the group; everyone sees it in their next member list. */
   async function handleGroupName(req, ip, rawCode, memberId) {
     const group = requireGroup(req, ip, rawCode);
@@ -1273,6 +1292,10 @@ function createApp(options = {}) {
       if (parts.length === 6 && parts[3] === 'members' && parts[5] === 'status') {
         if (method === 'PUT' || method === 'POST') return handleStatusSet(req, ip, parts[2], parts[4]);
         if (method === 'DELETE') return handleStatusClear(req, ip, parts[2], parts[4]);
+        throw new HttpError(405, 'method_not_allowed');
+      }
+      if (parts.length === 6 && parts[3] === 'members' && parts[5] === 'stats') {
+        if (method === 'PUT' || method === 'POST') return handleStatsAlone(req, ip, parts[2], parts[4]);
         throw new HttpError(405, 'method_not_allowed');
       }
       if (parts.length === 6 && parts[3] === 'members' && parts[5] === 'groupname') {

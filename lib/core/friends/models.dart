@@ -256,6 +256,9 @@ abstract final class ServerFeature {
 
   /// Any member may rename the group.
   static const groupName = 'groupname';
+
+  /// The day's numbers can be sent without a position.
+  static const statsAlone = 'statsalone';
 }
 
 /// A group member as returned by the server.

@@ -41,6 +41,13 @@ class FriendsService extends ChangeNotifier {
       queue: PositionQueue(File(p.join(dir.path, 'friend_view_queue.json'))),
     );
     engine.sharingEnabled = settings.sharingEnabled;
+    // After STOP and in the evening the day's final numbers go to the group
+    // from here; while recording they ride with the recorder's positions.
+    engine.currentStats = () {
+      if (tracking.isRecording || !settings.sharingEnabled) return null;
+      final stats = tracking.todayAnalysis.stats;
+      return stats.isEmpty ? null : SharedDayStats.fromDayStats(stats, day: tracking.today);
+    };
     await engine.init(settings.group);
     watchEngine();
     tracking.addListener(_onTrackingChanged);
