@@ -253,6 +253,9 @@ abstract final class ServerFeature {
   static const meetup = 'meetup';
   static const status = 'status';
   static const invite = 'invite';
+
+  /// Any member may rename the group.
+  static const groupName = 'groupname';
 }
 
 /// A group member as returned by the server.
@@ -370,6 +373,16 @@ class GroupCredentials {
     required this.memberId,
     required this.memberSecret,
   });
+
+  /// The same membership under the group's new name.
+  GroupCredentials withGroupName(String name) => GroupCredentials(
+        serverUrl: serverUrl,
+        code: code,
+        groupName: name,
+        groupToken: groupToken,
+        memberId: memberId,
+        memberSecret: memberSecret,
+      );
 
   Map<String, dynamic> toJson() => {
         'serverUrl': serverUrl,

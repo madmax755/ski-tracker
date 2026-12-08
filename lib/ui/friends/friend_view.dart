@@ -254,6 +254,7 @@ String friendlyFriendsError(Object e) {
     'unsupported' => 'Your group\'s server does not offer this yet.',
     'bad_meetup' => 'That meet-up point was not accepted. The time has to be within the next 12 hours.',
     'bad_status' => 'That status was not accepted. Keep it short: 60 characters at most.',
+    'bad_group_name' => 'That name was not accepted. Keep it short: 40 characters at most.',
     'member_gone' => 'You are no longer in this group. Join it again first.',
     'no_group' => 'You are not in a group.',
     _ => e.status == null ? 'No connection. Try again when you have signal.' : 'The server could not do that (${e.status}). Try again in a moment.',

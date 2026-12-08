@@ -46,7 +46,7 @@ abstract class FriendsApi {
 }
 
 /// What the server learned after the first release: trails, day stats, the
-/// meet-up point and quick statuses.
+/// meet-up point, quick statuses and renaming the group.
 ///
 /// It is a separate interface so that [FriendsApi] (and every test double
 /// written against it) stays as it was. The sync engine uses these calls when
@@ -82,6 +82,9 @@ abstract class FriendsApiV2 implements FriendsApi {
   Future<MembersSnapshot> setStatus(GroupCredentials c, String text, {int? ttlMinutes});
 
   Future<MembersSnapshot> clearStatus(GroupCredentials c);
+
+  /// Rename the group (any member may). Everyone sees it on their next sync.
+  Future<MembersSnapshot> renameGroup(GroupCredentials c, String name);
 }
 
 String normaliseServerUrl(String url) {
@@ -226,6 +229,10 @@ class HttpFriendsApi implements FriendsApiV2 {
 
   @override
   Future<MembersSnapshot> clearStatus(GroupCredentials c) => _asMember('DELETE', c, '/status');
+
+  @override
+  Future<MembersSnapshot> renameGroup(GroupCredentials c, String name) =>
+      _asMember('PUT', c, '/groupname', {'groupName': name.trim()});
 
   @override
   Future<void> rename(GroupCredentials c, String name) async {

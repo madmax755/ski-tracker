@@ -21,7 +21,7 @@ const creds = GroupCredentials(
   memberSecret: 'ms',
 );
 
-const allFeatures = {'trail', 'stats', 'meetup', 'status', 'invite'};
+const allFeatures = {'trail', 'stats', 'meetup', 'status', 'invite', 'groupname'};
 
 /// A member list exactly as the server from before these features sends it
 /// (the example in its README, plus a trail as with ?trail=1).
@@ -50,7 +50,7 @@ const newServerJson = '''
 {
   "ok": true,
   "serverTime": 1796470000000,
-  "features": ["trail", "stats", "meetup", "status", "invite", "something-from-the-future"],
+  "features": ["trail", "stats", "meetup", "status", "invite", "groupname", "something-from-the-future"],
   "group": {"code": "7KQ2-M4XD", "name": "Menuires crew"},
   "meetup": {"lat": 45.2936, "lon": 6.5106, "label": "Masse 1 top", "time": 1796472000000,
              "by": "0f9e8d7c6b5a", "byName": "Sam", "at": 1796469000000, "expiresAt": 1796479800000},
@@ -117,6 +117,7 @@ class FakeServer implements FriendsApiV2 {
   /// Trail per member id, with the server time each point arrived at.
   final Map<String, List<(TrailPoint, int)>> trails = {};
   MeetPoint? meetup;
+  String groupName = 'Crew';
 
   int attempts = 0;
   final List<List<SharedPosition>> posts = [];
@@ -141,7 +142,7 @@ class FakeServer implements FriendsApiV2 {
     final since = legacy ? null : trailSince;
     return MembersSnapshot(
       serverTime: serverTime,
-      groupName: 'Crew',
+      groupName: groupName,
       features: features,
       meetup: legacy || (meetup?.isExpired(serverTime) ?? true) ? null : meetup,
       members: [
@@ -228,6 +229,13 @@ class FakeServer implements FriendsApiV2 {
   Future<MembersSnapshot> clearStatus(GroupCredentials c) async {
     _route('clearStatus');
     _update(c.memberId, (m) => GroupMember(id: m.id, name: m.name, stats: m.stats));
+    return _snapshot();
+  }
+
+  @override
+  Future<MembersSnapshot> renameGroup(GroupCredentials c, String name) async {
+    _route('renameGroup');
+    groupName = name.trim();
     return _snapshot();
   }
 
@@ -715,6 +723,71 @@ void main() {
         expect(e.me!.status!.expiresAt - e.me!.status!.setAt, 60000);
         await e.setStatus('B', ttl: const Duration(days: 2));
         expect(e.me!.status!.expiresAt - e.me!.status!.setAt, 240 * 60000);
+      });
+    });
+
+    group('group name', () {
+      test('a rename by anyone is adopted from the next answer and handed on to be stored', () async {
+        final e = await engineFor(server);
+        final stored = <GroupCredentials>[];
+        e.onCredentialsChanged = stored.add;
+        await e.tick();
+        expect(e.groupName, 'Crew');
+        expect(stored, isEmpty, reason: 'nothing changed');
+
+        // Someone else renames it: nothing to do here but the usual poll.
+        server.groupName = 'Val Thorens 2027';
+        advance(const Duration(seconds: 20));
+        await e.tick();
+        expect(e.groupName, 'Val Thorens 2027');
+        expect(e.credentials!.groupName, 'Val Thorens 2027');
+        expect(stored.single.groupName, 'Val Thorens 2027');
+        // Only the name: the membership is the same one.
+        final c = stored.single;
+        expect((c.serverUrl, c.code, c.groupToken, c.memberId, c.memberSecret),
+            (creds.serverUrl, creds.code, creds.groupToken, creds.memberId, creds.memberSecret));
+        expect(GroupCredentials.fromJson(c.toJson())!.groupName, 'Val Thorens 2027');
+        expect(e.membershipLost, isFalse);
+        expect(e.lastSyncAt, isNotNull);
+
+        // The next answers repeat it: stored once.
+        advance(const Duration(seconds: 20));
+        await e.tick();
+        expect(stored, hasLength(1));
+      });
+
+      test('renaming it ourselves: one request, and the answer brings the new name', () async {
+        final e = await engineFor(server);
+        final stored = <GroupCredentials>[];
+        e.onCredentialsChanged = stored.add;
+        await e.tick();
+        expect(e.supports(ServerFeature.groupName), isTrue);
+        await e.renameGroup('Les Menuires');
+        expect(server.actions, ['renameGroup']);
+        expect(e.groupName, 'Les Menuires');
+        expect(stored.single.groupName, 'Les Menuires');
+      });
+
+      test('a blank name from the server is not adopted', () async {
+        final e = await engineFor(server);
+        await e.tick();
+        server.groupName = '  ';
+        advance(const Duration(seconds: 20));
+        await e.tick();
+        expect(e.credentials!.groupName, 'Crew');
+      });
+
+      test('an older server: not offered, and a try says so once', () async {
+        server.legacy = true;
+        final e = await engineFor(server);
+        await e.tick();
+        expect(e.supports(ServerFeature.groupName), isFalse);
+        final before = server.attempts;
+        await expectLater(e.renameGroup('X'), throwsA(isA<ApiException>().having((x) => x.code, 'code', 'unsupported')));
+        await expectLater(e.renameGroup('X'), throwsA(isA<ApiException>().having((x) => x.code, 'code', 'unsupported')));
+        expect(server.attempts, before + 1);
+        expect(e.credentials!.groupName, 'Crew');
+        expect(e.online, isTrue);
       });
     });
 

@@ -207,6 +207,20 @@ void main() {
     expect(page.body, contains(max.code.substring(0, 4)));
     expect(page.body, isNot(contains('Menuires')));
     expect(page.headers['content-security-policy'], contains("default-src 'none'"));
+
+    // Sam renames the group; Max's next poll brings the new name, with nothing to do on his side.
+    expect(samView.supports(ServerFeature.groupName), isTrue);
+    final renamed = <GroupCredentials>[];
+    maxView.onCredentialsChanged = renamed.add;
+    await samView.renameGroup('Val Thorens 2027');
+    expect(samView.groupName, 'Val Thorens 2027');
+    clock = clock.add(const Duration(seconds: 20));
+    await maxView.tick();
+    expect(maxView.groupName, 'Val Thorens 2027');
+    expect(renamed.single.groupName, 'Val Thorens 2027');
+    expect(inviteShareText(maxView.credentials!), contains('Val Thorens 2027'));
+    await expectLater(maxView.renameGroup('  '), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'bad_group_name')));
+    expect(maxView.groupName, 'Val Thorens 2027');
   }, skip: skip);
 
   test('server from before these features: sharing works, the rest is quietly absent, nothing retries', () async {
@@ -261,7 +275,10 @@ void main() {
     await expectLater(maxView.clearMeetup(), unsupported());
     await expectLater(maxView.setStatus('Lunch'), unsupported());
     await expectLater(maxView.clearStatus(), unsupported());
-    expect(wire.requests.length, before + 2, reason: 'one probe per feature, then no more');
+    await expectLater(maxView.renameGroup('Val Thorens'), unsupported());
+    await expectLater(maxView.renameGroup('Val Thorens'), unsupported());
+    expect(wire.requests.length, before + 3, reason: 'one probe per feature, then no more');
+    expect(maxView.groupName, 'Menuires crew');
 
     // No error state, no backoff, no storm: a minute of ticking is three polls.
     expect(maxView.online, isTrue);

@@ -43,6 +43,7 @@ const DEFAULTS = {
   // Per member (not per IP: a chalet's phones share one address).
   rateMeetup: [20, 10 * MIN],
   rateStatus: [30, 10 * MIN],
+  rateGroupName: [20, 10 * MIN],
   // Meet-up point: one per group, gone a few hours after it was set.
   maxLabelLen: 40,
   meetupTtlMs: 3 * HOUR,
@@ -69,7 +70,7 @@ const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const STATES = new Set(['idle', 'skiing', 'lift', 'unknown']);
 // Sent with every member list so a client can tell what this server can do
 // (a server from before this list existed sends none).
-const FEATURES = ['trail', 'stats', 'meetup', 'status', 'invite'];
+const FEATURES = ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname'];
 
 function randomCode(len = 8) {
   const bytes = crypto.randomBytes(len);
@@ -1187,6 +1188,20 @@ function createApp(options = {}) {
     return [200, new Html(invitePage.forCode(formatCode(code)))];
   }
 
+  /** Any member may rename the group; everyone sees it in their next member list. */
+  async function handleGroupName(req, ip, rawCode, memberId) {
+    const group = requireGroup(req, ip, rawCode);
+    const member = requireMember(req, ip, group, memberId);
+    memberRate('groupname', group, member, cfg.rateGroupName);
+    const body = await readBody(req);
+    const name = cleanName(body.groupName, cfg.maxGroupNameLen);
+    if (!name) throw new HttpError(400, 'bad_group_name', 'groupName must be a non-empty string');
+    group.name = name;
+    group.lastActive = cfg.now();
+    store.dirty = true;
+    return [200, { ok: true, groupName: name, ...membersPayload(group) }];
+  }
+
   async function handleRename(req, ip, rawCode, memberId) {
     const group = requireGroup(req, ip, rawCode);
     const member = requireMember(req, ip, group, memberId);
@@ -1258,6 +1273,10 @@ function createApp(options = {}) {
       if (parts.length === 6 && parts[3] === 'members' && parts[5] === 'status') {
         if (method === 'PUT' || method === 'POST') return handleStatusSet(req, ip, parts[2], parts[4]);
         if (method === 'DELETE') return handleStatusClear(req, ip, parts[2], parts[4]);
+        throw new HttpError(405, 'method_not_allowed');
+      }
+      if (parts.length === 6 && parts[3] === 'members' && parts[5] === 'groupname') {
+        if (method === 'PUT' || method === 'PATCH') return handleGroupName(req, ip, parts[2], parts[4]);
         throw new HttpError(405, 'method_not_allowed');
       }
     }
