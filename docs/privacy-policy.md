@@ -54,6 +54,10 @@ The server keeps only the latest position and a short trail. It forgets position
 members after 3 days without activity and groups after 14 days without activity. Leaving a group in
 the app removes you from it on the server. Recorded tracks are never sent.
 
+While you are in a group, the app also sends how fast the lifts you rode ran: for each ride the lift (its
+map id) and a speed. No time and no position goes with it, and the server keeps the speeds per lift, not
+per person or group, so that everyone's directions give truer lift times.
+
 ## Sharing you start yourself
 
 Exporting your data or a diagnostics report, or saving a day's file for Strava, creates a file and

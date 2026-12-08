@@ -52,6 +52,18 @@ double liftSpeed(String aerialway) => switch (aerialway) {
       _ => 3.0,
     };
 
+/// Speeds learned from recorded rides, by the lift's way id (see
+/// `lift_speeds.dart`); set by the app, replaced as a whole when it changes.
+Map<int, double> learnedLiftSpeeds = const {};
+
+/// The speed of lift [w] along its line: as learned from rides of it, held
+/// within what a lift of its kind can plausibly run at, else its kind's.
+double liftSpeedOf(MapWay w) {
+  final kind = liftSpeed(w.detail);
+  final learned = learnedLiftSpeeds[w.id];
+  return learned == null ? kind : learned.clamp(0.5 * kind, 2 * kind);
+}
+
 /// Getting on: the queue and, for a cable car, the wait for the next cabin.
 double liftBoardS(String aerialway) => switch (aerialway) {
       'cable_car' || 'funicular' => 300,
@@ -586,7 +598,7 @@ class SkiGraph {
         final way = ways[bestW];
         final top = nearestNode(way.coords[way.coords.length - 2], way.coords.last, radiusM: 1);
         if (top >= 0) {
-          dist[top] = time[top] = (total - along) / liftSpeed(way.detail);
+          dist[top] = time[top] = (total - along) / liftSpeedOf(way);
           via[top] = -2 - bestW;
           heap.push(dist[top], top);
           started = true;
@@ -645,7 +657,7 @@ class SkiGraph {
           case _liftDown:
             if (!open(w) || !inHours(w, time[u])) continue;
             final type = ways[w].detail;
-            s = liftBoardS(type) + m / liftSpeed(type) + (k == _liftDown ? _downPenaltyS : 0);
+            s = liftBoardS(type) + m / liftSpeedOf(ways[w]) + (k == _liftDown ? _downPenaltyS : 0);
           case _join:
             s = m / _joinSpeed;
           default:
@@ -743,7 +755,7 @@ class SkiGraph {
       final c = _minutes(closes);
       if (c != null) {
         // Boarded after the queue: the ride itself may run past closing.
-        final wait = (l.seconds - l.lengthM / liftSpeed(w.detail)).clamp(0.0, liftBoardS(w.detail) + rideDownExtraS);
+        final wait = (l.seconds - l.lengthM / liftSpeedOf(w)).clamp(0.0, liftBoardS(w.detail) + rideDownExtraS);
         final latest = c - (t + wait) / 60;
         if (best == null || latest < best.minutes) best = (minutes: latest, lift: w, closes: closes!);
       }

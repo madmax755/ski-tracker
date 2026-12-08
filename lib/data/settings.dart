@@ -108,6 +108,9 @@ class AppSettings extends ChangeNotifier {
   /// This skier's runs by colour, day by day (`pace.days`).
   PaceLog paceLog = const PaceLog({});
 
+  /// Lift speeds learned from rides (`lifts.learned`), as `LiftSpeedBook` writes them.
+  String? liftSpeeds;
+
   /// Steps of the background checklist that the app cannot read from the
   /// phone and the user ticked off by hand (ids from `device_guidance.dart`).
   Set<String> setupConfirmed = const {};
@@ -168,6 +171,7 @@ class AppSettings extends ChangeNotifier {
     routeRecents = SavedPlace.decodeList(_prefs.getString('route.recents'));
     routeResume = _prefs.getString('route.resume');
     paceLog = PaceLog.decode(_prefs.getString('pace.days'));
+    liftSpeeds = _prefs.getString('lifts.learned');
     recapFormat = _prefs.getString('recap.format');
     recapStyle = _prefs.getString('recap.style');
     recapHero = _prefs.getString('recap.hero');
@@ -362,6 +366,11 @@ class AppSettings extends ChangeNotifier {
     } else {
       await _prefs.setString('route.resume', json);
     }
+  }
+
+  Future<void> setLiftSpeeds(String json) async {
+    liftSpeeds = json;
+    await _prefs.setString('lifts.learned', json);
   }
 
   Future<void> setPaceLog(PaceLog log) async {

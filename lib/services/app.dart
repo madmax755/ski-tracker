@@ -12,6 +12,7 @@ import '../data/settings.dart';
 import 'diagnostics.dart';
 import 'friends_service.dart';
 import 'health_service.dart';
+import 'lift_speeds.dart';
 import 'piste_service.dart';
 import 'ratings.dart';
 import 'ski_router.dart';
@@ -37,6 +38,10 @@ class App {
   final RatingsService ratings;
   final HealthService health;
   final StravaService strava;
+
+  /// Lift speeds learned from recorded rides.
+  late final LiftSpeedLearner liftSpeeds =
+      LiftSpeedLearner(stored: settings.liftSpeeds, save: settings.setLiftSpeeds);
 
   /// Bumped when stored days change outside History (a deletion undone,
   /// something restored), so History reads its list again.
@@ -109,8 +114,19 @@ class App {
       }
       // The day's runs, for the pace directions reckon with.
       if (wasRecording && !now) unawaited(rememberPace());
+      // And its lift rides, for how fast each lift runs.
+      if (wasRecording && !now) {
+        unawaited(app.liftSpeeds
+            .learn(tracking.todayAnalysis.sessions, pistes.index)
+            .then((_) => app.liftSpeeds.sync(friends.engine))
+            .catchError((Object _) {}));
+      }
       wasRecording = now;
     });
+    // Learned lift speeds are in force from the start; the server's are
+    // asked for now and then while the group is being talked to anyway.
+    app.liftSpeeds;
+    friends.addListener(() => unawaited(app.liftSpeeds.sync(friends.engine)));
     // The forecast kept from last time, if any: no network here.
     unawaited(weather.load());
     // Piste names are a nicety: load them without holding up startup.
