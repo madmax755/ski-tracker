@@ -5,8 +5,8 @@ name: Build
 # API). Pushes to main and claude/** and pull requests only run the separate
 # "Tests" workflow (tests.yml).
 #
-# Manual run, tag left blank: publishes the next patch version, like an
-# app-changing merge into main used to (latest vX.Y.Z tag + 1 patch). It builds
+# Manual run, tag left blank: publishes the next version after the latest
+# vX.Y.Z tag (read at run time), bumped by the bump input. It builds
 # the signed arm64 and universal APKs and the signed Play AAB, creates the GitHub
 # Release with them, uploads the AAB to the Play internal track (skipped while
 # PLAY_SERVICE_ACCOUNT_JSON is missing), then starts the separate "iOS release"
@@ -19,8 +19,15 @@ name: Build
 # A Release created by this workflow with GITHUB_TOKEN does not start this
 # workflow again.
 #
-# Manual-run inputs (a published GitHub Release has no inputs and always acts
-# as platforms=all, publish=true):
+# Manual-run inputs (a published GitHub Release has no inputs, uses its own tag
+# and always acts as platforms=all, publish=true):
+#   bump       patch (default): 1.0.13 -> 1.0.14.
+#              minor: 1.0.13 -> 1.1.0.
+#              major: 1.0.13 -> 2.0.0.
+#              Minor and patch stay 0-99 (versionCode = X*10000 + Y*100 + Z):
+#              patch 99 carries into the next minor, minor 99 into the next major.
+#   tag        optional advanced override, normally left blank. When set (e.g.
+#              v1.0.13) that exact tag is built and published and bump is ignored.
 #   platforms  all (default): everything above.
 #              android: Android build, GitHub Release with the Android assets
 #                and the Play upload; the iOS release workflow is NOT started
@@ -35,10 +42,15 @@ name: Build
 #                server tests still run.
 #
 # Commands:
-#   Full release:        gh workflow run ios.yml -R madmax755/ski-tracker --ref main
-#   Android-only release: gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f platforms=android
-#   Build-only test that publishes nothing:
+#   Patch release (default): gh workflow run ios.yml -R madmax755/ski-tracker --ref main
+#   Minor release:           gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f bump=minor
+#   Major release:           gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f bump=major
+#   Android-only variants add -f platforms=android, e.g.
+#     gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f bump=minor -f platforms=android
+#   Build-only test that publishes nothing (stamped with the bumped version, no tag made):
 #     gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f platforms=android -f publish=false
+#   Advanced: publish one exact tag:
+#     gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f tag=v1.0.13
 #
 # Every job here runs on the repo-scoped self-hosted runners on action-runner
 # (label ski-tracker-linux); none uses GitHub-hosted minutes. The Release and
@@ -48,8 +60,17 @@ name: Build
 on:
   workflow_dispatch:
     inputs:
+      bump:
+        description: "Version bump from the latest vX.Y.Z tag: patch 1.0.13->1.0.14, minor ->1.1.0, major ->2.0.0. Ignored when tag is set."
+        required: false
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
       tag:
-        description: "Release tag to publish, e.g. v1.0.13. Leave blank to publish the next patch version."
+        description: "Optional advanced override, normally left blank. An exact tag to publish (e.g. v1.0.13); bump is then ignored."
         required: false
         default: ""
         type: string
@@ -139,6 +160,7 @@ jobs:
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
           DISPATCH_TAG: ${{ inputs.tag }}
+          BUMP: ${{ inputs.bump }}
           RELEASE_EVENT_TAG: ${{ github.event.release.tag_name }}
         run: tool/ci_prepare.sh
 
@@ -423,7 +445,7 @@ jobs:
   # Starts the separate "iOS release" workflow, which has its own concurrency
   # group, so a Mac queue there never holds up later Build runs. It starts once
   # this run's GitHub Release job succeeded (every Build run is a release run: a
-  # manual run, blank tag = next patch, or a published GitHub Release). A manual
+  # manual run, blank tag = next version by bump, or a published GitHub Release). A manual
   # run also fills in a missing IPA when the Release already exists.
   # Never runs for platforms=android or publish=false (prepare's start_ios is
   # false then), so neither can start macOS work, not even through the

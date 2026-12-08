@@ -156,16 +156,29 @@ built the IPA too.
 | Workflow | Trigger | Concurrency group |
 |----------|---------|-------------------|
 | **Tests** (`.github/workflows/tests.yml`): flutter analyze + test, server tests, merge `claude/**` into `main`, deploy server after such a merge | pushes to `main` / `claude/**`, PRs, manual; skipped for docs-only changes (`docs/**`, `**/*.md`) | `ski-tracker-tests-<pr or ref>`, newer runs cancel older ones |
-| **Build** (`.github/workflows/ios.yml`): prepare, android, server, Release, Play, start iOS, all on `ski-tracker-linux` | manual `workflow_dispatch` (inputs `tag`, `platforms`, `publish`), GitHub Release `published` | `ski-tracker-build-release` |
+| **Build** (`.github/workflows/ios.yml`): prepare, android, server, Release, Play, start iOS, all on `ski-tracker-linux` | manual `workflow_dispatch` (inputs `bump`, `tag`, `platforms`, `publish`), GitHub Release `published` | `ski-tracker-build-release` |
 | **iOS release** (`.github/workflows/ios-release.yml`): iOS IPA on `macos-latest`, attach to Release, publish SideStore feed | only `workflow_dispatch` (started by Build or by hand) | `ski-tracker-ios-release` |
 | **Deploy server** (`.github/workflows/deploy-server.yml`): server tests + deploy on server1 | pushes to `main` touching `server/`, manual | `ski-tracker-server-deploy` |
 | **Publish iOS source** (`.github/workflows/publish-ios-source.yml`) | manual | none |
 
-- A manual Build run with the tag left blank publishes the next patch version after the latest
-  `vX.Y.Z` tag, which is what an app-changing merge into `main` used to do. With a tag, or when
-  started by a published GitHub Release, it builds that tag. If the Release already exists, Build
-  only uploads the Android assets to it (`gh release upload --clobber`) and leaves its notes alone.
-- A manual Build run has two more inputs (a published GitHub Release has none and always behaves
+- A manual Build run with the tag left blank publishes the next version after the latest
+  `vX.Y.Z` tag, bumped by the `bump` input. The tags are fetched when the run starts, so a tag
+  pushed a moment ago (even one whose Release is still a draft) counts:
+  - `patch` (default): `1.0.13` -> `1.0.14`
+  - `minor`: `1.0.13` -> `1.1.0`
+  - `major`: `1.0.13` -> `2.0.0`
+
+  Minor and patch must stay 0-99 because `build_number` is `X*10000 + Y*100 + Z`; a patch bump
+  from `.99` carries into the next minor (`1.0.99` -> `1.1.0`) and a minor overflow into the next
+  major. The "Version and plan" log shows the bump, the latest tag found, the new version, its
+  `build_number` (universal APK versionCode) and `2000 + build_number` (arm64 APK and Play AAB
+  versionCode). The scheme stays strictly increasing across patch, minor and major bumps, e.g.
+  `1.0.13` -> 10013/12013, `1.1.0` -> 10100/12100, `2.0.0` -> 20000/22000.
+- `tag` is an optional advanced override and is normally left blank. When set, Build publishes
+  exactly that tag and ignores `bump`. A published GitHub Release always uses its own tag. If the
+  Release already exists, Build only uploads the Android assets to it (`gh release upload
+  --clobber`) and leaves its notes alone.
+- A manual Build run has two more inputs, `platforms` and `publish` (a published GitHub Release has none and always behaves
   like `platforms=all`, `publish=true`):
   - `platforms` (`all` by default): `all` does everything described here. `android` builds
     Android, creates/updates the GitHub Release and uploads to Play, but does **not** start the iOS
@@ -175,16 +188,23 @@ built the IPA too.
   - `publish` (`true` by default): `false` makes the run a build-only test. No GitHub Release or
     tag is created or changed, nothing is uploaded to Google Play and iOS release is not started.
     The Android build (unless `platforms=ios`) and server tests still run; the APKs/AAB are kept
-    only as run artifacts. With the tag blank the build is stamped with the next patch version,
-    but no tag is made.
+    only as run artifacts. With the tag blank the build is stamped with the next version (by
+    `bump`), but no tag is made.
 
   ```bash
-  # Full release (Android, Play, iOS):
+  # Patch release (default; Android, Play, iOS):
   gh workflow run ios.yml -R madmax755/ski-tracker --ref main
-  # Android-only release (no macOS minutes):
+  # Minor release:
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f bump=minor
+  # Major release:
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f bump=major
+  # Android-only variants (no macOS minutes) add -f platforms=android, e.g.:
   gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f platforms=android
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f bump=minor -f platforms=android
   # Build-only test that publishes nothing:
   gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f platforms=android -f publish=false
+  # Advanced: publish one exact tag (bump ignored):
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f tag=v1.0.13
   ```
 - A Release that Build creates with `GITHUB_TOKEN` does not start Build again. Pushing a bare
   `v*` tag no longer starts anything.
