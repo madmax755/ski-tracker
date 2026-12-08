@@ -417,22 +417,46 @@ class _LiftSymbol extends CustomPainter {
     switch (kind) {
       case _LiftSymbolKind.cabin:
         canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
-        for (final x in [5.0, size.width - 5]) {
+        // Drops pointing the way the lift carries, as on the map.
+        for (final x in [4.0, size.width - 8]) {
           canvas.drawCircle(Offset(x, y), 2.4, line);
+          canvas.drawPath(
+              Path()
+                ..moveTo(x + 0.6, y - 2.3)
+                ..lineTo(x + 5.6, y)
+                ..lineTo(x + 0.6, y + 2.3)
+                ..close(),
+              line);
         }
       case _LiftSymbolKind.chair:
         canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
-        for (double x = 3; x < size.width; x += 5.3) {
-          canvas.drawLine(Offset(x, y - 3), Offset(x, y + 3), line);
-        }
+        _chevrons(canvas, size, y, line, 6.2);
       case _LiftSymbolKind.surface:
         for (double x = 0; x < size.width; x += 7) {
           canvas.drawLine(Offset(x, y), Offset(x + 4, y), line);
         }
+        _chevrons(canvas, size, y, line, 14);
       case _LiftSymbolKind.mine:
         for (double x = 0; x < size.width; x += 9) {
           canvas.drawLine(Offset(x, y), Offset(x + 5.5, y), line);
         }
+    }
+  }
+
+  void _chevrons(Canvas canvas, Size size, double y, Paint line, double every) {
+    final stroke = Paint()
+      ..color = line.color
+      ..strokeWidth = 1.4
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (double x = 4; x < size.width - 1; x += every) {
+      canvas.drawPath(
+          Path()
+            ..moveTo(x - 1.8, y - 3.2)
+            ..lineTo(x + 1.8, y)
+            ..lineTo(x - 1.8, y + 3.2),
+          stroke);
     }
   }
 

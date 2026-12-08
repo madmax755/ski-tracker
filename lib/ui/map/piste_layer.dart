@@ -137,21 +137,38 @@ class PistePainter extends CustomPainter {
         // A closed lift: a faint broken line, no cabins or chairs on it.
         _dashed(closedLifts, pts, n, 6, 5);
       } else if (w.isLift) {
+        // Lifts are drawn the way they carry (first point to last), and the
+        // marks along them say so: a chair is an open chevron, a cabin a
+        // filled drop with its point forward, a drag a broken line with a
+        // chevron now and then.
+        final h = liftWidth * 0.5 + 2.4;
+        void chevron(double x, double y, double dx, double dy) {
+          liftTicks
+            ..moveTo(x - dx * h * 0.55 - dy * h, y - dy * h * 0.55 + dx * h)
+            ..lineTo(x + dx * h * 0.55, y + dy * h * 0.55)
+            ..lineTo(x - dx * h * 0.55 + dy * h, y - dy * h * 0.55 - dx * h);
+        }
+
         if (w.lift == LiftClass.surface) {
           _dashed(liftLine, pts, n, 5, 3.5);
+          if (showLiftDetail) _along(pts, n, 42, 21, chevron);
         } else {
           _polyline(liftLine, pts, n);
           if (showLiftDetail) {
-            w.lift == LiftClass.cabin
-                ? _along(pts, n, 30, 15, (x, y, dx, dy) {
-                    liftCabins.addOval(Rect.fromCircle(center: Offset(x, y), radius: liftWidth * 0.5 + 1.3));
-                  })
-                : _along(pts, n, 13, 6.5, (x, y, dx, dy) {
-                    final h = liftWidth * 0.5 + 2.2;
-                    liftTicks
-                      ..moveTo(x - dy * h, y + dx * h)
-                      ..lineTo(x + dy * h, y - dx * h);
-                  });
+            if (w.lift == LiftClass.cabin) {
+              final r = liftWidth * 0.5 + 1.9;
+              _along(pts, n, 32, 16, (x, y, dx, dy) {
+                final cx = x - dx * r * 0.5, cy = y - dy * r * 0.5;
+                liftCabins
+                  ..addOval(Rect.fromCircle(center: Offset(cx, cy), radius: r))
+                  ..moveTo(cx - dy * r * 0.96 + dx * r * 0.25, cy + dx * r * 0.96 + dy * r * 0.25)
+                  ..lineTo(cx + dx * r * 2.3, cy + dy * r * 2.3)
+                  ..lineTo(cx + dy * r * 0.96 + dx * r * 0.25, cy - dx * r * 0.96 + dy * r * 0.25)
+                  ..close();
+              });
+            } else {
+              _along(pts, n, 16, 8, chevron);
+            }
           }
         }
         if (zoom >= 12.5) {
