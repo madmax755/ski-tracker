@@ -260,7 +260,26 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     return t.isRecording && t.activity == Activity.lift;
   }
 
-  void _syncGuide() => _guide.wanted = phase == DirectionsPhase.overview || phase == DirectionsPhase.guiding;
+  void _syncGuide() =>
+      _guide.wanted = _mapShown || phase == DirectionsPhase.overview || phase == DirectionsPhase.guiding;
+
+  /// The map is on screen: it shows where I am whether or not anything
+  /// records, so the position is listened for as long as it is looked at.
+  bool _mapShown = false;
+  set mapShown(bool v) {
+    if (v == _mapShown) return;
+    _mapShown = v;
+    _syncGuide();
+  }
+
+  /// How good [ownFix] is, in metres; null with none.
+  double? get ownAccuracyM => ownFix == null ? null : _guide.fix?.accuracy;
+
+  /// Whether positions can be listened for here at all.
+  bool get canWatchPosition => _guide.source != null;
+
+  /// Listen again after the stream ended (location was just allowed).
+  void lookForPosition() => _guide.lookAgain();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -515,6 +534,9 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     if (_guide.slow != _guideSlow || _guide.running != _guideRunning) {
       _guideSlow = _guide.slow;
       _guideRunning = _guide.running;
+      notifyListeners();
+    } else if (_mapShown && phase == DirectionsPhase.none) {
+      // The map's own dot moves with it.
       notifyListeners();
     }
     refreshOverview();
