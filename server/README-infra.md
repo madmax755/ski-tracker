@@ -28,7 +28,7 @@ Public URL: `https://ski-tracker.maxkendall.com` (Cloudflare-proxied HTTPS).
 
 A push to **`main`** that changes anything under `server/` (or `.github/workflows/deploy-server.yml`) runs the **Deploy server** workflow: it tests the server on server1, then deploys. You can also use *Actions → Deploy server → Run workflow* and pick a branch.
 
-A green push to a `claude/**` branch is merged into `main` by the **Build** workflow using `GITHUB_TOKEN`. That merge push does **not** start Deploy server (GitHub does not run workflows for `GITHUB_TOKEN` pushes or tags). If the branch also changed `server/`, the same Build run deploys after the merge succeeds, so the server still updates. Direct (human or PAT) pushes to `main` are unchanged and still use this workflow.
+A green push to a `claude/**` branch is merged into `main` by the **Tests** workflow using `GITHUB_TOKEN` (since 8 Dec 2026; the Build workflow did this before). That merge push does **not** start Deploy server (GitHub does not run workflows for `GITHUB_TOKEN` pushes or tags). If the branch also changed `server/`, the same Tests run deploys after the merge succeeds, so the server still updates. Direct (human or PAT) pushes to `main` are unchanged and still use this workflow.
 
 The job runs on a **repo-scoped self-hosted runner** on server1. It never opens SSH to the internet and there is no deploy key or Tailscale key in GitHub secrets. The runner user can only `sudo /usr/local/sbin/ski-tracker-deploy` (see `/etc/sudoers.d/ski-tracker-deploy`).
 
@@ -97,8 +97,8 @@ Node service:
 | nginx | `location /ios/` and `location = /ios/source.json` on the existing vhost (CORS enabled; `source.json` cached 60s) |
 | Publisher | `tool/publish-ios-source.py` (run by the self-hosted runner; no sudo) |
 
-When a Build publishes a Release (an automatic release from `main` after a green app change,
-a version tag, or *Run workflow* with a tag), its **Start iOS build** job starts the separate
+When a Build publishes a Release (a manual *Run workflow*, with the tag blank for the next
+patch version or set to a specific one, or a GitHub Release published by hand), its **Start iOS build** job starts the separate
 **iOS release** workflow. That workflow builds the IPA on GitHub's macOS runner, attaches it to
 the Release, and then the `server1-ski-tracker` runner publishes it and updates `source.json`,
 keeping the last five versions. See "When the iOS IPA is built" below. To publish an already-cut
@@ -130,30 +130,36 @@ All three units are enabled, so they come back after a reboot. Each runner has i
 Inside one Build run, `android` and `server` go to different `ski-tracker-linux` runners and run at
 the same time (`server` takes seconds).
 
-Separate Build runs (pushes to `main` or `claude/**`, tags, manual runs) are serialised on purpose by
-the `ski-tracker-build-release` concurrency group, so two releases cannot get the same version.
-Only pull-request runs use their own group. Until 7 Dec 2026 the `ios` job was part of Build, so
+Separate Build runs (manual runs and published GitHub Releases) are serialised on purpose by
+the `ski-tracker-build-release` concurrency group, so two releases cannot get the same version. Until 7 Dec 2026 the `ios` job was part of Build, so
 when it waited for a GitHub Mac (that day at least three `ios` jobs waited about 15 minutes and
 were cancelled with "The job was not acquired by Runner of type hosted even after multiple
 attempts"), later Build runs waited behind it. The iOS build now lives in its own workflow.
 
-### When the iOS IPA is built (since 7 Dec 2026)
+### When tests run and when builds run (since 8 Dec 2026)
 
-The iOS IPA is built only for releases and manual runs, never on a `claude/**` push or a pull
-request by itself.
+Pushes to `main` and `claude/**` and pull requests only run tests. Builds, version bumps,
+GitHub Releases, the Play upload and the iOS IPA only happen when someone runs Build by hand or
+publishes a GitHub Release. Before 8 Dec 2026 every app-changing push to `main` or `claude/**`
+cut a release, and pushes to a `claude/**` branch whose workflow still had the macOS `ios` job
+built the IPA too.
 
 | Workflow | Trigger | Concurrency group |
 |----------|---------|-------------------|
-| **Build** (`.github/workflows/ios.yml`): prepare, android, server, merge, Release, Play, deploy | pushes to `main` / `claude/**`, `v*` tags, PRs, manual | `ski-tracker-build-release` (PRs: own group) |
+| **Tests** (`.github/workflows/tests.yml`): flutter analyze + test, server tests, merge `claude/**` into `main`, deploy server after such a merge | pushes to `main` / `claude/**`, PRs, manual; skipped for docs-only changes (`docs/**`, `**/*.md`) | `ski-tracker-tests-<pr or ref>`, newer runs cancel older ones |
+| **Build** (`.github/workflows/ios.yml`): prepare, android, server, Release, Play, start iOS | manual `workflow_dispatch`, GitHub Release `published` | `ski-tracker-build-release` |
 | **iOS release** (`.github/workflows/ios-release.yml`): iOS IPA on `macos-latest`, attach to Release, publish SideStore feed | only `workflow_dispatch` (started by Build or by hand) | `ski-tracker-ios-release` |
+| **Deploy server** (`.github/workflows/deploy-server.yml`): server tests + deploy on server1 | pushes to `main` touching `server/`, manual | `ski-tracker-server-deploy` |
+| **Publish iOS source** (`.github/workflows/publish-ios-source.yml`) | manual | none |
 
-- A `claude/**` push or PR runs prepare, android and server. A green `claude/**` run still merges
-  into `main` and cuts the next patch Release (Android APKs and AAB) without waiting for iOS.
+- A manual Build run with the tag left blank publishes the next patch version after the latest
+  `vX.Y.Z` tag, which is what an app-changing merge into `main` used to do. With a tag, or when
+  started by a published GitHub Release, it builds that tag. If the Release already exists, Build
+  only uploads the Android assets to it (`gh release upload --clobber`) and leaves its notes alone.
+- A Release that Build creates with `GITHUB_TOKEN` does not start Build again. Pushing a bare
+  `v*` tag no longer starts anything.
 - After the **GitHub Release** job succeeds, Build's **Start iOS build** job runs
-  `gh workflow run ios-release.yml --ref main -f tag=<tag>`. A manual Build run with the tag left
-  blank also starts it, with `build_ref=<sha>` and no tag, and that only produces an IPA artifact.
-- A `claude/**` merge whose app tree differs from `main` does not start iOS itself. It dispatches
-  Build on `main` with the tag, and that run starts iOS after it releases.
+  `gh workflow run ios-release.yml --ref main -f tag=<tag>`.
 - **iOS release** with a tag checks out that tag, builds the IPA, uploads it to the Release
   (`gh release upload --clobber`) and checks it is listed there. Only then does **Publish
   SideStore source** run on server1. It downloads the IPA from the Release and runs
