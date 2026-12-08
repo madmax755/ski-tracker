@@ -19,11 +19,8 @@ import 'widgets.dart';
 /// The seasons so far: the trip under way day by day, totals for the current
 /// season and how it compares, personal bests and rated pistes, then every
 /// recorded day grouped by month, newest first.
-/// [stacked]: one page, the trip and its days first, then the season, the
-/// bests and the earlier days. [tabs]: This trip, Season and All time, one
-/// at a time.
-enum HistoryLayout { stacked, tabs }
-
+/// The page shows one of these at a time: the trip and its days, the season
+/// and its days, or the bests and every season.
 enum _Scope { trip, season, all }
 
 class HistoryScreen extends StatefulWidget {
@@ -33,10 +30,7 @@ class HistoryScreen extends StatefulWidget {
   /// How files are chosen for an import (tests; the app uses the system's
   /// file browser).
   final PickImports? pickImports;
-
-  /// How the page is ordered (two candidates, while one is being chosen).
-  final HistoryLayout layout;
-  const HistoryScreen({super.key, required this.reload, this.pickImports, this.layout = HistoryLayout.stacked});
+  const HistoryScreen({super.key, required this.reload, this.pickImports});
 
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
@@ -45,7 +39,7 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryScreenState extends State<HistoryScreen> {
   List<DayRow>? _days;
 
-  /// The tab shown ([HistoryLayout.tabs]); null until chosen, then the trip
+  /// The tab shown; null until chosen, then the trip
   /// while on one, else the season.
   _Scope? _scope;
 
@@ -286,11 +280,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (pending.isNotEmpty) {
       items.add(() => UpdatingDays(left: pending.length, total: _updating));
     }
-    void months(Iterable<DayEntry> of, {Set<int> skip = const {}}) {
-      for (final month in groupMonths([
-        for (final e in of)
-          if (!skip.contains(e.day)) e,
-      ])) {
+    void months(Iterable<DayEntry> of) {
+      for (final month in groupMonths(of)) {
         items.add(() => MonthHeader(month: month, bestVerticalM: best));
         for (final e in month.days) {
           items.add(() => dayCard(e));
@@ -306,81 +297,46 @@ class _HistoryScreenState extends State<HistoryScreen> {
       items.add(() => const SizedBox(height: Space.lg));
     }
 
-    if (widget.layout == HistoryLayout.tabs) {
-      final scope = _scope ?? (trip != null && trip.current ? _Scope.trip : _Scope.season);
-      final shown = scope == _Scope.trip && trip == null ? _Scope.season : scope;
-      items.add(() => Padding(
-            padding: const EdgeInsets.only(bottom: Space.lg),
-            child: SegmentedControl<_Scope>(
-              options: [
-                if (trip != null) SegmentOption(value: _Scope.trip, label: trip.current ? 'This trip' : 'Last trip'),
-                const SegmentOption(value: _Scope.season, label: 'Season'),
-                const SegmentOption(value: _Scope.all, label: 'All time'),
-              ],
-              value: shown,
-              onChanged: (v) => setState(() => _scope = v),
-            ),
-          ));
-      switch (shown) {
-        case _Scope.trip:
-          items.add(tripPanel);
-          tripDays();
-        case _Scope.season:
-          final season = seasons.first;
-          final previous = seasons.length > 1 ? seasons[1] : null;
-          items.add(() => Padding(
-                padding: const EdgeInsets.only(bottom: Space.xl),
-                child: SeasonHeader(season: season, comparison: compareSeasons(season, previous, asOfDay: today)),
-              ));
-          months(season.days);
-        case _Scope.all:
-          if (skiDays >= 1) {
-            items.add(() => const SectionHeader('PERSONAL BESTS'));
-            items.add(bests);
-          }
-          items.add(() => RatedPistes(ratings: App.instance.ratings));
-          for (final season in seasons) {
-            items.add(() => Padding(
-                  padding: const EdgeInsets.only(top: Space.lg, bottom: Space.md),
-                  child: SeasonHeader(season: season, compact: true),
-                ));
-            months(season.days);
-          }
-      }
-    } else {
-      // On a trip the trip and its days are the first question; then the
-      // season, the bests, and the days before the trip.
-      final onTrip = trip != null && trip.current;
-      final shownAbove = <int>{
-        if (onTrip)
-          for (final e in trip.days) e.day,
-      };
-      if (onTrip) {
+    // Chosen once: days that finish computing must not turn the page.
+    final scope = _scope ??= trip != null && trip.current ? _Scope.trip : _Scope.season;
+    final shown = scope == _Scope.trip && trip == null ? _Scope.season : scope;
+    items.add(() => Padding(
+          padding: const EdgeInsets.only(bottom: Space.lg),
+          child: SegmentedControl<_Scope>(
+            options: [
+              if (trip != null) SegmentOption(value: _Scope.trip, label: trip.current ? 'This trip' : 'Last trip'),
+              const SegmentOption(value: _Scope.season, label: 'Season'),
+              const SegmentOption(value: _Scope.all, label: 'All time'),
+            ],
+            value: shown,
+            onChanged: (v) => setState(() => _scope = v),
+          ),
+        ));
+    switch (shown) {
+      case _Scope.trip:
         items.add(tripPanel);
         tripDays();
-      }
-      for (int i = 0; i < seasons.length; i++) {
-        final season = seasons[i];
-        final previous = i + 1 < seasons.length ? seasons[i + 1] : null;
-        if (i == 0) {
-          items.add(() => Padding(
-                padding: const EdgeInsets.only(bottom: Space.xl),
-                child: SeasonHeader(season: season, comparison: compareSeasons(season, previous, asOfDay: today)),
-              ));
-          if (trip != null && !trip.current) items.add(tripPanel);
-          if (skiDays >= 1) {
-            items.add(() => const SectionHeader('PERSONAL BESTS'));
-            items.add(bests);
-          }
-          items.add(() => RatedPistes(ratings: App.instance.ratings));
-        } else {
+      case _Scope.season:
+        final season = seasons.first;
+        final previous = seasons.length > 1 ? seasons[1] : null;
+        items.add(() => Padding(
+              padding: const EdgeInsets.only(bottom: Space.xl),
+              child: SeasonHeader(season: season, comparison: compareSeasons(season, previous, asOfDay: today)),
+            ));
+        months(season.days);
+      case _Scope.all:
+        if (skiDays >= 1) {
+          items.add(() => const SectionHeader('PERSONAL BESTS'));
+          items.add(bests);
+        }
+        items.add(() => RatedPistes(ratings: App.instance.ratings));
+        for (final season in seasons) {
           items.add(() => Padding(
                 padding: const EdgeInsets.only(top: Space.lg, bottom: Space.md),
                 child: SeasonHeader(season: season, compact: true),
               ));
+          months(season.days);
         }
-        months(season.days, skip: shownAbove);
-      }
     }
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),

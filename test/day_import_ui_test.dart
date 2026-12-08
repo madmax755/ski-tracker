@@ -169,7 +169,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Choose files'));
     await settle(tester);
-    expect(find.text('Could not open the file picker'), findsOneWidget);
+    expect(find.text('Could not get the file from the file browser'), findsOneWidget);
     expect(find.text('Choose files'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

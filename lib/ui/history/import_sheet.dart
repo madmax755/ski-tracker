@@ -1,5 +1,5 @@
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,8 +24,44 @@ typedef PickImports = Future<List<PickedImport>> Function();
 /// The system's file browser. Any file can be chosen: phones do not know
 /// what a `.gpx` is, and a filter would grey them all out.
 Future<List<PickedImport>> pickImportsWithSystemPicker() async {
-  final files = await FilePicker.pickFiles(dialogTitle: 'Choose GPX files');
-  return [for (final f in files) PickedImport(f.name, f.xFile.readAsBytes)];
+  List<PlatformFile> files;
+  try {
+    files = await FilePicker.pickFiles(dialogTitle: 'Choose GPX files');
+  } catch (_) {
+    // Android may put the app aside while its file browser is open; the
+    // choice then comes back by another door, which the plugin keeps.
+    final lost = await _lostPick();
+    if (lost == null || lost.isEmpty) rethrow;
+    files = lost;
+  }
+  return [for (final f in files) PickedImport(f.name, f.readAsBytes)];
+}
+
+/// What was chosen in a file browser whose answer did not reach
+/// [FilePicker.pickFiles] (Android only); null when there is nothing.
+Future<List<PlatformFile>?> _lostPick() async {
+  try {
+    // Only the Android implementation has it, and its class is not exported.
+    final dynamic lost = await (FilePickerPlatform.instance as dynamic).retrieveLostData();
+    final files = lost?.files;
+    return files is List ? files.whereType<PlatformFile>().toList() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// A picker failure in a few words for the sheet: the plugin's code where it
+/// gave one, so that a report of it says something.
+String pickProblemDetail(Object e) {
+  if (e is PlatformException) {
+    return switch (e.code) {
+      'already_active' => 'The file browser is still open from before. Close Fall Line fully and open it again.',
+      'unknown_path' => 'Android did not hand the file over. Copy it to Downloads on this phone, then choose it there.',
+      'out_of_memory' => 'The file is too large to read.',
+      _ => 'Try again, or copy the file to Downloads on this phone first. (${e.code})',
+    };
+  }
+  return 'Try again, or copy the file to Downloads on this phone first. (${e.runtimeType})';
 }
 
 /// Open the import sheet. [onImported] is called once files have been
@@ -66,6 +102,7 @@ class ImportSheet extends StatefulWidget {
 class _ImportSheetState extends State<ImportSheet> {
   _Stage _stage = _Stage.intro;
   String? _problem;
+  String? _problemDetail;
   int _step = 0, _steps = 0;
   List<ImportFile> _files = const [];
   final Map<ImportFile, _Written> _written = {};
@@ -84,8 +121,13 @@ class _ImportSheetState extends State<ImportSheet> {
     final List<PickedImport> picked;
     try {
       picked = await widget.pick();
-    } catch (_) {
-      if (mounted) setState(() => _problem = 'Could not open the file picker');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _problem = 'Could not get the file from the file browser';
+          _problemDetail = pickProblemDetail(e);
+        });
+      }
       return;
     }
     if (!mounted || picked.isEmpty) return;
@@ -200,7 +242,10 @@ class _ImportSheetState extends State<ImportSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_problem != null) ...[
-            InlineBanner(tone: BannerTone.error, title: _problem!, message: 'Try again, or share the file to this phone first.'),
+            InlineBanner(
+                tone: BannerTone.error,
+                title: _problem!,
+                message: _problemDetail ?? 'Try again, or copy the file to Downloads on this phone first.'),
             const SizedBox(height: Space.md),
           ],
           const _Fact(Icons.route_outlined, 'GPX files', 'From another ski app, a watch or a GPS logger. Several at once is fine.'),

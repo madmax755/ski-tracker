@@ -144,6 +144,12 @@ void main() {
   }
 
   /// Returns what the shell bumps each time the History tab is shown.
+  /// Show one of History's tabs: 'This trip', 'Last trip', 'Season', 'All time'.
+  Future<void> showTab(WidgetTester tester, String label) async {
+    await tester.tap(find.text(label));
+    await settle(tester);
+  }
+
   Future<ValueNotifier<int>> pumpHistory(WidgetTester tester, ShotApp app, List<DayRow> days) async {
     app.db.days = days;
     final reload = ValueNotifier(0);
@@ -694,7 +700,11 @@ void main() {
       final app = await makeApp(tester);
       final today = keyOf(now);
       await pumpHistory(tester, app, [DayRow(today, 9000, 0, 0, statsOf(0.3))]);
+      // One day is no trip: the season is what opens.
+      expect(find.text('This trip'), findsNothing);
       expect(find.text('SEASON ${seasonLabel(seasonOfDay(today))}'), findsOneWidget);
+      expect(find.byType(DayCard), findsOneWidget);
+      await showTab(tester, 'All time');
       expect(find.text('Nothing to beat yet'), findsOneWidget);
       expect(find.byType(RecordsGrid), findsNothing);
       expect(find.byType(DayCard), findsOneWidget);
@@ -706,6 +716,7 @@ void main() {
       final days = threeSeasons();
       await pumpHistory(tester, app, days);
       expect(tester.takeException(), isNull);
+      await showTab(tester, 'All time');
 
       final seasons = {for (final d in days) seasonOfDay(d.day)}.toList()..sort((a, b) => b.compareTo(a));
       for (final s in seasons) {
@@ -717,15 +728,7 @@ void main() {
       expect(find.text('PERSONAL BESTS'), findsOneWidget);
       expect(find.byType(RecordsGrid), findsOneWidget);
       expect(find.byType(DayCard), findsNWidgets(days.length));
-      // The days of the trip under way are listed under it, the others by month.
-      final onTrip = {
-        for (final c in tester.widgetList<DayCard>(find.byType(DayCard)))
-          if (tester.getTopLeft(find.byWidget(c)).dy < tester.getTopLeft(find.byType(SeasonHeader).first).dy) c.day,
-      };
-      final months = {
-        for (final d in days)
-          if (!onTrip.contains(d.day)) d.day ~/ 100,
-      };
+      final months = {for (final d in days) d.day ~/ 100};
       expect(find.byType(MonthHeader), findsNWidgets(months.length));
       // The best day of all carries its records on its card.
       expect(find.descendant(of: find.byType(DayCard), matching: find.textContaining('Most vertical')), findsOneWidget);
@@ -736,6 +739,7 @@ void main() {
       final days = threeSeasons();
       await pumpHistory(tester, app, days);
       app.tracking.day = named(syntheticDay());
+      await showTab(tester, 'All time');
 
       await tester.tap(find.byType(DayCard).at(1));
       await settle(tester);
@@ -757,7 +761,9 @@ void main() {
       await pumpHistory(tester, app, days);
       expect(find.byType(TripPanel), findsOneWidget);
       expect(find.text('THIS TRIP'), findsOneWidget);
-      expect(tester.getTopLeft(find.byType(TripPanel)).dy, lessThan(tester.getTopLeft(find.byType(SeasonHeader).first).dy));
+      // The trip's tab opens, with its days under it and nothing else.
+      expect(find.byType(SeasonHeader), findsNothing);
+      expect(tester.widgetList<DayCard>(find.byType(DayCard)).map((c) => c.day), [days[0].day, days[1].day]);
       final trip = find.byType(TripPanel);
       final vertical = days[0].stats!.verticalDescentM + days[1].stats!.verticalDescentM;
       expect(find.descendant(of: trip, matching: find.text(formatMetres(vertical))), findsOneWidget);
@@ -803,8 +809,11 @@ void main() {
         DayRow(keyOf(ago(10)), 9000, 0, 0, statsOf(0.5)),
         DayRow(keyOf(ago(11)), 9000, 0, 0, statsOf(0.4)),
       ]);
+      // Home again: the season opens, the trip a tab away.
+      expect(find.byType(SeasonHeader), findsOneWidget);
+      expect(find.byType(TripPanel), findsNothing);
+      await showTab(tester, 'Last trip');
       expect(find.text('LAST TRIP'), findsOneWidget);
-      expect(tester.getTopLeft(find.byType(TripPanel)).dy, greaterThan(tester.getTopLeft(find.byType(SeasonHeader)).dy));
       await pumpHistory(tester, app, [DayRow(keyOf(now), 9000, 0, 0, statsOf(0.5))]);
       expect(find.byType(TripPanel), findsNothing);
       expect(tester.takeException(), isNull);
@@ -813,6 +822,7 @@ void main() {
     testWidgets('rated pistes are listed best first, the rest a tap away', (tester) async {
       final app = await makeApp(tester, size: const Size(412, 4000));
       await pumpHistory(tester, app, threeSeasons());
+      await showTab(tester, 'All time');
       expect(find.text('PISTES YOU RATED'), findsNothing);
       for (final (name, stars) in const [('Lac Creux', 2), ('Jerusalem', 5), ('Biolley', 3), ('Bouquetin', 1), ('Marmottes', 1), ('Chamois', 1)]) {
         app.app.ratings.rate(name, 45.4, 6.6, stars);
