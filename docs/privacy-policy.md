@@ -50,7 +50,7 @@ while you record with sharing on: your position, speed, whether you are skiing o
 level and the day's totals, plus meet-up points and status messages you set. Other members of your
 group see these.
 
-The server keeps only the latest position and a short trail. It forgets positions after 2 hours,
+The server keeps only the latest position and a short trail. It forgets positions after 2 hours, the day's totals after 36 hours,
 members after 3 days without activity and groups after 14 days without activity. Leaving a group in
 the app removes you from it on the server. Recorded tracks are never sent.
 

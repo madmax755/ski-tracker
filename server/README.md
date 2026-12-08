@@ -131,8 +131,8 @@ Stats (optional, for the group leaderboard): the member's day so far.
 
 The four numbers are optional and nullable. The server keeps the latest summary per member (a post
 without `stats` leaves it as it was), returns it as the member's `stats` with `at` = the server time
-it arrived, and forgets it together with the position (2 h after the last one, or when the member
-leaves). Clients rank only summaries whose `day` is the day they are showing.
+it arrived, and forgets it 36 h after it arrived or when the member leaves: longer than the position
+(2 h), so the leaderboard still stands in the evening. Clients rank only summaries whose `day` is the day they are showing.
 
 `200 {"ok":true,"accepted":2,"serverTime":...,"group":{...},"members":[...]}` – the reply contains the
 member list, so a tracking client needs just this one request per cycle.

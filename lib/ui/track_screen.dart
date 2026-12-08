@@ -349,6 +349,18 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                     InlineBanner(tone: BannerTone.error, icon: Icons.gps_off, title: tracking.gpsProblem!),
                     const SizedBox(height: Space.sm + 2),
                   ],
+                  // All in order and not the first day ever: nothing to say,
+                  // so nothing is said. What is shared with friends still is.
+                  if (!recording && readiness.clear && !(day.stats.isEmpty && _lastDay == null))
+                    for (final c in readiness.checks)
+                      if (c.level == _Level.note)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+                          child: _CheckRow(check: c, onTap: null),
+                        )
+                      else
+                        const SizedBox.shrink()
+                  else
                   GlassPanel(
                     tint: recording
                         ? (_findingGps(tracking) ? AppColors.warning : activityColor(activity))
@@ -410,7 +422,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                   // know; once skiing it gives way to the day's numbers.
                   if (!recording && showConditions) ...[
                     const SizedBox(height: Space.sm + 2),
-                    _conditions(app, brief: short),
+                    _conditions(app, brief: true),
                   ],
                   const SizedBox(height: Space.lg + 2),
                   if (!recording && day.stats.isEmpty && _lastDay != null)
@@ -419,7 +431,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                     _Today(day: day, recording: recording, onOpen: () => _openDay(tracking.today)),
                   if (recording && showConditions) ...[
                     const SizedBox(height: Space.sm),
-                    _conditions(app, brief: short),
+                    _conditions(app, brief: true),
                   ],
                 ],
               ),
@@ -481,6 +493,10 @@ class _Readiness {
 
   /// Something the app can see is wrong.
   bool get warned => (summary?.toFix ?? 0) > 0;
+
+  /// Nothing is wrong and nothing is asked of the user.
+  bool get clear =>
+      !pending && !blocked && !warned && checks.every((c) => c.level == _Level.ok || (c.level == _Level.note && !c.fixable));
 
   static _Readiness of(RecordingChecklist? list, String? sharing) {
     final share = [if (sharing != null) _Check(_Level.note, sharing)];

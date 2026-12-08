@@ -136,33 +136,26 @@ test('day stats validation: a bad summary rejects the post and changes nothing',
   assert.equal(r.json.error, 'bad_position');
 });
 
-test('day stats are forgotten with the position, and when the member leaves', async (t) => {
+test('day stats outlive the position into the evening, then go; and when the member leaves', async (t) => {
   const ctx = await startApp();
   t.after(() => ctx.app.stop());
   const g = await createAndJoin(ctx);
   for (const m of [g.created, g.joined]) {
     await g.as(m, 'POST', '/positions', { positions: [pos(ctx.clock.now)], stats: stats() });
   }
-  ctx.clock.now += 2 * HOUR - MIN;
+  // Three hours after the last lift: the position is gone, the day's numbers are not.
+  ctx.clock.now += 3 * HOUR;
   ctx.app.purge();
-  assert.equal((await g.members()).json.members[0].stats.runs, 7);
+  const evening = (await g.members()).json.members;
+  assert.deepEqual(evening.map((m) => [m.position, m.stats && m.stats.runs]), [[null, 7], [null, 7]]);
 
-  ctx.clock.now += 2 * MIN;
+  ctx.clock.now += 33 * HOUR + MIN;
   // Even before the purge timer runs, an expired summary is not handed out.
   assert.equal((await g.members()).json.members[0].stats, null);
   ctx.app.purge();
   const list = await g.members();
   assert.deepEqual(list.json.members.map((m) => [m.position, m.stats]), [[null, null], [null, null]]);
   assert.equal(ctx.app.store.serialise().includes('20270115'), false);
-
-  // A fix that was already old when it arrived (a backlog) expires sooner than 2 h after
-  // the post. The summary goes with it then, although it arrived later than the fix.
-  await g.as(g.created, 'POST', '/positions', { positions: [pos(ctx.clock.now - 110 * MIN)], stats: stats() });
-  assert.ok((await g.members()).json.members[0].position);
-  ctx.clock.now += 11 * MIN;
-  ctx.app.purge();
-  const max = (await g.members()).json.members[0];
-  assert.deepEqual([max.position, max.stats], [null, null]);
 
   await g.as(g.joined, 'POST', '/positions', { positions: [pos(ctx.clock.now)], stats: stats() });
   assert.equal((await g.as(g.joined, 'DELETE', '')).status, 200);
@@ -372,8 +365,8 @@ test('meet-up, stats and status survive a restart; expired ones are dropped on l
   assert.equal(after.members[1].status.text, 'Coffee');
   await ctx2.app.stop();
 
-  // Half a day later everything short-lived is gone as soon as the server starts.
-  const ctx3 = await startApp({ dataDir, clock: { now: ctx.clock.now + 12 * HOUR } });
+  // A day and a half later everything short-lived is gone as soon as the server starts.
+  const ctx3 = await startApp({ dataDir, clock: { now: ctx.clock.now + 37 * HOUR } });
   t.after(() => ctx3.app.stop());
   const late = (await ctx3.call('GET', `/api/groups/${g.code}/members`, { token: g.token })).json;
   assert.equal(late.meetup, null);

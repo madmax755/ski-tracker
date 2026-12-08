@@ -222,7 +222,9 @@ void main() {
     setIdle(app, sessions: [dayUntil(SegmentType.lift, 2, fraction: 0)]);
     await settle(tester);
     expect(tester.takeException(), isNull);
-    expect(find.text('Ready for more'), findsOneWidget);
+    // All in order: no panel to say so, only the day.
+    expect(find.text('Ready for more'), findsNothing);
+    expect(find.text('READY'), findsNothing);
     expect(find.text('RUNS'), findsOneWidget);
     expect(find.text('TOP SPEED'), findsOneWidget);
   });
