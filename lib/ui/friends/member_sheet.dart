@@ -87,7 +87,12 @@ class _MemberDetails extends StatelessWidget {
     final String headline = switch (f.freshness) {
       Freshness.live => f.activityPhrase,
       Freshness.stale => f.where == null ? 'Last seen ${formatAgo(f.ageMs ?? 0)}' : 'Last seen near ${f.where!.text}',
-      Freshness.never => f.isMe ? 'Start recording to share your position' : 'Has not shared a position yet',
+      Freshness.never => f.isMe
+          ? 'Start recording to share your position'
+          // The server forgets a position two hours after the last one.
+          : f.ageMs == null
+              ? 'Has not shared a position yet'
+              : 'Not sharing now · last here ${formatAgo(f.ageMs!)}',
     };
 
     final facts = <(IconData, String, String)>[

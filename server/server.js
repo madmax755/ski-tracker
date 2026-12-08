@@ -27,6 +27,9 @@ const DEFAULTS = {
   trailMs: 15 * MIN,
   maxTrailPoints: 60,
   positionTtlMs: 2 * HOUR,
+  // The day's numbers outlive the position: the leaderboard is read in the
+  // evening, hours after the last lift. The app only counts today's.
+  statsTtlMs: 36 * HOUR,
   memberIdleMs: 3 * DAY,
   groupIdleMs: 14 * DAY,
   snapshotIntervalMs: 30 * 1000,
@@ -386,15 +389,14 @@ class Store {
           m.status = null;
           this.dirty = true;
         }
-        // The day summary lives exactly as long as a position does.
-        if (m.stats && now - m.stats.at > positionTtlMs) {
+        // The day summary outlives the position (see statsTtlMs).
+        if (m.stats && now - m.stats.at > this.cfg.statsTtlMs) {
           m.stats = null;
           this.dirty = true;
         }
         if (m.position && now - m.position.t > positionTtlMs) {
           m.position = null;
           m.trail = [];
-          m.stats = null;
           removed.positions++;
         } else if (m.trail.length) {
           const before = m.trail.length;
@@ -902,7 +904,7 @@ function createApp(options = {}) {
       state: m.state,
       battery: m.battery,
       position: m.position,
-      stats: m.stats && now - m.stats.at <= cfg.positionTtlMs ? m.stats : null,
+      stats: m.stats && now - m.stats.at <= cfg.statsTtlMs ? m.stats : null,
       status: m.status && m.status.expiresAt > now ? m.status : null,
     };
     if (trail) {
