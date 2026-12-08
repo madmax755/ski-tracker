@@ -19,10 +19,32 @@ name: Build
 # A Release created by this workflow with GITHUB_TOKEN does not start this
 # workflow again.
 #
-# Android builds and server tests run on repo-scoped self-hosted runners on
-# action-runner (label ski-tracker-linux). The small plan, Release, Play and
-# Start iOS jobs use GitHub-hosted ubuntu-latest. The iOS IPA itself is built on
-# GitHub-hosted macOS in ios-release.yml. See server/README-infra.md.
+# Manual-run inputs (a published GitHub Release has no inputs and always acts
+# as platforms=all, publish=true):
+#   platforms  all (default): everything above.
+#              android: Android build, GitHub Release with the Android assets
+#                and the Play upload; the iOS release workflow is NOT started
+#                (no macOS minutes).
+#              ios: no Android build and no Play upload; the GitHub Release is
+#                still created (without Android assets) or reused, because the
+#                IPA is attached to it, and the iOS release workflow is started.
+#   publish    true (default): publish as described above.
+#              false: build-only test. No GitHub Release or tag is created or
+#                changed, nothing goes to Google Play and the iOS release
+#                workflow is not started. Android (unless platforms=ios) and
+#                server tests still run.
+#
+# Commands:
+#   Full release:        gh workflow run ios.yml -R madmax755/ski-tracker --ref main
+#   Android-only release: gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f platforms=android
+#   Build-only test that publishes nothing:
+#     gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f platforms=android -f publish=false
+#
+# Every job here runs on the repo-scoped self-hosted runners on action-runner
+# (label ski-tracker-linux); none uses GitHub-hosted minutes. The Release and
+# Start iOS jobs need `gh` (GitHub CLI) on the runner's PATH (installed in
+# /usr/local/bin on action-runner). Only the iOS IPA is built on GitHub-hosted
+# macOS, in ios-release.yml. See server/README-infra.md.
 on:
   workflow_dispatch:
     inputs:
@@ -31,6 +53,20 @@ on:
         required: false
         default: ""
         type: string
+      platforms:
+        description: "What to build and release. android skips starting the iOS (macOS) build; ios skips the Android build and Play upload."
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - android
+          - ios
+      publish:
+        description: "Publish (GitHub Release, Google Play, start iOS). Untick for a build-only test that publishes nothing."
+        required: false
+        default: true
+        type: boolean
   release:
     types: [published]
 
@@ -50,14 +86,48 @@ env:
 jobs:
   prepare:
     name: Version and plan
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ski-tracker-linux]
     timeout-minutes: 5
     outputs:
       build_name: ${{ steps.plan.outputs.build_name }}
       build_number: ${{ steps.plan.outputs.build_number }}
       release_tag: ${{ steps.plan.outputs.release_tag }}
       should_release: ${{ steps.plan.outputs.should_release }}
+      build_android: ${{ steps.scope.outputs.build_android }}
+      start_ios: ${{ steps.scope.outputs.start_ios }}
+      publish: ${{ steps.scope.outputs.publish }}
     steps:
+      # A published GitHub Release has no inputs: empty platforms means all and
+      # an unset publish means true. Only the literal "false" turns publishing off.
+      - name: Work out platforms and publishing
+        id: scope
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          platforms="${PLATFORMS:-all}"
+          case "$platforms" in
+            all) build_android=true; ios=true ;;
+            android) build_android=true; ios=false ;;
+            ios) build_android=false; ios=true ;;
+            *) echo "::error::Unknown platforms input '$platforms' (expected all, android or ios)."; exit 1 ;;
+          esac
+          publish=true
+          if [[ "${PUBLISH:-}" == "false" ]]; then
+            publish=false
+          fi
+          start_ios=false
+          if [[ "$ios" == "true" && "$publish" == "true" ]]; then
+            start_ios=true
+          fi
+          {
+            echo "build_android=$build_android"
+            echo "start_ios=$start_ios"
+            echo "publish=$publish"
+          } >>"$GITHUB_OUTPUT"
+          echo "platforms=$platforms publish=$publish build_android=$build_android start_ios=$start_ios"
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -75,6 +145,8 @@ jobs:
   android:
     name: Android (tests + APK)
     needs: prepare
+    # Skipped for platforms=ios.
+    if: needs.prepare.outputs.build_android == 'true'
     # Repo-scoped self-hosted runners on the action-runner box, with Flutter,
     # JDK 21 and the Android SDK cached under /opt/ski-tracker-ci.
     runs-on: [self-hosted, ski-tracker-linux]
@@ -196,24 +268,40 @@ jobs:
   release:
     name: GitHub Release
     needs: [prepare, android, server]
-    # Every Build run is a release run (manual, or a published GitHub Release).
+    # Runs for every publishing run (publish=true: a manual run by default, or a
+    # published GitHub Release). Never runs for publish=false. With
+    # platforms=ios the android job is skipped on purpose and the Release is
+    # created (or reused) without Android assets, ready for the IPA.
     if: >-
       always() &&
       !cancelled() &&
       needs.prepare.result == 'success' &&
-      needs.android.result == 'success' &&
       needs.server.result == 'success' &&
-      needs.prepare.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
+      needs.prepare.outputs.should_release == 'true' &&
+      needs.prepare.outputs.publish == 'true' &&
+      (
+        (needs.prepare.outputs.build_android == 'true' && needs.android.result == 'success') ||
+        (needs.prepare.outputs.build_android == 'false' && needs.android.result == 'skipped')
+      )
+    runs-on: [self-hosted, ski-tracker-linux]
     permissions:
       contents: write
+    env:
+      WITH_ANDROID: ${{ needs.prepare.outputs.build_android }}
     steps:
+      # Self-hosted runners keep their workspace between jobs: start from an
+      # empty dist so only this run's artifacts can be uploaded.
+      - name: Clear dist
+        run: rm -rf dist
+
       - uses: actions/download-artifact@v4
+        if: env.WITH_ANDROID == 'true'
         with:
           path: dist
           merge-multiple: true
 
-      - run: ls -lh dist
+      - if: env.WITH_ANDROID == 'true'
+        run: ls -lh dist
 
       # Creates the tag at this commit if it does not exist yet. When the
       # Release already exists (a published GitHub Release started this run, or
@@ -228,13 +316,17 @@ jobs:
           set -euo pipefail
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "exists=true" >>"$GITHUB_OUTPUT"
-            echo "Release $TAG already exists: adding the Android assets to it."
+            if [[ "$WITH_ANDROID" == "true" ]]; then
+              echo "Release $TAG already exists: adding the Android assets to it."
+            else
+              echo "Release $TAG already exists: leaving it as it is (platforms=ios)."
+            fi
           else
             echo "exists=false" >>"$GITHUB_OUTPUT"
           fi
 
       - name: Create the GitHub Release
-        if: steps.existing.outputs.exists != 'true'
+        if: steps.existing.outputs.exists != 'true' && env.WITH_ANDROID == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.release_tag }}
@@ -246,8 +338,18 @@ jobs:
             dist/ski-tracker-${{ needs.android.outputs.build_name }}-universal.apk
             dist/ski-tracker-${{ needs.android.outputs.build_name }}.aab
 
+      # platforms=ios: the Release only needs to exist, so iOS release can
+      # attach the IPA to it.
+      - name: Create the GitHub Release without Android assets
+        if: steps.existing.outputs.exists != 'true' && env.WITH_ANDROID != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+
       - name: Add the Android assets to the existing Release
-        if: steps.existing.outputs.exists == 'true'
+        if: steps.existing.outputs.exists == 'true' && env.WITH_ANDROID == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.release_tag }}
@@ -260,8 +362,10 @@ jobs:
             "dist/ski-tracker-$BUILD_NAME.aab"
 
   # Uploads this run's signed AAB to the Play internal track, under the same
-  # conditions as the GitHub Release. Without the PLAY_SERVICE_ACCOUNT_JSON
-  # secret it skips with a notice; with it, a failed upload fails this job.
+  # conditions as the GitHub Release, but only when Android was built (not for
+  # platforms=ios) and never for publish=false. Without the
+  # PLAY_SERVICE_ACCOUNT_JSON secret it skips with a notice; with it, a failed
+  # upload fails this job.
   # The first AAB for the app has to be uploaded by hand in Play Console.
   play-internal:
     name: Google Play internal track
@@ -272,12 +376,18 @@ jobs:
       needs.prepare.result == 'success' &&
       needs.android.result == 'success' &&
       needs.server.result == 'success' &&
-      needs.prepare.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
+      needs.prepare.outputs.should_release == 'true' &&
+      needs.prepare.outputs.publish == 'true' &&
+      needs.prepare.outputs.build_android == 'true'
+    runs-on: [self-hosted, ski-tracker-linux]
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
+      # Self-hosted runners keep their workspace between jobs.
+      - name: Clear dist
+        run: rm -rf dist
+
       # Secrets cannot be tested in a job-level if:, so check here. Only emptiness is
       # tested; the value is never printed.
       - name: Check for Play service account
@@ -315,6 +425,9 @@ jobs:
   # this run's GitHub Release job succeeded (every Build run is a release run: a
   # manual run, blank tag = next patch, or a published GitHub Release). A manual
   # run also fills in a missing IPA when the Release already exists.
+  # Never runs for platforms=android or publish=false (prepare's start_ios is
+  # false then), so neither can start macOS work, not even through the
+  # manual-run fallback below.
   # The iOS workflow is always started from main, so it works for older tags too;
   # it checks out the release tag itself.
   start-ios:
@@ -324,8 +437,9 @@ jobs:
       always() &&
       !cancelled() &&
       needs.prepare.result == 'success' &&
+      needs.prepare.outputs.start_ios == 'true' &&
       (needs.release.result == 'success' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ski-tracker-linux]
     timeout-minutes: 5
     permissions:
       actions: write
@@ -336,8 +450,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
           RELEASE_RESULT: ${{ needs.release.result }}
+          START_IOS: ${{ needs.prepare.outputs.start_ios }}
         run: |
           set -euo pipefail
+          # Belt and braces: the job-level if already requires this.
+          if [[ "$START_IOS" != "true" ]]; then
+            echo "::notice::platforms/publish say not to start iOS for this run."
+            exit 0
+          fi
           # A manual run with a tag also fills in the IPA when the Release already
           # exists but this run's release job did not succeed.
           if [[ -n "$RELEASE_TAG" && "$RELEASE_RESULT" != "success" && "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]] \
