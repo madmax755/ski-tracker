@@ -139,7 +139,7 @@ class PistePainter extends CustomPainter {
       } else if (w.isLift) {
         // Lifts are drawn the way they carry (first point to last), and the
         // marks along them say so: a chair is an open chevron, a cabin a
-        // filled drop with its point forward, a drag a broken line with a
+        // round dot with a chevron ahead of it, a drag a broken line with a
         // chevron now and then.
         final h = liftWidth * 0.5 + 2.4;
         void chevron(double x, double y, double dx, double dy) {
@@ -156,15 +156,17 @@ class PistePainter extends CustomPainter {
           _polyline(liftLine, pts, n);
           if (showLiftDetail) {
             if (w.lift == LiftClass.cabin) {
-              final r = liftWidth * 0.5 + 1.9;
-              _along(pts, n, 32, 16, (x, y, dx, dy) {
-                final cx = x - dx * r * 0.5, cy = y - dy * r * 0.5;
-                liftCabins
-                  ..addOval(Rect.fromCircle(center: Offset(cx, cy), radius: r))
-                  ..moveTo(cx - dy * r * 0.96 + dx * r * 0.25, cy + dx * r * 0.96 + dy * r * 0.25)
-                  ..lineTo(cx + dx * r * 2.3, cy + dy * r * 2.3)
-                  ..lineTo(cx + dy * r * 0.96 + dx * r * 0.25, cy - dx * r * 0.96 + dy * r * 0.25)
-                  ..close();
+              // A full round cabin, and just ahead of it a chevron: the
+              // way it is going.
+              final r = liftWidth * 0.5 + 2.1;
+              _along(pts, n, 40, 20, (x, y, dx, dy) {
+                final cx = x - dx * r, cy = y - dy * r;
+                liftCabins.addOval(Rect.fromCircle(center: Offset(cx, cy), radius: r));
+                final bx = cx + dx * r * 1.9, by = cy + dy * r * 1.9, a = r * 1.25;
+                liftTicks
+                  ..moveTo(bx - dy * a, by + dx * a)
+                  ..lineTo(bx + dx * a, by + dy * a)
+                  ..lineTo(bx + dy * a, by - dx * a);
               });
             } else {
               _along(pts, n, 16, 8, chevron);
