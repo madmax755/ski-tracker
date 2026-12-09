@@ -4,7 +4,7 @@ import '../core/format.dart';
 import '../core/motion_classifier.dart';
 import '../core/season.dart';
 import '../data/database.dart';
-import '../services/app.dart';
+import 'app_scope.dart';
 import 'day_screen.dart';
 import 'history/history_widgets.dart';
 import 'history/import_sheet.dart';
@@ -36,7 +36,7 @@ class HistoryScreen extends StatefulWidget {
   State<HistoryScreen> createState() => _HistoryScreenState();
 }
 
-class _HistoryScreenState extends State<HistoryScreen> {
+class _HistoryScreenState extends State<HistoryScreen> with AppState<HistoryScreen> {
   List<DayRow>? _days;
 
   /// The tab shown; null until chosen, then the trip
@@ -66,16 +66,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
   void initState() {
     super.initState();
     widget.reload.addListener(_load);
-    App.instance.historyChanged.addListener(_load);
-    App.instance.tracking.addListener(_onTracking);
+    app.historyChanged.addListener(_load);
+    app.tracking.addListener(_onTracking);
     _load();
   }
 
   @override
   void dispose() {
     widget.reload.removeListener(_load);
-    App.instance.historyChanged.removeListener(_load);
-    App.instance.tracking.removeListener(_onTracking);
+    app.historyChanged.removeListener(_load);
+    app.tracking.removeListener(_onTracking);
     super.dispose();
   }
 
@@ -83,7 +83,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   /// others: rebuild only when today's card would actually read differently.
   void _onTracking() {
     if (!mounted) return;
-    final tracking = App.instance.tracking;
+    final tracking = app.tracking;
     final stats = tracking.isRecording ? tracking.todayAnalysis.stats : null;
     final old = _liveStats;
     final same = (stats == null) == (old == null) &&
@@ -127,7 +127,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
   bool _needsSummary(DayRow d) => d.stats == null && _computed[d.day]?.points != d.pointCount;
 
   Future<void> _loadOnce() async {
-    final app = App.instance;
     try {
       final days = await app.db.listDays();
       int deleted;
@@ -329,7 +328,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           items.add(() => const SectionHeader('PERSONAL BESTS'));
           items.add(bests);
         }
-        items.add(() => RatedPistes(ratings: App.instance.ratings));
+        items.add(() => RatedPistes(ratings: app.ratings));
         for (final season in seasons) {
           items.add(() => Padding(
                 padding: const EdgeInsets.only(top: Space.lg, bottom: Space.md),

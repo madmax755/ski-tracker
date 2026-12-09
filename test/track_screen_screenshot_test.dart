@@ -17,6 +17,7 @@ import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/track_screen.dart';
 
 import 'support/fake_phone.dart';
+import 'support/app_host.dart';
 
 /// Renders the recording screen (idle / READY state) and writes a PNG to
 /// [outPath] for visual review. Not a golden test: nothing is compared and no
@@ -77,7 +78,7 @@ void main() {
       final tracking = TrackingService(db, settings);
       final friends = FriendsService(settings, tracking);
       final tiles = TileStore(Directory('${dir.path}/tiles'));
-      app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir));
+      app = useApp(App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir)));
       await friends.init(dir);
     });
     addTearDown(() => app.friends.dispose());
@@ -87,14 +88,14 @@ void main() {
     addTearDown(tester.view.reset);
 
     final key = GlobalKey();
-    await tester.pumpWidget(RepaintBoundary(
+    await tester.pumpWidget(inApp(RepaintBoundary(
       key: key,
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         home: const Scaffold(body: TrackScreen()),
       ),
-    ));
+    )));
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(tester.takeException(), isNull);

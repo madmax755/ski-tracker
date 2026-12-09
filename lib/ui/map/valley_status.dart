@@ -5,9 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../core/map_way.dart';
 import '../../core/slope_status.dart';
-import '../../services/app.dart';
 import '../../services/ratings.dart';
 import '../../services/slope_status_service.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'chrome.dart';
@@ -27,7 +27,7 @@ class ValleyStatusChip extends StatefulWidget {
   State<ValleyStatusChip> createState() => _ValleyStatusChipState();
 }
 
-class _ValleyStatusChipState extends State<ValleyStatusChip> {
+class _ValleyStatusChipState extends State<ValleyStatusChip> with AppState<ValleyStatusChip> {
   // Lifts close by the clock, not when the board changes.
   late final Timer _minute;
 
@@ -48,9 +48,9 @@ class _ValleyStatusChipState extends State<ValleyStatusChip> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: App.instance.slopeStatus,
+      listenable: app.slopeStatus,
       builder: (context, _) {
-        final v = ValleyBoard.of(App.instance.slopeStatus.board, widget.areaId, SlopeClock.minutes());
+        final v = ValleyBoard.of(app.slopeStatus.board, widget.areaId, SlopeClock.minutes(app.slopeStatus));
         if (v.isEmpty) return const SizedBox.shrink();
         final lifts = v.liftsOpen, pistes = v.pistesOpen;
         // None running yet: when the first one starts says more than "0/31".
@@ -196,7 +196,7 @@ Future<void> showValleySheet(
     context,
     title: valleyName(areaId),
     builder: (ctx) => ListenableBuilder(
-      listenable: Listenable.merge([App.instance.slopeStatus, App.instance.ratings]),
+      listenable: Listenable.merge([AppScope.of(context).slopeStatus, AppScope.of(context).ratings]),
       builder: (ctx, _) => ValleySheetBody(
         areaId: areaId,
         onShow: (s) {
@@ -220,9 +220,9 @@ class ValleySheetBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final service = App.instance.slopeStatus;
+    final service = AppScope.of(context).slopeStatus;
     final board = service.board;
-    final now = SlopeClock.minutes();
+    final now = SlopeClock.minutes(service);
     final v = ValleyBoard(board, areaId, now);
     if (v.isEmpty) {
       return Padding(
@@ -230,9 +230,9 @@ class ValleySheetBody extends StatelessWidget {
         child: Text('No opening status for ${v.name} right now.', style: AppType.caption),
       );
     }
-    final age = SlopeClock.now().millisecondsSinceEpoch - board.checkedAt;
+    final age = SlopeClock.now(service).millisecondsSinceEpoch - board.checkedAt;
     final rated = [
-      for (final r in App.instance.ratings.all)
+      for (final r in AppScope.of(context).ratings.all)
         if (valleyAt(r.lat, r.lon)?.id == areaId) r,
     ];
     final running = v.liftsByClosing;
@@ -278,7 +278,7 @@ class ValleySheetBody extends StatelessWidget {
           const SectionHeader('MY RATED RUNS HERE'),
           RowGroup(
             children: [
-              for (final r in rated) _ratedRow(r, statusForRating(App.instance.pistes.index, board, r.name, r.lat, r.lon), now),
+              for (final r in rated) _ratedRow(r, statusForRating(AppScope.of(context).pistes.index, board, r.name, r.lat, r.lon), now),
             ],
           ),
         ],

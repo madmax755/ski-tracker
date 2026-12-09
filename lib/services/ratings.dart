@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/geo.dart';
 import '../core/slope_status.dart' show slopeNameKey;
 
 /// One piste the skier has rated.
@@ -77,17 +77,11 @@ class RatingsService extends ChangeNotifier {
     }
   }
 
-  static double _metres(double lat1, double lon1, double lat2, double lon2) {
-    final dy = (lat2 - lat1) * 111320;
-    final dx = (lon2 - lon1) * 111320 * math.cos(lat1 * math.pi / 180);
-    return math.sqrt(dx * dx + dy * dy);
-  }
-
   PisteRating? _find(String name, double lat, double lon) {
     final list = _byKey[slopeNameKey(name)];
     if (list == null) return null;
     for (final r in list) {
-      if (_metres(lat, lon, r.lat, r.lon) <= sameResortM) return r;
+      if (groundDistanceM(lat, lon, r.lat, r.lon) <= sameResortM) return r;
     }
     return null;
   }

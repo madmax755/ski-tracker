@@ -11,7 +11,6 @@ import 'package:skitracker/core/ski_route.dart';
 import 'package:skitracker/core/slope_status.dart';
 import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/main.dart';
-import 'package:skitracker/services/app.dart';
 import 'package:skitracker/services/recorder.dart';
 import 'package:skitracker/ui/map/chrome.dart';
 import 'package:skitracker/ui/map/directions.dart';
@@ -28,6 +27,7 @@ import 'package:skitracker/ui/theme.dart';
 
 import 'shots/support.dart';
 import 'support/piste_fixture.dart';
+import 'support/app_host.dart';
 
 // Directions on the Map tab, from the foot of the Croisette at 15:50 on
 // 6 December, with what the resort said about its lifts that day.
@@ -80,14 +80,14 @@ void main() {
 
   /// The Map tab on its own, with [dirs] to look into.
   Future<DirectionsController> showMap(WidgetTester tester) async {
-    final dirs = DirectionsController()..clock = () => now;
+    final dirs = DirectionsController(testApp)..clock = () => now;
     addTearDown(dirs.dispose);
     final focus = ValueNotifier<String?>(null);
     addTearDown(focus.dispose);
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(inApp(MaterialApp(
       theme: buildTheme(),
       home: Scaffold(body: MapScreen(focusMember: focus, directions: dirs)),
-    ));
+    )));
     await settle(tester);
     return dirs;
   }
@@ -147,9 +147,9 @@ void main() {
         45.3, 6.5, 45.31, 6.5, 45.31, 6.51, 45.3, 6.5, //
       ]);
       expect(bowl.isArea, isTrue);
-      expect(destinationOf(bowl), isNull);
-      final piste = s.app.pistes.index!.ways.firstWhere((w) => w.kind == MapWayKind.piste && !w.isArea && w.name.isNotEmpty);
-      final d = destinationOf(piste)!;
+      expect(destinationOf(bowl, index: s.app.pistes.index), isNull);
+      final piste = s.app.pistes.index!.ways.firstWhere((w) => w is Piste && !w.isArea && w.name.isNotEmpty);
+      final d = destinationOf(piste, index: s.app.pistes.index)!;
       expect(d.name, 'the top of ${piste.name}');
     });
 
@@ -243,7 +243,7 @@ void main() {
       expect(prefs.getBool('route.easy'), isTrue);
       dirs.setAvoidBlack(true);
       expect(prefs.getBool('route.avoidBlack'), isTrue);
-      final next = DirectionsController();
+      final next = DirectionsController(testApp);
       addTearDown(next.dispose);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       expect(next.choice, RouteChoice.easiest);
@@ -349,17 +349,17 @@ void main() {
     var opened = 0;
     final ctl = StreamController<RawFix>.broadcast();
     addTearDown(ctl.close);
-    final dirs = DirectionsController(clock: () => now, positions: () {
+    final dirs = DirectionsController(testApp, clock: () => now, positions: () {
       opened++;
       return ctl.stream;
     });
     addTearDown(dirs.dispose);
     final focus = ValueNotifier<String?>(null);
     addTearDown(focus.dispose);
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(inApp(MaterialApp(
       theme: buildTheme(),
       home: Scaffold(body: MapScreen(focusMember: focus, directions: dirs)),
-    ));
+    )));
     await settle(tester);
     // Looking at the map is enough to listen.
     expect(opened, 1);
@@ -378,14 +378,14 @@ void main() {
     expect(const Distance().distance(c.center, here), lessThan(30));
     expect(find.byTooltip('Following you'), findsOneWidget);
     // The map left: nothing is listened for any more.
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const Scaffold()));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: const Scaffold())));
     expect(dirs.watchingPosition, isFalse);
     await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('a lift picked in the valley\'s list opens its card', (tester) async {
     await makeApp(tester);
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const HomeShell()));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: const HomeShell())));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Map'));
     await settle(tester);
@@ -399,7 +399,7 @@ void main() {
     expect(find.byType(MapInfoCard), findsOneWidget);
     expect(find.descendant(of: find.byType(MapInfoCard), matching: find.textContaining('Pointe de la Masse')),
         findsWidgets);
-    expect(App.instance.pistes.index, isNotNull);
+    expect(testApp.pistes.index, isNotNull);
   });
 
   for (final (size, scale) in [(const Size(320, 568), 1.0), (const Size(320, 568), 1.3), (const Size(412, 892), 1.3)]) {

@@ -17,6 +17,7 @@ import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/settings/advanced_screen.dart';
 import 'package:skitracker/ui/settings/setting_rows.dart';
 
+import 'support/app_host.dart';
 import 'support/settings_app.dart';
 
 /// A recorder in another isolate, as far as Settings can tell: it counts how
@@ -52,7 +53,7 @@ void main() {
       final tracking = TrackingService(db, settings, link: link);
       final friends = FriendsService(settings, tracking);
       final tiles = TileStore(Directory('${dir.path}/tiles'));
-      app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir));
+      app = useApp(App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir)));
       await friends.init(dir);
     });
     addTearDown(() {

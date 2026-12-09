@@ -6,6 +6,8 @@ import '../../core/format.dart';
 import '../../core/heart_zones.dart';
 import '../../core/motion_classifier.dart';
 import '../../services/app.dart';
+import '../../services/health_service.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'day_style.dart';
@@ -13,8 +15,7 @@ import 'run_chart.dart';
 
 /// The hardest heart-rate zone reached on [run]; null without a maximum
 /// heart rate or a watch.
-HeartZone? _topZone(Segment run) {
-  final app = App.instance;
+HeartZone? _topZone(App app, Segment run) {
   final max = app.settings.heartMax;
   if (max == null || !app.health.enabled) return null;
   final series = app.health.dayOf(dayKey(DateTime.fromMillisecondsSinceEpoch(run.startTime)));
@@ -22,8 +23,7 @@ HeartZone? _topZone(Segment run) {
 }
 
 /// The watch's heart rate over [run]; null without a watch or readings.
-({int avg, int max, int samples})? _heartOf(Segment run) {
-  final health = App.instance.health;
+({int avg, int max, int samples})? _heartOf(HealthService health, Segment run) {
   if (!health.enabled) return null;
   final h = health.dayOf(dayKey(DateTime.fromMillisecondsSinceEpoch(run.startTime))).between(run.startTime, run.endTime);
   return h == null || h.samples < 2 ? null : h;
@@ -240,9 +240,10 @@ class RunDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = profile;
+    final app = AppScope.of(context);
     final stopped = run.durationMs - run.movingMs;
     // Where the top speed was is on the chart, flagged.
-    final heart = _heartOf(run);
+    final heart = _heartOf(app.health, run);
     final facts = [
       (label: 'From', value: '${formatMetres(run.startAlt)} m to ${formatMetres(run.endAlt)} m'),
       if (showAverage) (label: 'Avg speed', value: '${formatSpeed(run.avgSpeed)} $speedUnit'),
@@ -252,7 +253,7 @@ class RunDetail extends StatelessWidget {
       if (stopped - run.pauseMs >= 60000) (label: run.pauseMs >= 60000 ? 'Break' : 'Stopped', value: formatDuration(stopped - run.pauseMs)),
       // The peak is named in the chart's heart lane.
       if (heart != null) (label: 'Heart avg', value: '${heart.avg} bpm'),
-      if (_topZone(run) case final z?) (label: 'Top zone', value: z.label),
+      if (_topZone(app, run) case final z?) (label: 'Top zone', value: z.label),
     ];
     return Padding(
       padding: padding,

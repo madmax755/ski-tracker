@@ -19,6 +19,7 @@ import 'package:skitracker/ui/theme.dart';
 import 'shots/support.dart';
 import 'support/piste_fixture.dart';
 import 'support/terrain_png.dart';
+import 'support/app_host.dart';
 
 // A tapped piste says how long it is, all its pieces together, and how far it
 // drops where the relief stored on the phone knows; a lift how far it climbs.
@@ -39,8 +40,8 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     tiles = OfflineTiles(dir);
     final a = s.app;
-    App.forTesting(a.settings, a.db, a.tracking, a.friends, tiles, a.downloader, a.pistes,
-        slopeStatus: a.slopeStatus, ratings: a.ratings, weather: a.weather, health: a.health);
+    useApp(App.forTesting(a.settings, a.db, a.tracking, a.friends, tiles, a.downloader, a.pistes,
+        slopeStatus: a.slopeStatus, ratings: a.ratings, weather: a.weather, health: a.health));
     await MapPrefs.instance.reset();
     MapPrefs.instance
       ..lastCenter = _menuires
@@ -81,14 +82,14 @@ void main() {
     final s = await makeApp(tester);
     final controller = MapController();
     addTearDown(controller.dispose);
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(inApp(MaterialApp(
         theme: buildTheme(),
-        home: Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4))));
+        home: Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4)))));
     await tester.pump(const Duration(milliseconds: 300));
     final index = s.app.pistes.index!;
     // A short piece of Bettex, alone under the finger.
     final piece = index.ways.firstWhere((w) {
-      if (w.kind != MapWayKind.piste || w.name != 'Bettex' || w.isArea || w.pointCount < 4) return false;
+      if (w is! Piste || w.name != 'Bettex' || w.isArea || w.pointCount < 4) return false;
       final length = polylineLengthM(w.coords);
       if (length > 600) return false;
       final mid = (w.pointCount ~/ 2) * 2;
@@ -122,7 +123,7 @@ void main() {
     expect(tiles.missing.where((m) => m.contains('/$terrainLayerName/')), isEmpty);
 
     // A lift: its own length and climb.
-    final lift = index.ways.firstWhere((w) => w.kind == MapWayKind.lift && w.name == 'Bettex');
+    final lift = index.ways.firstWhere((w) => w is Lift && w.name == 'Bettex');
     storeTerrain(PisteChains.of(index).chainFor(lift));
     // The card, with its profile now, covers the lift.
     await tester.tap(find.byTooltip('Close'));

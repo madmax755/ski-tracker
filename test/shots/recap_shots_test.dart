@@ -19,6 +19,7 @@ import 'package:skitracker/ui/share/recap_paint.dart';
 import '../support/day_fixtures.dart';
 import '../support/piste_fixture.dart';
 import 'support.dart';
+import '../support/app_host.dart';
 
 Future<ShotApp> _app(WidgetTester tester) async {
   final s = await makeShotApp(tester);
@@ -36,7 +37,7 @@ Future<void> _card(WidgetTester tester, Widget card, Size size, String name) asy
 
 /// Pistes as the piste map names them, each with its colour.
 List<PisteSkied> _pistes(DayProfile profile) => [
-      for (final p in pistesSkied(profile))
+      for (final p in pistesSkied(profile, testApp.pistes.index))
         PisteSkied(p.name, p.difficulty ?? _colours[p.name], p.runs, p.lat, p.lon),
     ];
 
@@ -62,7 +63,7 @@ DayRecap _recap(DayAnalysis day,
     tripDay: tripDay,
     records: records ??
         const [RecapRecord(RecordScope.season, RecordKind.vertical), RecapRecord(RecordScope.trip, RecordKind.topSpeed)],
-    pistes: colours ? _pistes(profile) : pistesSkied(profile),
+    pistes: colours ? _pistes(profile) : pistesSkied(profile, testApp.pistes.index),
   );
 }
 
@@ -150,7 +151,7 @@ void main() {
       trip: trip,
       days: days,
       place: 'Les 3 Vallées',
-      pistes: [for (final p in tripPistes([for (final d in days) d.profile!])) PisteSkied(p.name, _colours[p.name], p.runs, p.lat, p.lon)],
+      pistes: [for (final p in tripPistes([for (final d in days) d.profile!], testApp.pistes.index)) PisteSkied(p.name, _colours[p.name], p.runs, p.lat, p.lon)],
       fastest: fastestOfTrip(days),
       records: [TripRecord(const RecapRecord(RecordScope.season, RecordKind.vertical), days[2].day, days[2].stats.verticalDescentM)],
     );

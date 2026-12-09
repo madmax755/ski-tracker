@@ -43,7 +43,9 @@ class LiftSpeedLearner {
         lines ??= LiftLines(index.ways);
         try {
           rides.addAll(measureLiftRide(lines, a.points, a.altitude, s.startIndex, s.endIndex));
-        } catch (_) {}
+        } catch (_) {
+          // A ride that cannot be measured teaches nothing; the others still count.
+        }
         if (s.startTime > newest) newest = s.startTime;
       }
     }
@@ -88,7 +90,9 @@ class LiftSpeedLearner {
       if (due) {
         try {
           await _set(book.copy(fetchedAt: now - fetchEvery.inMilliseconds + const Duration(minutes: 15).inMilliseconds));
-        } catch (_) {}
+        } catch (_) {
+          // Not stored: asked again next time, no harm.
+        }
       }
     } finally {
       _busy = false;

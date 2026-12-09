@@ -20,6 +20,7 @@ import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/widgets.dart';
 
 import 'shots/friends_fixture.dart';
+import 'support/app_host.dart';
 
 /// Storage that answers only when told to: the map cannot be built until its
 /// saved view has been read, as on a slow phone right after launch.
@@ -62,7 +63,7 @@ void main() {
     addTearDown(tester.view.reset);
     final a = await makeFriendsApp(tester, server: FakeFriendServer(members: crew(), meetup: meetup));
     if (mapReady) await MapPrefs.instance.reset();
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const HomeShell()));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: const HomeShell())));
     await frames(tester);
     await tester.tap(find.text('Friends'));
     await frames(tester);
@@ -148,7 +149,7 @@ void main() {
     });
     unawaited(MapPrefs.instance.reset());
 
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const HomeShell()));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: const HomeShell())));
     await frames(tester);
     expect(MapPrefs.instance.loaded, isFalse);
     await tester.tap(find.text('Friends'));

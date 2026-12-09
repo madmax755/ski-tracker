@@ -13,6 +13,7 @@ import 'package:skitracker/ui/theme.dart';
 
 import 'support/weather_answers.dart';
 import 'support/weather_fakes.dart';
+import 'support/app_host.dart';
 
 /// Counts what the card asks for instead of going anywhere.
 class RecordingService extends WeatherService {
@@ -45,7 +46,7 @@ void main() {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(inApp(MaterialApp(
       theme: buildTheme(),
       home: Builder(
         builder: (context) => MediaQuery(
@@ -53,7 +54,7 @@ void main() {
           child: Scaffold(body: ListView(padding: const EdgeInsets.all(14), children: [card])),
         ),
       ),
-    ));
+    )));
     await tester.pump(const Duration(milliseconds: 100));
   }
 

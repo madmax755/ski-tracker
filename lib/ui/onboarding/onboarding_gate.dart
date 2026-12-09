@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database.dart';
 import '../../data/settings.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../settings/haptics_setting.dart';
 import 'onboarding_screen.dart';
 
@@ -78,14 +78,13 @@ class OnboardingGate extends StatefulWidget {
   State<OnboardingGate> createState() => _OnboardingGateState();
 }
 
-class _OnboardingGateState extends State<OnboardingGate> {
+class _OnboardingGateState extends State<OnboardingGate> with AppState<OnboardingGate> {
   /// Null while the database is being asked (first launch only).
   bool? _show;
 
   @override
   void initState() {
     super.initState();
-    final app = App.instance;
     bindHapticsSetting(app.settings);
     _show = OnboardingGate.decideFromSettings(app.settings);
     // Stores the decision; for a possibly new install, also makes it.
@@ -95,7 +94,7 @@ class _OnboardingGateState extends State<OnboardingGate> {
   }
 
   Future<void> _done() async {
-    await OnboardingGate._remember(App.instance.settings, seen: true);
+    await OnboardingGate._remember(app.settings, seen: true);
     if (mounted) setState(() => _show = false);
   }
 

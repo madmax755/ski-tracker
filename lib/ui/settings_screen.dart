@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../services/app.dart';
 import '../services/export.dart';
 import '../services/permissions.dart';
+import 'app_scope.dart';
 import 'onboarding/onboarding_screen.dart';
 import 'settings/about.dart';
 import 'settings/account_row.dart';
@@ -33,7 +33,7 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver, AppState<SettingsScreen> {
   /// What the phone last said; null until it has answered.
   ReliabilityStatus? _status;
   DeviceIdentity? _device;
@@ -70,7 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // Permissions are changed in the system's settings: look again on return.
     if (state == AppLifecycleState.resumed && _wasVisible) _refreshChecklist();
     // Back from Strava's page in the browser.
-    if (state == AppLifecycleState.resumed) App.instance.strava.resume();
+    if (state == AppLifecycleState.resumed) app.strava.resume();
   }
 
   Future<void> _refreshChecklist() async {
@@ -88,7 +88,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   ChecklistSummary? get _checklist {
     final status = _status, device = _device;
     if (status == null || device == null) return null;
-    return ChecklistSummary.of(status, device, confirmed: App.instance.settings.setupConfirmed);
+    return ChecklistSummary.of(status, device, confirmed: app.settings.setupConfirmed);
   }
 
   Future<void> _openChecklist() async {
@@ -101,14 +101,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
 
   Future<void> _editName() async {
-    final app = App.instance;
     final v = await promptText(context, title: 'Your name', initial: app.settings.displayName, maxLength: 32);
     if (v != null && v.isNotEmpty) await app.friends.renameSelf(v);
   }
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([app.settings, app.friends]),
       builder: (context, _) {
@@ -288,7 +286,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     subtitleLines: 6,
                     leading: const Icon(Icons.terrain),
                     title: 'Altitude',
-                    subtitle: altitudeSummary(),
+                    subtitle: altitudeSummary(app.settings),
                     onTap: () => showAltitudeSheet(context, onOpenAdvanced: _openAdvanced),
                   ),
                 ],
@@ -308,11 +306,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         await s.setHealthEnabled(false);
                         return;
                       }
-                      final ok = await App.instance.health.connect();
+                      final ok = await app.health.connect();
                       if (ok) {
                         await s.setHealthEnabled(true);
                       } else if (context.mounted) {
-                        showSnack(context, App.instance.health.problem ?? 'Could not connect to the health data.');
+                        showSnack(context, app.health.problem ?? 'Could not connect to the health data.');
                       }
                     },
                   ),
@@ -321,7 +319,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       subtitleLines: 6,
                       leading: const Icon(Icons.monitor_heart_outlined),
                       title: 'Maximum heart rate',
-                      subtitle: heartMaxSummary(),
+                      subtitle: heartMaxSummary(app.settings),
                       onTap: () => showHeartMaxSheet(context),
                     ),
                 ],
@@ -465,7 +463,7 @@ class _DataSection extends StatefulWidget {
   State<_DataSection> createState() => _DataSectionState();
 }
 
-class _DataSectionState extends State<_DataSection> {
+class _DataSectionState extends State<_DataSection> with AppState<_DataSection> {
   /// The action in progress ('export' or 'diagnostics') and its progress text.
   String? _busy;
   String? _exportProgress;
@@ -475,17 +473,17 @@ class _DataSectionState extends State<_DataSection> {
     super.initState();
     // Whether the app's server has accounts: asked once, and again when the
     // server set in Advanced changes.
-    App.instance.settings.addListener(_checkAccounts);
+    app.settings.addListener(_checkAccounts);
     _checkAccounts();
   }
 
   @override
   void dispose() {
-    App.instance.settings.removeListener(_checkAccounts);
+    app.settings.removeListener(_checkAccounts);
     super.dispose();
   }
 
-  void _checkAccounts() => App.instance.account.check();
+  void _checkAccounts() => app.account.check();
 
   Future<void> _share(ExportFile f, {required String mimeType, required String subject}) async {
     final box = context.findRenderObject() as RenderBox?;
@@ -499,7 +497,6 @@ class _DataSectionState extends State<_DataSection> {
 
   Future<void> _exportAll() async {
     if (_busy != null) return;
-    final app = App.instance;
     setState(() {
       _busy = 'export';
       _exportProgress = 'Preparing…';
@@ -533,7 +530,6 @@ class _DataSectionState extends State<_DataSection> {
 
   Future<void> _shareDiagnostics() async {
     if (_busy != null) return;
-    final app = App.instance;
     setState(() => _busy = 'diagnostics');
     try {
       final f = await writeDiagnosticsFile(await getTemporaryDirectory(), await appDiagnosticsText(app));
@@ -548,7 +544,7 @@ class _DataSectionState extends State<_DataSection> {
 
   @override
   Widget build(BuildContext context) {
-    final account = App.instance.account;
+    final account = app.account;
     return ListenableBuilder(listenable: account, builder: (context, _) => _group(account.available, account.signedIn));
   }
 

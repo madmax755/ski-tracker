@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/settings.dart';
 import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'altitude.dart';
@@ -25,7 +26,7 @@ class AdvancedSettingsScreen extends StatelessWidget {
       looksLikeWebAddress(v.replaceAll(RegExp(r'[{}]'), '')) && ['{z}', '{x}', '{y}'].every(v.contains);
 
   Future<void> _changeServer(BuildContext context) async {
-    final app = App.instance;
+    final app = AppScope.of(context);
     if (app.friends.inGroup) {
       showSnack(context, 'Leave the group before changing the server.');
       return;
@@ -40,7 +41,7 @@ class AdvancedSettingsScreen extends StatelessWidget {
   }
 
   Future<void> _resetServer(BuildContext context) async {
-    final app = App.instance;
+    final app = AppScope.of(context);
     if (app.friends.inGroup) {
       showSnack(context, 'Leave the group before changing the server.');
       return;
@@ -50,7 +51,7 @@ class AdvancedSettingsScreen extends StatelessWidget {
   }
 
   Future<void> _changeTiles(BuildContext context) async {
-    final s = App.instance.settings;
+    final s = AppScope.of(context).settings;
     final v = await promptText(context, title: 'Tile URL ({z}/{x}/{y})', initial: s.baseTileUrl, maxLength: 200);
     if (v == null) return;
     if (v.isNotEmpty && !looksLikeTileUrl(v)) {
@@ -63,12 +64,11 @@ class AdvancedSettingsScreen extends StatelessWidget {
   }
 
   Future<void> _resetTiles(BuildContext context) async {
-    await App.instance.settings.setBaseTileUrl('');
+    await AppScope.of(context).settings.setBaseTileUrl('');
     if (context.mounted) showSnack(context, 'Base map is back to OpenStreetMap.');
   }
 
-  Future<void> _setRecordRawGps(bool on) async {
-    final app = App.instance;
+  Future<void> _setRecordRawGps(App app, bool on) async {
     await app.settings.setRecordRawGps(on);
     // The recorder is in another isolate: it reads the setting again.
     await app.tracking.recorderSettingsChanged();
@@ -76,7 +76,7 @@ class AdvancedSettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
+    final app = AppScope.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Advanced')),
       body: SafeArea(
@@ -141,7 +141,7 @@ class AdvancedSettingsScreen extends StatelessWidget {
                         subtitle: 'Keeps the satellite receiver\'s own fixes beside each recording, for '
                             '"Export GPS comparison" in a day\'s menu.',
                         value: s.recordRawGps,
-                        onChanged: _setRecordRawGps,
+                        onChanged: (on) => _setRecordRawGps(app, on),
                       ),
                     ],
                   ),

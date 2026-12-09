@@ -76,7 +76,9 @@ class Diagnostics {
   Future<void> prune() async {
     try {
       await db.pruneEvents();
-    } catch (_) {}
+    } catch (_) {
+      // The log is best effort: it never disturbs recording.
+    }
   }
 
   /// Log the phone, OS, app version and the state of everything background
@@ -84,7 +86,9 @@ class Diagnostics {
   Future<void> logEnvironment() async {
     try {
       log(DiagKind.device, await DeviceFacts.describe());
-    } catch (_) {}
+    } catch (_) {
+      // The log is best effort: it never disturbs recording.
+    }
   }
 }
 
@@ -109,7 +113,9 @@ abstract class DeviceFacts {
         final i = await plugin.iosInfo.timeout(_timeout);
         return '${i.utsname.machine} · ${i.systemName} ${i.systemVersion}';
       }
-    } catch (_) {}
+    } catch (_) {
+      // No answer from the plugin: what the platform says of itself, below.
+    }
     return 'unknown device (${Platform.operatingSystem} ${Platform.operatingSystemVersion})';
   }
 

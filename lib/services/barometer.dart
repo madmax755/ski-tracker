@@ -97,7 +97,9 @@ class BarometerSampler {
   void _report(String status) {
     try {
       onStatus?.call(status);
-    } catch (_) {}
+    } catch (_) {
+      // A listener's trouble is not the barometer's.
+    }
   }
 
   /// Pressure for a fix timed [fixT] arriving now, or -1.

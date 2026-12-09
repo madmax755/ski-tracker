@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../services/app.dart';
 import '../services/permissions.dart';
+import 'app_scope.dart';
 import 'setup/check_card.dart';
 import 'setup/checklist.dart';
 import 'setup/interruptions.dart';
@@ -22,7 +22,7 @@ class SetupScreen extends StatefulWidget {
   State<SetupScreen> createState() => _SetupScreenState();
 }
 
-class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
+class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver, AppState<SetupScreen> {
   ReliabilityStatus? _status;
   DeviceIdentity? _device;
   RecordingInterruptions? _interruptions;
@@ -34,14 +34,14 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    App.instance.settings.addListener(_onSettings);
+    app.settings.addListener(_onSettings);
     _refresh();
     _loadInterruptions();
   }
 
   @override
   void dispose() {
-    App.instance.settings.removeListener(_onSettings);
+    app.settings.removeListener(_onSettings);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -66,7 +66,7 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _loadInterruptions() async {
-    final found = await loadRecentInterruptions(App.instance.db);
+    final found = await loadRecentInterruptions(app.db);
     if (mounted && found != null) setState(() => _interruptions = found);
   }
 
@@ -84,7 +84,7 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
 
   Future<void> _confirm(CheckItem item, bool done) async {
     if (done) Haptics.confirm();
-    await App.instance.settings.setSetupConfirmed(item.id, done);
+    await app.settings.setSetupConfirmed(item.id, done);
   }
 
   @override
@@ -98,7 +98,7 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
           : SafeArea(
               child: _ChecklistView(
                 list: RecordingChecklist.build(
-                    status: status, device: device, confirmed: App.instance.settings.setupConfirmed),
+                    status: status, device: device, confirmed: app.settings.setupConfirmed),
                 device: device,
                 interruptions: _interruptions,
                 fixing: _fixing,

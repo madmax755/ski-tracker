@@ -74,7 +74,7 @@ void main() {
       expect(kinds(go(g, (0, 0), (0, 2000))!), ['lift:Near']);
       SlopeStatus? nearClosed(MapWay w) => w.name == 'Near' ? status('Near', SlopeState.closed) : null;
       expect(kinds(go(g, (0, 0), (0, 2000), statusOf: nearClosed)!), ['lift:Far']);
-      SlopeStatus? allClosed(MapWay w) => w.kind == MapWayKind.lift ? status(w.name, SlopeState.closed) : null;
+      SlopeStatus? allClosed(MapWay w) => w is Lift ? status(w.name, SlopeState.closed) : null;
       expect(go(g, (0, 0), (0, 2000), statusOf: allClosed), isNull);
       // Nothing known is never read as closed.
       expect(go(g, (0, 0), (0, 2000), statusOf: (_) => null), isNotNull);
@@ -191,7 +191,7 @@ void main() {
         if (w.isArea) continue;
         final c = w.coords;
         final drop = h(c[0], c[1]) - h(c[c.length - 2], c.last);
-        if (w.kind == MapWayKind.lift) {
+        if (w is Lift) {
           if (drop < -15) liftsUp++;
           if (drop > 15) liftsDown++;
           continue;
@@ -215,8 +215,8 @@ void main() {
 
     test('from the top of nearly every lift the pistes lead to another lift', () {
       int tops(List<MapWay> ws) {
-        final g = SkiGraph([for (final w in ws) if (w.kind == MapWayKind.piste) w]);
-        final lifts = [for (final w in ws) if (w.kind == MapWayKind.lift) w];
+        final g = SkiGraph([for (final w in ws) if (w is Piste) w]);
+        final lifts = [for (final w in ws) if (w is Lift) w];
         var ok = 0;
         for (final l in lifts) {
           final start = g.nearestNode(l.coords[l.coords.length - 2], l.coords.last, radiusM: 120);
@@ -235,7 +235,7 @@ void main() {
 
       List<MapWay> reversed(List<MapWay> ws) => [
             for (final w in ws)
-              w.kind == MapWayKind.lift
+              w is Lift
                   ? w
                   : w.copyWith(coords: [
                       for (var i = w.pointCount - 1; i >= 0; i--) ...[w.coords[2 * i], w.coords[2 * i + 1]]
@@ -269,7 +269,7 @@ void main() {
       final open = from(45.3194, 6.5349, 45.2955, 6.5759)!;
       final used = {for (final l in open.legs) if (l.kind == LegKind.lift) l.name};
       expect(used, isNotEmpty);
-      SlopeStatus? closed(MapWay w) => w.kind == MapWayKind.lift && used.contains(w.name)
+      SlopeStatus? closed(MapWay w) => w is Lift && used.contains(w.name)
           ? status(w.name, SlopeState.closed)
           : null;
       final round = from(45.3194, 6.5349, 45.2955, 6.5759, statusOf: closed)!;

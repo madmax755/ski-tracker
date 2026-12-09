@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/app.dart';
 import '../../services/permissions.dart';
+import '../app_scope.dart';
 import '../setup/check_card.dart';
 import '../setup/checklist.dart';
 import '../setup_screen.dart';
@@ -26,13 +26,13 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBindingObserver {
+class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBindingObserver, AppState<OnboardingScreen> {
   static const _namePage = 1;
   static const _permissionsPage = 2;
   static const _backgroundPage = 3;
 
   final _pages = PageController();
-  late final TextEditingController _name = TextEditingController(text: App.instance.settings.displayName);
+  late final TextEditingController _name = TextEditingController(text: app.settings.displayName);
   int _page = 0;
   ReliabilityStatus? _status;
   DeviceIdentity? _device;
@@ -83,7 +83,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
   /// Keep what was typed, whichever way the name page is left.
   Future<void> _saveName() async {
     final name = _name.text.trim();
-    final app = App.instance;
     if (name.isEmpty || name == app.settings.displayName) return;
     await app.friends.renameSelf(name);
   }
@@ -121,7 +120,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
 
   Future<void> _rememberSetupSeen() async {
     try {
-      await App.instance.settings.setSetupSeen();
+      await app.settings.setSetupSeen();
     } catch (_) {
       // Not stored: the checklist is offered once more after the first START.
     }
@@ -148,7 +147,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
     final status = _status, device = _device;
     final list = status == null || device == null
         ? null
-        : RecordingChecklist.build(status: status, device: device, confirmed: App.instance.settings.setupConfirmed);
+        : RecordingChecklist.build(status: status, device: device, confirmed: app.settings.setupConfirmed);
     final last = _page == OnboardingScreen.pageCount - 1;
     // Green and "Ready to ski" only when the checklist would say READY too.
     final allSet = list != null && list.summary.complete;

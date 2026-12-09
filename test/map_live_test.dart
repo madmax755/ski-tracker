@@ -23,6 +23,7 @@ import 'package:skitracker/ui/theme.dart';
 
 import 'shots/support.dart';
 import 'support/piste_fixture.dart';
+import 'support/app_host.dart';
 
 // The map as it is used on the mountain: while recording, on a hidden tab,
 // without signal, on the first start.
@@ -47,7 +48,7 @@ void main() {
   }
 
   Future<void> show(WidgetTester tester, Widget home) async {
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: home));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: home)));
     await tester.pump(const Duration(milliseconds: 300));
   }
 
@@ -194,7 +195,7 @@ void main() {
               body: Visibility(visible: visible, maintainState: true, child: MapScreen(focusMember: focus)),
             ),
           );
-      await tester.pumpWidget(host(true));
+      await tester.pumpWidget(inApp(host(true)));
       await tester.pump(const Duration(milliseconds: 300));
       final controller = controllerOf(tester);
       final first = s.tracking.lastFix!;
@@ -202,7 +203,7 @@ void main() {
       final start = controller.camera.center;
 
       // Another tab: the recording goes on for a long run.
-      await tester.pumpWidget(host(false));
+      await tester.pumpWidget(inApp(host(false)));
       await tester.pump(const Duration(milliseconds: 100));
       final from = analysis.points.length ~/ 3;
       for (int i = 1; i <= 6; i++) {
@@ -218,7 +219,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // Back on the map: one jump to where I am now.
-      await tester.pumpWidget(host(true));
+      await tester.pumpWidget(inApp(host(true)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(controller.camera.center.latitude, closeTo(last.lat, 1e-9));
@@ -260,13 +261,13 @@ void main() {
     testWidgets('centre-on-me reaches its zoom while follow steps keep arriving; one animator at a time', (tester) async {
       final controller = MapController();
       addTearDown(controller.dispose);
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(inApp(MaterialApp(
         home: FlutterMap(
           mapController: controller,
           options: const MapOptions(initialCenter: LatLng(45.30, 6.50), initialZoom: 12),
           children: const [],
         ),
-      ));
+      )));
       final screen = MapAnimator(controller, const TestVSync());
       final map = MapAnimator(controller, const TestVSync());
       expect(screen.targetZoom, 12);

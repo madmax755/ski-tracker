@@ -224,7 +224,9 @@ class GnssLog {
   void _report(String status) {
     try {
       onStatus?.call(status);
-    } catch (_) {}
+    } catch (_) {
+      // A listener's trouble is not the log's.
+    }
   }
 
   /// The counters in words, for the diagnostics log.

@@ -20,6 +20,7 @@ import 'package:skitracker/ui/history/import_sheet.dart';
 import '../shots/support.dart';
 import 'synthetic_day.dart';
 import 'track_scenarios.dart';
+import 'app_host.dart';
 
 /// [FakeDb] with the import methods: the same rule as the real database
 /// ([importDayStatus]), kept in lists.
@@ -81,7 +82,7 @@ Future<ShotApp> makeImportApp(WidgetTester tester, {bool fonts = true}) async {
     final tracking = LiveTracking(db, settings);
     final friends = FriendsService(settings, tracking);
     final tiles = OfflineTiles(Directory('${dir.path}/tiles'));
-    final app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir));
+    final app = useApp(App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir)));
     await friends.init(dir);
     out = ShotApp(app, tracking, db, tiles);
   });

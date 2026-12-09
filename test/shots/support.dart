@@ -29,6 +29,7 @@ import 'package:skitracker/ui/theme.dart';
 
 import '../support/lift_notifier.dart';
 import '../support/synthetic_day.dart';
+import '../support/app_host.dart';
 
 /// Where PNGs go. Null: the shot tests are skipped.
 final String? shotDir = Platform.environment['SHOT_DIR'];
@@ -210,8 +211,8 @@ Future<ShotApp> makeShotApp(WidgetTester tester,
     final tracking = FakeTracking(db, settings);
     final friends = FriendsService(settings, tracking);
     final tiles = OfflineTiles(Directory(tileDir ?? '${dir.path}/tiles'));
-    final app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
-        liftNotifier: FakeLiftNotifier(), account: account?.call(settings, db));
+    final app = useApp(App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
+        liftNotifier: FakeLiftNotifier(), account: account?.call(settings, db)));
     await friends.init(dir);
     out = ShotApp(app, tracking, db, tiles);
   });
@@ -242,10 +243,10 @@ final _shotKey = GlobalKey();
 
 /// Pump [home] inside the app theme, ready for [shot].
 Future<void> pumpShot(WidgetTester tester, Widget home) async {
-  await tester.pumpWidget(RepaintBoundary(
+  await tester.pumpWidget(inApp(RepaintBoundary(
     key: _shotKey,
     child: MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: home),
-  ));
+  )));
   await tester.pump(const Duration(milliseconds: 200));
 }
 

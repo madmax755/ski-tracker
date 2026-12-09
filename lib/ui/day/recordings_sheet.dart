@@ -7,7 +7,7 @@ import '../../core/day_import.dart';
 import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
 import '../../data/database.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -46,7 +46,7 @@ class _Recordings extends StatefulWidget {
   State<_Recordings> createState() => _RecordingsState();
 }
 
-class _RecordingsState extends State<_Recordings> {
+class _RecordingsState extends State<_Recordings> with AppState<_Recordings> {
   List<StoredSpan>? _spans;
 
   /// Deleted while this sheet is open, by recording: what it was and the
@@ -61,7 +61,7 @@ class _RecordingsState extends State<_Recordings> {
   }
 
   Future<void> _load() async {
-    final spans = await App.instance.db.recordingSpans(widget.day);
+    final spans = await app.db.recordingSpans(widget.day);
     if (!mounted) return;
     setState(() => _spans = spans);
   }
@@ -105,14 +105,14 @@ class _RecordingsState extends State<_Recordings> {
     if (!ok || !mounted || _busy) return;
     _busy = true;
     try {
-      final deletion = await App.instance.db.deleteSession(span.sessionId);
+      final deletion = await app.db.deleteSession(span.sessionId);
       if (!mounted) return;
       if (deletion == null) {
         showSnack(context, 'That recording is still running. Stop it first.');
         return;
       }
       _deleted[span.sessionId] = (span: span, deletion: deletion);
-      unawaited(App.instance.account.daysChanged());
+      unawaited(app.account.daysChanged());
       widget.onChanged();
       await _load();
     } finally {
@@ -125,10 +125,10 @@ class _RecordingsState extends State<_Recordings> {
     if (d == null || _busy) return;
     _busy = true;
     try {
-      await App.instance.db.restoreDeleted(d.deletion);
+      await app.db.restoreDeleted(d.deletion);
       if (!mounted) return;
       _deleted.remove(sessionId);
-      unawaited(App.instance.account.daysChanged());
+      unawaited(app.account.daysChanged());
       widget.onChanged();
       await _load();
     } finally {

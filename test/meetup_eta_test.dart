@@ -12,6 +12,7 @@ import 'package:skitracker/ui/theme.dart';
 
 import 'shots/friends_fixture.dart';
 import 'support/piste_fixture.dart';
+import 'support/app_host.dart';
 
 const _roc = Lift(id: 1, name: 'Roc 1', type: LiftType.gondola, coords: [0, 0, 0.01, 0.01]);
 const _biolley = Piste(id: 2, name: 'Biolley', difficulty: Difficulty.easy, coords: [0.01, 0.01, 0, 0.02]);
@@ -104,10 +105,10 @@ void main() {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(inApp(MaterialApp(
         theme: buildTheme(),
         home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: child)),
-      ));
+      )));
     }
 
     Widget panel({MeetupEta? e, List<Arrival> arrivals = const [], RelativePosition? relative = rel}) => MeetupPanel(
@@ -192,7 +193,7 @@ void main() {
       tester.view.physicalSize = const Size(412, 1400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: Scaffold(body: FriendsScreen(onShowOnMap: (_) {}))));
+      await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: Scaffold(body: FriendsScreen(onShowOnMap: (_) {})))));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
     }
@@ -227,25 +228,26 @@ void main() {
   group('the graph behind it', () {
     test('a large map is built away from the screen, then the listeners hear', () async {
       final index = PisteIndex(fixtureWays());
+      final routes = SkiRoutes();
       var heard = 0;
       void listener() => heard++;
-      SkiRoutes.instance.addListener(listener);
-      addTearDown(() => SkiRoutes.instance.removeListener(listener));
-      expect(SkiRoutes.instance.graphFor(index), isNull);
+      routes.addListener(listener);
+      addTearDown(() => routes.removeListener(listener));
+      expect(routes.graphFor(index), isNull);
       // Asking again while it builds starts nothing new.
-      expect(SkiRoutes.instance.graphFor(index), isNull);
+      expect(routes.graphFor(index), isNull);
       for (var i = 0; i < 200 && heard == 0; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
       expect(heard, 1);
-      final g = SkiRoutes.instance.graphFor(index)!;
+      final g = routes.graphFor(index)!;
       expect(g.nodeCount, greaterThan(10000));
       // A route asked twice for the same places is worked out once.
-      final r = SkiRoutes.instance.route(g, fromLat: 45.3200, fromLon: 6.5400, toLat: 45.3320, toLon: 6.5560);
+      final r = routes.route(g, fromLat: 45.3200, fromLon: 6.5400, toLat: 45.3320, toLon: 6.5560);
       expect(r, isNotNull);
-      expect(identical(SkiRoutes.instance.route(g, fromLat: 45.32001, fromLon: 6.54001, toLat: 45.3320, toLon: 6.5560), r),
+      expect(identical(routes.route(g, fromLat: 45.32001, fromLon: 6.54001, toLat: 45.3320, toLon: 6.5560), r),
           isTrue);
-      expect(SkiRoutes.instance.graphFor(null), isNull);
+      expect(routes.graphFor(null), isNull);
     });
   });
 }

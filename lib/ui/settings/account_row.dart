@@ -2,7 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/account_service.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'account_screen.dart';
@@ -52,9 +52,10 @@ class AccountRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final account = App.instance.account;
+    final app = AppScope.of(context);
+    final account = app.account;
     return ListenableBuilder(
-      listenable: Listenable.merge([account, App.instance.settings]),
+      listenable: Listenable.merge([account, app.settings]),
       builder: (context, _) {
         final signedIn = account.account;
         final doing = backupActivityText(account);

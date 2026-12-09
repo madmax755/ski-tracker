@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
+import '../../core/geo.dart';
 import '../../core/pistes.dart';
 import '../../core/slope_status.dart';
 import '../../services/ski_router.dart' show resortClockOverride, resortNow;
+import '../../services/slope_status_service.dart';
 import '../theme.dart';
 
 /// How the map words and counts the open/closed board: per lift or piste at
@@ -19,10 +21,10 @@ class SlopeClock {
   @visibleForTesting
   static set override(DateTime Function()? f) => resortClockOverride = f;
 
-  static DateTime now() => resortNow();
+  static DateTime now(SlopeStatusService status) => resortNow(status);
 
   /// Minutes past midnight at the resort.
-  static int minutes() => resortMinutesNow(now());
+  static int minutes(SlopeStatusService status) => resortMinutesNow(now(status));
 }
 
 int? clockMinutes(String? t) => t == null || t.length < 5 ? null : int.parse(t.substring(0, 2)) * 60 + int.parse(t.substring(3, 5));
@@ -267,9 +269,9 @@ SlopeStatus? statusForRating(PisteIndex? index, SlopeBoard board, String name, d
     double bestD = 3000 * 3000;
     final k = math.cos(lat * math.pi / 180);
     for (final w in index.ways) {
-      if (w.kind != MapWayKind.piste || w.name.isEmpty || slopeNameKey(w.name) != key) continue;
+      if (w is! Piste || w.name.isEmpty || slopeNameKey(w.name) != key) continue;
       final mid = (w.pointCount ~/ 2) * 2;
-      final dy = (w.coords[mid] - lat) * 111320, dx = (w.coords[mid + 1] - lon) * 111320 * k;
+      final dy = (w.coords[mid] - lat) * metresPerDegree, dx = (w.coords[mid + 1] - lon) * metresPerDegree * k;
       final d = dx * dx + dy * dy;
       if (d < bestD) {
         bestD = d;
@@ -288,8 +290,8 @@ double wayLengthM(MapWay way) {
   final c = way.coords;
   for (int i = 2; i + 1 < c.length; i += 2) {
     final lat = (c[i] + c[i - 2]) / 2 * math.pi / 180;
-    final dy = (c[i] - c[i - 2]) * 111320;
-    final dx = (c[i + 1] - c[i - 1]) * 111320 * math.cos(lat);
+    final dy = (c[i] - c[i - 2]) * metresPerDegree;
+    final dx = (c[i + 1] - c[i - 1]) * metresPerDegree * math.cos(lat);
     total += math.sqrt(dx * dx + dy * dy);
   }
   return total;

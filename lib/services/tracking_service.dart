@@ -288,7 +288,10 @@ class TrackingService extends ChangeNotifier {
     for (final f in beforeStart) {
       try {
         await f();
-      } catch (_) {}
+      } catch (e) {
+        // Never in the way of starting, but not lost either.
+        _log(DiagKind.error, 'Something to do before recording failed: $e');
+      }
     }
     final waiter = _startWaiter = Completer<int>();
     final error = await link.start();
@@ -315,18 +318,16 @@ class TrackingService extends ChangeNotifier {
     return null;
   }
 
-  void _onEvent(Map<Object?, Object?> e) {
-    switch (e[RecorderEvents.type]) {
-      case RecorderEvents.fix:
-        final pt = RecorderEvents.pointOf(e);
+  void _onEvent(RecorderEvent e) {
+    switch (e) {
+      case FixReceived(point: final pt, :final stored, :final count):
         lastFix = pt;
         lastFixAccuracy = pt.accuracy;
         lastFixAt = DateTime.now();
         gpsProblem = null;
-        if (_recording && e['stored'] == true) _onStored(pt, (e['n'] as num).toInt());
+        if (_recording && stored) _onStored(pt, count);
         if (_uiVisible) notifyListeners();
-      case RecorderEvents.started:
-        final sid = (e['session'] as num).toInt();
+      case RecordingStarted(sessionId: final sid):
         final waiter = _startWaiter;
         if (waiter != null) {
           if (!waiter.isCompleted) waiter.complete(sid);
@@ -335,21 +336,20 @@ class TrackingService extends ChangeNotifier {
           _log(DiagKind.request, 'The recorder reports recording #$sid although the app did not start it: following it');
           unawaited(_attach(sid));
         }
-      case RecorderEvents.stopped:
+      case RecordingStopped():
         // STOP on the notification, or our own stop() in progress.
         if (_recording && !_stopping) {
           _log(DiagKind.request, 'The recorder stopped without STOP being pressed in the app: closing the day');
           unawaited(_finishStopped());
         }
-      case RecorderEvents.problem:
-        gpsProblem = e['msg'] as String?;
+      case RecorderProblem(:final message):
+        gpsProblem = message;
         if (_startWaiter != null) _serviceStartError = gpsProblem;
         notifyListeners();
-      case RecorderEvents.share:
-        sharePending = (e['pending'] as num?)?.toInt() ?? 0;
-        shareMemberGone = e['memberGone'] == true;
-        final at = (e['sharedAt'] as num?)?.toInt();
-        lastSharedAt = at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
+      case ShareStatus(:final pending, :final memberGone, :final sharedAt):
+        sharePending = pending;
+        shareMemberGone = memberGone;
+        lastSharedAt = sharedAt;
         notifyListeners();
     }
   }
@@ -502,7 +502,9 @@ class TrackingService extends ChangeNotifier {
   Future<void> recorderSettingsChanged() async {
     try {
       await link?.settingsChanged();
-    } catch (_) {}
+    } catch (_) {
+      // Not reached: the recorder reads them again when it next starts.
+    }
   }
 
   /// Classify a stored day (history view).

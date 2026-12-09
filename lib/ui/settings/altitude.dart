@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/app.dart';
+import '../../data/settings.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -12,14 +13,12 @@ const double maxAltitudeOverrideM = 200;
 bool get _android => defaultTargetPlatform == TargetPlatform.android;
 
 /// "Automatic" / "Fixed · 51 m" for a row's read-out.
-String altitudeModeLabel() {
-  final s = App.instance.settings;
+String altitudeModeLabel(AppSettings s) {
   return s.geoidOffsetIsManual ? 'Fixed · ${s.geoidOffsetM.toStringAsFixed(0)} m' : 'Automatic';
 }
 
 /// One line on how altitude is being corrected right now.
-String altitudeSummary() {
-  final s = App.instance.settings;
+String altitudeSummary(AppSettings s) {
   if (s.geoidOffsetIsManual) return '${s.geoidOffsetM.toStringAsFixed(0)} m is subtracted from every GPS height';
   return _android ? 'Above sea level, worked out for where you are' : 'Above sea level, as the phone reports it';
 }
@@ -27,7 +26,7 @@ String altitudeSummary() {
 /// Ask for a fixed altitude correction and store it. An empty answer goes
 /// back to automatic. Returns whether anything was stored.
 Future<bool> editAltitudeOverride(BuildContext context) async {
-  final app = App.instance;
+  final app = AppScope.of(context);
   final s = app.settings;
   final v = await promptText(context,
       title: 'Metres to subtract',
@@ -52,23 +51,23 @@ Future<bool> editAltitudeOverride(BuildContext context) async {
 
 /// Back to the automatic correction.
 Future<void> resetAltitudeOverride(BuildContext context) async {
-  await App.instance.settings.setGeoidOffset(null);
+  await AppScope.of(context).settings.setGeoidOffset(null);
   if (context.mounted) _noteNextRecording(context);
 }
 
 /// The recorder keeps one correction per recording.
 void _noteNextRecording(BuildContext context) {
-  if (App.instance.tracking.isRecording) showSnack(context, 'Used from your next recording on.');
+  if (AppScope.of(context).tracking.isRecording) showSnack(context, 'Used from your next recording on.');
 }
 
 /// What altitude correction is, in a sheet, with the way to the override.
 Future<void> showAltitudeSheet(BuildContext context, {required VoidCallback onOpenAdvanced}) {
-  final s = App.instance.settings;
+  final s = AppScope.of(context).settings;
   final manual = s.geoidOffsetIsManual;
   return showAppSheet<void>(
     context,
     title: 'Altitude',
-    subtitle: altitudeModeLabel(),
+    subtitle: altitudeModeLabel(s),
     builder: (sheet) {
       final base = DefaultTextStyle.of(sheet).style.merge(AppType.body).copyWith(color: AppColors.textDim);
       return Column(

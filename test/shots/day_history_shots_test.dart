@@ -28,6 +28,7 @@ import '../support/day_fixtures.dart';
 import '../support/import_fakes.dart';
 import '../support/piste_fixture.dart';
 import 'support.dart';
+import '../support/app_host.dart';
 
 /// The shot app with the map as a phone in the resort has it: pistes and
 /// lifts of the area, Night style.
@@ -100,8 +101,8 @@ Future<void> _wearWatch(WidgetTester tester, ShotApp s, DayAnalysis day) async {
   final a = s.app;
   final dir = Directory.systemTemp.createTempSync('ski-heart-');
   addTearDown(() => dir.deleteSync(recursive: true));
-  App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
-      ratings: a.ratings, health: HealthService(dir, backend: _Watch.of(day), enabled: true));
+  useApp(App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
+      ratings: a.ratings, health: HealthService(dir, backend: _Watch.of(day), enabled: true)));
 }
 
 /// A run's card by its name (the pistes list names the pistes too).
@@ -365,7 +366,7 @@ void main() {
     s.tracking.day = day;
     await _wearWatch(tester, s, day);
     final at = day.sessions.first.points.first;
-    await tester.runAsync(() => App.instance.ratings.rate('Léo Lacroix', at.lat, at.lon, 5));
+    await tester.runAsync(() => testApp.ratings.rate('Léo Lacroix', at.lat, at.lon, 5));
     await pumpShot(tester, DayScreen(day: day.day));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -560));
@@ -408,8 +409,8 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('ski-heart-');
     addTearDown(() => dir.deleteSync(recursive: true));
     final watch = _Watch([for (final x in _Watch.of(day).samples) if (x.$1 <= cut) x]);
-    App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
-        ratings: a.ratings, health: HealthService(dir, backend: watch, enabled: true));
+    useApp(App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
+        ratings: a.ratings, health: HealthService(dir, backend: watch, enabled: true)));
     RunChart.clock = () => DateTime.fromMillisecondsSinceEpoch(run.endTime + 600000);
     addTearDown(() => RunChart.clock = DateTime.now);
     await pumpShot(tester, DayScreen(day: day.day));

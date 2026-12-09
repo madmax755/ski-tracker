@@ -56,8 +56,8 @@ List<NamedPlace> namedPlaces(PisteIndex index, {MyPosition? me}) {
     double? dist;
     if (me == null) {
       final longest = ways.reduce((a, b) => a.pointCount >= b.pointCount ? a : b);
-      final i = first.kind == MapWayKind.lift ? 0 : (longest.pointCount ~/ 2) * 2;
-      final w = first.kind == MapWayKind.lift ? first : longest;
+      final i = first is Lift ? 0 : (longest.pointCount ~/ 2) * 2;
+      final w = first is Lift ? first : longest;
       lat = w.coords[i];
       lon = w.coords[i + 1];
     } else {
@@ -65,7 +65,7 @@ List<NamedPlace> namedPlaces(PisteIndex index, {MyPosition? me}) {
       lat = first.coords[0];
       lon = first.coords[1];
       for (final w in ways) {
-        if (w.kind == MapWayKind.lift) {
+        if (w is Lift) {
           for (final i in [0, (w.pointCount - 1) * 2]) {
             final d = haversine(me.lat, me.lon, w.coords[i], w.coords[i + 1]);
             if (d < best) {

@@ -26,6 +26,7 @@ import 'package:skitracker/ui/widgets.dart';
 
 import '../support/piste_fixture.dart';
 import 'support.dart';
+import '../support/app_host.dart';
 
 /// Les Menuires, where the synthetic day and the tile fixtures are.
 const _menuires = LatLng(45.3215, 6.5375);
@@ -65,7 +66,7 @@ class _TerrainTiles extends OfflineTiles {
 /// [s] with its tiles read through [_TerrainTiles].
 void _withTerrain(ShotApp s) {
   final a = s.app;
-  App.forTesting(
+  useApp(App.forTesting(
     a.settings,
     a.db,
     a.tracking,
@@ -77,7 +78,7 @@ void _withTerrain(ShotApp s) {
     ratings: a.ratings,
     weather: a.weather,
     health: a.health,
-  );
+  ));
 }
 
 /// The map read as if it were 15:50 at the resort: late in the ski day, when
@@ -204,14 +205,14 @@ void main() {
       await tester.tapAt(at + tester.getTopLeft(find.byType(SkiMap)));
     }
 
-    await tapWay(ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.lift));
+    await tapWay(ways.firstWhere((w) => w.name == 'Bettex' && w is Lift));
     await _snap(tester, 'map_card_lift_closing');
-    final piste = ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.piste && w.pointCount > 6);
+    final piste = ways.firstWhere((w) => w.name == 'Bettex' && w is Piste && w.pointCount > 6);
     final mid = (piste.pointCount ~/ 2) * 2;
     await tester.runAsync(() => s.app.ratings.rate('Bettex', piste.coords[mid], piste.coords[mid + 1], 4));
     await tapWay(piste);
     await _snap(tester, 'map_card_piste_rated');
-    await tapWay(ways.firstWhere((w) => w.name == 'Stade' && w.kind == MapWayKind.lift));
+    await tapWay(ways.firstWhere((w) => w.name == 'Stade' && w is Lift));
     await _snap(tester, 'map_card_lift_closed');
   }, skip: skipShots != null);
 
@@ -258,7 +259,7 @@ void main() {
       await _snap(tester, 'map_card_piste_drop_$w');
       await tester.tap(find.byTooltip('Close'));
       await tester.pump();
-      await tapWay(ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.lift));
+      await tapWay(ways.firstWhere((w) => w.name == 'Bettex' && w is Lift));
       await _snap(tester, 'map_card_lift_climb_$w');
     }, skip: skipShots != null);
   }
@@ -420,7 +421,7 @@ void main() {
       opens: opens,
       closes: closes,
       groomed: groomed,
-      checkedAt: SlopeClock.now().millisecondsSinceEpoch - ageMin * 60000,
+      checkedAt: DateTime.now().millisecondsSinceEpoch - ageMin * 60000,
       source: SlopeSource.resortPage,
     );
     SlopeStatus lift(String closes) => SlopeStatus(
@@ -430,7 +431,7 @@ void main() {
       area: area,
       opens: '09:00',
       closes: closes,
-      checkedAt: SlopeClock.now().millisecondsSinceEpoch - 5 * 60000,
+      checkedAt: DateTime.now().millisecondsSinceEpoch - 5 * 60000,
       source: SlopeSource.resortPage,
     );
 
@@ -501,7 +502,7 @@ void main() {
     }
 
     MapWay bettexPiste(List<MapWay> ways) => ways.firstWhere((w) => w.id == 107706609);
-    MapWay bettexLift(List<MapWay> ways) => ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.lift);
+    MapWay bettexLift(List<MapWay> ways) => ways.firstWhere((w) => w.name == 'Bettex' && w is Lift);
 
     testWidgets('a piste through the day, and a lift', (tester) async {
       final m = await open(tester);
@@ -547,7 +548,7 @@ void main() {
       const long = 'Boulevard de la Loze par les Crêtes';
       final ways = [
         for (final w in fixtureWays())
-          w.name == 'Bettex' && w.kind == MapWayKind.piste
+          w.name == 'Bettex' && w is Piste
               ? w.copyWith(name: w.id == 107706609 ? '' : long)
               : w,
       ];
@@ -690,7 +691,7 @@ void main() {
       final ways = s.app.pistes.index!.ways;
 
       // A lift's card offers the way there.
-      final lift = ways.firstWhere((w) => w.name == 'Plein Sud' && w.kind == MapWayKind.lift);
+      final lift = ways.firstWhere((w) => w.name == 'Plein Sud' && w is Lift);
       final mid = (lift.pointCount ~/ 2) * 2;
       controller.move(LatLng(lift.coords[mid], lift.coords[mid + 1]), 15);
       await tester.pump();

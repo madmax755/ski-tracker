@@ -16,6 +16,7 @@ import 'package:skitracker/ui/widgets.dart';
 import 'shots/support.dart';
 import 'support/day_fixtures.dart';
 import 'support/piste_fixture.dart';
+import 'support/app_host.dart';
 
 /// The map's point marker and its preview mode, and how the Day screen uses
 /// them.
@@ -31,7 +32,7 @@ void main() {
   }
 
   Future<void> show(WidgetTester tester, Widget home) async {
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: home));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: home)));
     await tester.pump(const Duration(milliseconds: 300));
   }
 
@@ -64,7 +65,7 @@ void main() {
     expect(find.byType(MeLayer), findsNothing);
 
     // It moves at once (no glide), and my own position is drawn as before.
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: map(LatLng(b.lat, b.lon), me: LatLng(a.lat, a.lon))));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: map(LatLng(b.lat, b.lon), me: LatLng(a.lat, a.lon)))));
     await tester.pump();
     expect((tester.getCenter(find.byType(TrackMarker)) - onScreen(LatLng(b.lat, b.lon))).distance, lessThan(1.5));
     expect(find.byType(MeLayer), findsOneWidget);

@@ -14,6 +14,7 @@ void main() {
     final ways = fixtureWays();
     expect(ways.length, greaterThan(SkiRoutes.buildNowUpTo));
     final index = PisteIndex(ways);
+    final routes = SkiRoutes();
     final port = ReceivePort();
     final built = Completer<void>();
     void listener() {
@@ -21,15 +22,15 @@ void main() {
       if (!built.isCompleted) built.complete();
     }
 
-    SkiRoutes.instance.addListener(listener);
+    routes.addListener(listener);
     addTearDown(() {
-      SkiRoutes.instance.removeListener(listener);
+      routes.removeListener(listener);
       port.close();
     });
     final sw = Stopwatch()..start();
-    expect(SkiRoutes.instance.graphFor(index), isNull);
+    expect(routes.graphFor(index), isNull);
     await built.future.timeout(const Duration(seconds: 20));
-    expect(SkiRoutes.instance.graphFor(index), isNotNull);
+    expect(routes.graphFor(index), isNotNull);
     // ignore: avoid_print
     print('graph of ${ways.length} ways in ${sw.elapsedMilliseconds} ms');
   });

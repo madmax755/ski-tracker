@@ -42,6 +42,7 @@ import 'package:skitracker/ui/widgets.dart' show SectionHeader;
 import 'shots/support.dart' show FakeDb, OfflineTiles, ShotApp;
 import 'support/day_fixtures.dart';
 import 'support/track_scenarios.dart';
+import 'support/app_host.dart';
 
 /// A tracking service whose day analysis takes as long as the test lets it.
 class _SlowTracking extends LiveTracking {
@@ -111,7 +112,7 @@ void main() {
       final service = tracking(db, settings);
       final friends = FriendsService(settings, service);
       final tiles = OfflineTiles(Directory('${dir.path}/tiles'));
-      final app = App.forTesting(settings, db, service, friends, tiles, AreaDownloader(tiles), PisteService(dir));
+      final app = useApp(App.forTesting(settings, db, service, friends, tiles, AreaDownloader(tiles), PisteService(dir)));
       await friends.init(dir);
       out = ShotApp(app, service, db, tiles);
     });
@@ -139,7 +140,7 @@ void main() {
 
   Future<void> pumpDay(WidgetTester tester, ShotApp app, DayAnalysis day) async {
     app.tracking.day = day;
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: DayScreen(key: UniqueKey(), day: day.day)));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: DayScreen(key: UniqueKey(), day: day.day))));
     await settle(tester);
   }
 
@@ -154,7 +155,7 @@ void main() {
     app.db.days = days;
     final reload = ValueNotifier(0);
     addTearDown(reload.dispose);
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: Scaffold(body: HistoryScreen(key: UniqueKey(), reload: reload))));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: Scaffold(body: HistoryScreen(key: UniqueKey(), reload: reload)))));
     await settle(tester);
     return reload;
   }
@@ -291,8 +292,8 @@ void main() {
           final run = runs.indexWhere((r) => p.t >= r.startTime && p.t <= r.endTime);
           samples.add((p.t, run < 0 ? 100 : 130 + run * 8));
         }
-        App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
-            health: HealthService(dir, backend: _Watch(samples), enabled: true));
+        useApp(App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
+            health: HealthService(dir, backend: _Watch(samples), enabled: true)));
         await pumpDay(tester, app, day);
         await tester.pump();
         expect(find.byType(HeartRateCard), findsOneWidget);
@@ -506,7 +507,7 @@ void main() {
       app.tracking.day = day;
       var historyChanged = 0;
       app.app.historyChanged.addListener(() => historyChanged++);
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(inApp(MaterialApp(
         theme: buildTheme(),
         home: Builder(
           builder: (context) => Scaffold(
@@ -519,7 +520,7 @@ void main() {
             ),
           ),
         ),
-      ));
+      )));
       await tester.tap(find.text('open'));
       await settle(tester);
       await tester.tap(find.byTooltip('More'));
@@ -558,7 +559,7 @@ void main() {
       expect(morning.stats.runCount, lessThan(whole.stats.runCount));
 
       record(app, morning);
-      await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: DayScreen(day: whole.day)));
+      await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: DayScreen(day: whole.day))));
       await settle(tester);
       expect(find.bySemanticsLabel('Recording now'), findsOneWidget);
       expect(find.byType(RunCard), findsNWidgets(morning.runs.length));
@@ -636,10 +637,10 @@ void main() {
     ]) {
       for (final style in RecapStyle.values) {
         final key = GlobalKey();
-        await tester.pumpWidget(MaterialApp(
+        await tester.pumpWidget(inApp(MaterialApp(
           theme: buildTheme(),
           home: Center(child: RepaintBoundary(key: key, child: DayRecapCard(recap: recap, format: format, style: style))),
-        ));
+        )));
         expect(tester.takeException(), isNull, reason: '$format $style');
         expect(tester.getSize(find.byType(DayRecapCard)), format.size);
         final image = await tester.runAsync(() async {

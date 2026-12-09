@@ -21,6 +21,7 @@ import 'package:skitracker/services/piste_service.dart';
 import 'package:skitracker/services/tile_cache.dart';
 
 import 'support.dart';
+import '../support/app_host.dart';
 
 const allFeatures = {
   ServerFeature.trail,
@@ -319,7 +320,7 @@ Future<FriendsShotApp> makeFriendsApp(
     final tiles = OfflineTiles(Directory(tileDir ?? '${dir.path}/tiles'));
     final pisteService = PisteService(dir);
     if (pistes) pisteService.index = resortIndex();
-    final app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pisteService);
+    final app = useApp(App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pisteService));
     if (recording) {
       tracking
         ..rec = true

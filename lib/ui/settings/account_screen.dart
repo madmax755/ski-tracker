@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/account_service.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../friends/kit.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -20,8 +20,8 @@ class AccountScreen extends StatefulWidget {
   State<AccountScreen> createState() => _AccountScreenState();
 }
 
-class _AccountScreenState extends State<AccountScreen> {
-  AccountService get _account => App.instance.account;
+class _AccountScreenState extends State<AccountScreen> with AppState<AccountScreen> {
+  AccountService get _account => app.account;
   bool _busy = false;
 
   @override
@@ -71,7 +71,7 @@ class _AccountScreenState extends State<AccountScreen> {
       appBar: AppBar(title: const Text('Account')),
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: Listenable.merge([_account, App.instance.settings]),
+          listenable: Listenable.merge([_account, app.settings]),
           builder: (context, _) => ListView(
             padding: Space.screen,
             children: _account.signedIn ? _signedIn(context) : _signedOut(context),
@@ -82,7 +82,7 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   List<Widget> _signedOut(BuildContext context) {
-    final host = _host(App.instance.settings.serverUrl);
+    final host = _host(app.settings.serverUrl);
     final notice = _account.notice;
     return [
       if (notice != null) ...[
@@ -248,7 +248,7 @@ class _SignInForm extends StatefulWidget {
   State<_SignInForm> createState() => _SignInFormState();
 }
 
-class _SignInFormState extends State<_SignInForm> {
+class _SignInFormState extends State<_SignInForm> with AppState<_SignInForm> {
   final _email = TextEditingController();
   final _code = TextEditingController();
   final _codeFocus = FocusNode();
@@ -258,7 +258,7 @@ class _SignInFormState extends State<_SignInForm> {
   bool _busy = false;
   String? _error;
 
-  AccountService get _account => App.instance.account;
+  AccountService get _account => app.account;
 
   @override
   void dispose() {

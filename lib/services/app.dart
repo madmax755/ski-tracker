@@ -52,6 +52,9 @@ class App {
   late final LiftSpeedLearner liftSpeeds =
       LiftSpeedLearner(stored: settings.liftSpeeds, save: settings.setLiftSpeeds);
 
+  /// The app's one router: its graph of the piste map and the ways found on it.
+  final SkiRoutes routes = SkiRoutes();
+
   /// Bumped when stored days change outside History (a deletion undone,
   /// something restored), so History reads its list again.
   final ValueNotifier<int> historyChanged = ValueNotifier(0);
@@ -77,11 +80,8 @@ class App {
         health = health ?? HealthService(Directory.systemTemp, backend: const NoHealthBackend()),
         strava = strava ?? StravaService(settings, launch: (_) async => false, online: false),
         account = account ?? AccountService(settings, db, online: false) {
-    instance = this;
     _followAccount();
   }
-
-  static late App instance;
 
   /// Days brought back from the account show up in History and on Track.
   void _followAccount() {
@@ -135,7 +135,6 @@ class App {
     unawaited(account.noteDeletions().then((_) => db.purgeDeleted()).then((_) {}, onError: (_) {}));
     final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus,
         ratings, health, strava, account, liftNotifier);
-    instance = app;
     app._followAccount();
     // A recording that has just stopped goes to the health store as a workout.
     bool wasRecording = tracking.isRecording;
@@ -147,7 +146,7 @@ class App {
       // And, signed in to an account, the finished day is backed up.
       if (wasRecording && !now) unawaited(account.recordingStopped());
       // The day's runs, for the pace directions reckon with.
-      if (wasRecording && !now) unawaited(rememberPace());
+      if (wasRecording && !now) unawaited(rememberPace(app));
       // And its lift rides, for how fast each lift runs.
       if (wasRecording && !now) {
         unawaited(app.liftSpeeds

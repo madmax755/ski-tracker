@@ -14,6 +14,7 @@ import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/widgets.dart';
 
 import 'shots/friends_fixture.dart';
+import 'support/app_host.dart';
 
 /// The Friends screens against a pretend server: the sync engine is the real
 /// one, so features, ages, statuses and the meet-up point arrive as they do
@@ -23,7 +24,7 @@ void main() {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: home));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: home)));
     await frames(tester);
   }
 

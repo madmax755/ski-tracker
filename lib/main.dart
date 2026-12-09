@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'services/app.dart';
 import 'services/location_sources.dart';
+import 'ui/app_scope.dart';
 import 'ui/setup/location_disclosure.dart';
 import 'ui/friends_screen.dart';
 import 'ui/history_screen.dart';
@@ -50,6 +51,14 @@ class _SkiTrackerAppState extends State<SkiTrackerApp> {
       navigatorKey: _navigator,
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      // Above the navigator, so every screen and sheet finds the app.
+      builder: (context, child) => FutureBuilder<App>(
+        future: _init,
+        builder: (context, snap) => switch (snap.data) {
+          final app? => AppScope(app: app, child: child!),
+          null => child!,
+        },
+      ),
       home: FutureBuilder<App>(
         future: _init,
         builder: (context, snap) {
@@ -88,7 +97,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, AppState<HomeShell> {
   static const _trackTab = 0;
   static const _mapTab = 1;
   static const _historyTab = 2;
@@ -104,7 +113,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// followed whichever is in front. With a recorder to hand (not in widget
   /// tests), they find the position by themselves when nothing records.
   late final DirectionsController _directions =
-      DirectionsController(positions: App.instance.tracking.link == null ? null : foregroundLocationSource);
+      DirectionsController(app, positions: app.tracking.link == null ? null : foregroundLocationSource);
 
   @override
   void initState() {
@@ -129,11 +138,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _foreground = state == AppLifecycleState.resumed;
     // Hidden or screen off: stop classifying and redrawing, just collect.
     if (state == AppLifecycleState.resumed) {
-      App.instance.tracking.setUiVisible(true);
+      app.tracking.setUiVisible(true);
       // Signed in to an account: a backup, at most every few minutes.
-      unawaited(App.instance.account.appResumed());
+      unawaited(app.account.appResumed());
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
-      App.instance.tracking.setUiVisible(false);
+      app.tracking.setUiVisible(false);
     }
     _updateVisibility();
   }
@@ -143,7 +152,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final visible = _foreground && (_index == _mapTab || _index == _friendsTab);
     if (visible != _friendsVisible) {
       _friendsVisible = visible;
-      App.instance.friends.setVisible(visible);
+      app.friends.setVisible(visible);
     }
   }
 
@@ -155,7 +164,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final tracking = App.instance.tracking;
+    final tracking = app.tracking;
     return ListenableBuilder(
       listenable: tracking,
       builder: (context, child) => PopScope(
@@ -179,7 +188,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   Widget _shell() {
-    final tracking = App.instance.tracking;
+    final tracking = app.tracking;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: appOverlayStyle,
       child: Scaffold(

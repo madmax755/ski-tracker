@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
-import '../services/app.dart';
+import 'app_scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -16,7 +16,7 @@ class LiveStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tracking = App.instance.tracking;
+    final tracking = AppScope.of(context).tracking;
     return ListenableBuilder(
       listenable: tracking,
       builder: (context, _) {

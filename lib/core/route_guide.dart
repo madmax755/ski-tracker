@@ -9,6 +9,7 @@ library;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'geo.dart';
 import 'pistes.dart';
 import 'ski_route.dart';
 
@@ -165,12 +166,6 @@ List<RouteStep> buildSteps(SkiRoute route) {
   return out;
 }
 
-double _metres(double lat1, double lon1, double lat2, double lon2) {
-  final dy = (lat2 - lat1) * 111320;
-  final dx = (lon2 - lon1) * 111320 * math.cos(lat1 * math.pi / 180);
-  return math.sqrt(dx * dx + dy * dy);
-}
-
 /// Where someone is relative to a route: how far along it and how far off.
 typedef RouteFix = ({double alongM, double offM});
 
@@ -198,7 +193,7 @@ class PlannedRoute {
       for (var i = 0; i + 1 < s.path.length; i += 2) {
         final la = s.path[i], lo = s.path[i + 1];
         if (lat.isNotEmpty && lat.last == la && lon.last == lo) continue;
-        cum.add(lat.isEmpty ? 0 : cum.last + _metres(lat.last, lon.last, la, lo));
+        cum.add(lat.isEmpty ? 0 : cum.last + groundDistanceM(lat.last, lon.last, la, lo));
         lat.add(la);
         lon.add(lo);
       }
@@ -284,12 +279,12 @@ class PlannedRoute {
   /// [minM] and [maxM] metres along.
   RouteFix locate(double lat, double lon, {double minM = 0, double maxM = double.infinity}) {
     var bestOff = double.infinity, bestAlong = 0.0;
-    if (_lat.length == 1) return (alongM: 0, offM: _metres(lat, lon, _lat[0], _lon[0]));
+    if (_lat.length == 1) return (alongM: 0, offM: groundDistanceM(lat, lon, _lat[0], _lon[0]));
     final k = math.cos(lat * math.pi / 180);
     for (var i = 0; i + 1 < _lat.length; i++) {
       if (_cum[i + 1] < minM || _cum[i] > maxM) continue;
-      final ax = (_lon[i] - lon) * 111320 * k, ay = (_lat[i] - lat) * 111320;
-      final bx = (_lon[i + 1] - lon) * 111320 * k, by = (_lat[i + 1] - lat) * 111320;
+      final ax = (_lon[i] - lon) * metresPerDegree * k, ay = (_lat[i] - lat) * metresPerDegree;
+      final bx = (_lon[i + 1] - lon) * metresPerDegree * k, by = (_lat[i + 1] - lat) * metresPerDegree;
       final dx = bx - ax, dy = by - ay;
       final l2 = dx * dx + dy * dy;
       final t = l2 == 0 ? 0.0 : (-(ax * dx + ay * dy) / l2).clamp(0.0, 1.0);
@@ -364,7 +359,7 @@ class RouteFollower {
     final step = route.stepAt(_along);
     final newStep = step != _step;
     _step = step;
-    final toEnd = _metres(lat, lon, route.toLat, route.toLon);
+    final toEnd = groundDistanceM(lat, lon, route.toLat, route.toLon);
     final arrived = toEnd <= arrivedM && (route.lengthM - _along <= 400 || step == route.steps.length - 1);
     return RouteProgress(
       step: step,

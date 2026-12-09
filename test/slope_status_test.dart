@@ -137,8 +137,8 @@ void main() {
       // Names the Les Menuires sources know at all: the fixture also holds
       // Val Thorens and the Méribel side, which are other pages.
       bool here(MapWay w) => w.name.isNotEmpty && w.coords[0] > 45.30 && w.coords[0] < 45.345 && w.coords[1] < 6.56;
-      final lifts = ways.where((w) => w.kind == MapWayKind.lift && here(w)).toList();
-      final pistes = ways.where((w) => w.kind == MapWayKind.piste && here(w)).toList();
+      final lifts = ways.where((w) => w is Lift && here(w)).toList();
+      final pistes = ways.where((w) => w is Piste && here(w)).toList();
       final liftsFound = lifts.where((w) => board.forWay(w) != null).length;
       final pistesFound = pistes.where((w) => board.forWay(w) != null).length;
       final missing = {for (final w in [...lifts, ...pistes]) if (board.forWay(w) == null) '${w.kind.name}:${w.name}'};
@@ -149,7 +149,7 @@ void main() {
     });
 
     test('a way without a name, or far from the ski area, has no status', () {
-      final w = ways.firstWhere((w) => w.kind == MapWayKind.lift && board.forWay(w) != null);
+      final w = ways.firstWhere((w) => w is Lift && board.forWay(w) != null);
       expect(board.forWay(w.copyWith(id: 1, name: '')), isNull);
       expect(
           board.forWay(w.copyWith(id: 2, coords: const [47.1, 11.6, 47.11, 11.61])),
@@ -174,7 +174,7 @@ void main() {
     });
 
     test('status is keyed by name: Croisette is open, with its hours', () {
-      final names = ways.where((w) => w.kind == MapWayKind.lift).map((w) => w.name).toSet();
+      final names = ways.whereType<Lift>().map((w) => w.name).toSet();
       final croisette = names.firstWhere((n) => slopeNameKey(n) == 'croisette', orElse: () => '');
       if (croisette.isEmpty) return; // not in this extract
       final s = board.forWay(way(croisette, MapWayKind.lift))!;

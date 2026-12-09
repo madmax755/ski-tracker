@@ -7,9 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/pistes.dart';
 import '../core/tile_math.dart';
-import '../services/app.dart';
 import '../services/offline_regions.dart';
 import '../services/piste_service.dart';
+import 'app_scope.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
 import 'ski_map.dart';
@@ -25,10 +25,10 @@ class OfflineMapsScreen extends StatefulWidget {
   State<OfflineMapsScreen> createState() => _OfflineMapsScreenState();
 }
 
-class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTickerProviderStateMixin {
+class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTickerProviderStateMixin, AppState<OfflineMapsScreen> {
   final MapController _map = MapController();
   late final MapAnimator _animator = MapAnimator(_map, this);
-  late final OfflineRegions _regions = OfflineRegions.of();
+  late final OfflineRegions _regions = OfflineRegions.of(app);
   StreamSubscription<MapEvent>? _events;
   bool _ready = false;
 
@@ -76,7 +76,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
       if (!mounted) return;
       setState(() => _sizes[r.id] = bytes);
     }
-    final total = await App.instance.tiles.usage();
+    final total = await app.tiles.usage();
     if (mounted) setState(() => _totalBytes = total.bytes);
   }
 
@@ -154,7 +154,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
     if (b == null || _searching) return;
     setState(() => _searching = true);
     try {
-      final found = await App.instance.pistes.findResorts(b.centerLat, b.centerLon);
+      final found = await app.pistes.findResorts(b.centerLat, b.centerLon);
       if (!mounted) return;
       setState(() => _resorts = found);
       if (found.isEmpty) showSnack(context, 'No named ski area within 40 km of the middle of the map.');
@@ -241,8 +241,8 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
               const SizedBox(height: Space.lg),
               Text(
                 'Map tiles are also kept as you browse; the total above counts those too. '
-                'Base map © OpenStreetMap contributors (ODbL), served by ${_host(App.instance.settings.baseTileUrl)}. '
-                'Pistes and lifts: OpenStreetMap, from ${_host(App.instance.settings.serverUrl)} where it has them, '
+                'Base map © OpenStreetMap contributors (ODbL), served by ${_host(app.settings.baseTileUrl)}. '
+                'Pistes and lifts: OpenStreetMap, from ${_host(app.settings.serverUrl)} where it has them, '
                 'else via ${PisteService.overpassHost}. '
                 'Relief: Mapzen Terrain Tiles on AWS Open Data (SRTM, EU-DEM and others).',
                 style: AppType.caption.copyWith(fontSize: 13),
@@ -315,7 +315,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
                         : noBase
                             ? 'Every piste and lift in the frame, and the relief. '
                                 'The street map underneath is not part of the download: the usage policy of '
-                                '${_host(App.instance.settings.baseTileUrl)} does not allow saving areas. '
+                                '${_host(app.settings.baseTileUrl)} does not allow saving areas. '
                                 'The parts of it you look at while online are kept.'
                             // What a skier decides on: how much, and how sharp.
                             : 'The map, the relief, and every piste and lift in the frame. Pistes and lifts stay sharp '
@@ -438,7 +438,7 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
   }
 
   Widget _regionTile(OfflineRegion r) {
-    final counts = App.instance.pistes.countsOf(r.id);
+    final counts = app.pistes.countsOf(r.id);
     final size = _sizes[r.id];
     final active = _regions.activeId == r.id;
     final facts = [
