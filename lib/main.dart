@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:material_ui/material_ui.dart';
@@ -137,6 +139,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver, AppS
     // Hidden or screen off: stop classifying and redrawing, just collect.
     if (state == AppLifecycleState.resumed) {
       app.tracking.setUiVisible(true);
+      // Signed in to an account: a backup, at most every few minutes.
+      unawaited(app.account.appResumed());
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       app.tracking.setUiVisible(false);
     }

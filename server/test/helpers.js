@@ -55,7 +55,24 @@ async function startApp(overrides = {}, createApp = current.createApp) {
     return { status: res.status, json, text, headers: res.headers };
   }
 
-  return { app, clock, base, call, dataDir };
+  /**
+   * A request whose body, answer or both are bytes rather than JSON (a
+   * backed-up day). [bytes] is sent as it is. Returns {status, json, body
+   * (a Buffer), headers}.
+   */
+  async function callBytes(method, urlPath, { bytes, token, ip, type = 'application/gzip' } = {}) {
+    const headers = {};
+    if (bytes !== undefined) headers['content-type'] = type;
+    if (token) headers.authorization = `Bearer ${token}`;
+    if (ip) headers['x-real-ip'] = ip;
+    const res = await fetch(base + urlPath, { method, headers, body: bytes });
+    const body = Buffer.from(await res.arrayBuffer());
+    let json = null;
+    try { json = JSON.parse(body.toString('utf8')); } catch (_) { /* not JSON */ }
+    return { status: res.status, json, body, headers: res.headers };
+  }
+
+  return { app, clock, base, call, callBytes, dataDir };
 }
 
 function pos(t, extra = {}) {

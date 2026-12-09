@@ -1,4 +1,6 @@
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
@@ -219,6 +221,8 @@ class _ImportSheetState extends State<ImportSheet> with AppState<ImportSheet> {
     } catch (_) {
       // The days are stored; the log line and the refresh are extras.
     }
+    // Signed in to an account, the new days are backed up like any other.
+    unawaited(app.account.daysChanged());
     widget.onImported?.call();
     if (mounted) setState(() => _stage = _Stage.done);
   }

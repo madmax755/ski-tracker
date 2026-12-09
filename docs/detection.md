@@ -197,4 +197,6 @@ on the second day) is gondola descent that used to be counted as skiing.
 - **Garbage positions** are only bounded, not removed: a burst of jumping positions longer than
   a minute, or one where the altitude jumps along with the position, still produces a high speed
   (one test day reads 151 km/h instead of 252), and its bogus vertical stays in the totals.
-- **Barometric pressure** is recorded but not used yet.
+- **Barometric pressure** is used only where the fixes carry it. There the altitude that step 2
+  smooths is the barometer's, held to GPS (`lib/core/fused_altitude.dart`, `analysisVersion` 4). A
+  recording without pressure is classified from GPS altitude alone.

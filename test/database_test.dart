@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:skitracker/core/analysis_version.dart';
 import 'package:skitracker/core/format.dart';
+import 'package:skitracker/core/gnss_fix.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/data/database.dart';
@@ -524,6 +525,359 @@ void main() {
     });
   });
 
+  group('upgrade from version 4', () {
+    const tables = ['sessions', 'points', 'day_summaries', 'events', 'deleted', 'deleted_sessions', 'deleted_points'];
+
+    Future<Map<String, List<Map<String, Object?>>>> everything(Database db) async => {
+          for (final t in tables) t: await db.rawQuery('SELECT * FROM $t ORDER BY rowid'),
+        };
+
+    /// Version 4 as the build before this one left it: the statements of its
+    /// upgrade, word for word, on top of version 1, with a day in the
+    /// recently deleted tables and a line in the log.
+    Future<void> writeV4() async {
+      await writeV1();
+      final v4 = await factory.openDatabase(path);
+      await v4.execute('ALTER TABLE points ADD COLUMN pressure REAL NOT NULL DEFAULT -1');
+      await v4.execute('ALTER TABLE day_summaries ADD COLUMN analysis_version INTEGER NOT NULL DEFAULT 0');
+      await v4.execute('''
+        CREATE TABLE IF NOT EXISTS events(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          t INTEGER NOT NULL,
+          src TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          msg TEXT NOT NULL
+        )''');
+      await v4.execute('ALTER TABLE sessions ADD COLUMN alt_offset REAL');
+      await v4.execute('''
+        CREATE TABLE IF NOT EXISTS deleted(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          deleted_at INTEGER NOT NULL,
+          whole_day INTEGER NOT NULL,
+          day INTEGER NOT NULL,
+          first_t INTEGER NOT NULL,
+          last_t INTEGER NOT NULL,
+          point_count INTEGER NOT NULL
+        )''');
+      await v4.execute('''
+        CREATE TABLE IF NOT EXISTS deleted_sessions(
+          deletion_id INTEGER NOT NULL,
+          id INTEGER NOT NULL,
+          started_at INTEGER NOT NULL,
+          ended_at INTEGER,
+          alt_offset REAL
+        )''');
+      await v4.execute('''
+        CREATE TABLE IF NOT EXISTS deleted_points(
+          deletion_id INTEGER NOT NULL,
+          id INTEGER NOT NULL,
+          session_id INTEGER NOT NULL,
+          day INTEGER NOT NULL,
+          t INTEGER NOT NULL,
+          lat REAL NOT NULL,
+          lon REAL NOT NULL,
+          alt REAL NOT NULL,
+          speed REAL NOT NULL,
+          accuracy REAL NOT NULL,
+          heading REAL NOT NULL,
+          pressure REAL NOT NULL
+        )''');
+      await v4.execute('CREATE INDEX IF NOT EXISTS idx_deleted_points ON deleted_points(deletion_id)');
+      await v4.update('sessions', {'alt_offset': 51.3}, where: 'id = 2');
+      await v4.update('points', {'pressure': 742.25}, where: 'session_id = 2');
+      await v4.insert('events', {'t': 1, 'src': 'service', 'kind': 'rec-start', 'msg': 'from v4'});
+      await v4.setVersion(4);
+      await v4.close();
+      // Day 1 deleted by that build, still restorable.
+      final old = await factory.openDatabase(path);
+      await old.transaction((txn) async {
+        final id = await txn.insert('deleted', {
+          'deleted_at': 5,
+          'whole_day': 1,
+          'day': dayKey(day1),
+          'first_t': day1.millisecondsSinceEpoch,
+          'last_t': day1.millisecondsSinceEpoch + 499000,
+          'point_count': 500,
+        });
+        await txn.rawInsert(
+            'INSERT INTO deleted_points SELECT ?, id, session_id, day, t, lat, lon, alt, speed, accuracy, heading, pressure '
+            'FROM points WHERE day = ?',
+            [id, dayKey(day1)]);
+        await txn.rawInsert(
+            'INSERT INTO deleted_sessions SELECT ?, id, started_at, ended_at, alt_offset FROM sessions WHERE id = 1', [id]);
+        await txn.delete('points', where: 'day = ?', whereArgs: [dayKey(day1)]);
+        await txn.delete('sessions', where: 'id = 1');
+      });
+      await old.close();
+    }
+
+    test('keeps every row of every table and adds the empty table of raw GPS fixes', () async {
+      await writeV4();
+      final raw = await factory.openDatabase(path);
+      expect(await raw.getVersion(), 4);
+      final before = await everything(raw);
+      final schema = await raw.rawQuery("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name");
+      await raw.close();
+      expect(before['points'], hasLength(500));
+      expect(before['deleted_points'], hasLength(500));
+
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      expect(await db.db.getVersion(), 5);
+      expect(AppDatabase.schemaVersion, 5);
+      expect(await everything(db.db), before);
+      // What was there is defined exactly as it was; only the new table and its index are added.
+      final after = await db.db.rawQuery("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name");
+      expect(after.where((r) => !(r['name'] as String).contains('gnss_fixes')).toList(), schema);
+      expect(after.map((r) => r['name']).where((n) => (n as String).contains('gnss_fixes')), ['gnss_fixes', 'idx_gnss_fixes']);
+      expect(await db.db.query('gnss_fixes'), isEmpty);
+      expect((await db.db.rawQuery('PRAGMA integrity_check')).single.values.single, 'ok');
+      expect((await db.db.rawQuery('PRAGMA journal_mode')).single.values.single, 'wal');
+
+      // The open recording carries on, now with raw fixes beside it; the
+      // deleted day still comes back.
+      final active = (await db.activeSession())!;
+      expect(active.id, 3);
+      await db.insertGnssFix(
+          3, GnssFix(source: GnssSource.gps, t: day2.millisecondsSinceEpoch, receivedAt: day2.millisecondsSinceEpoch, lat: 45, lon: 6));
+      expect(await db.gnssFixCount(dayKey(day2)), 1);
+      expect(await db.restoreDeleted(1), [dayKey(day1)]);
+      expect((await db.tracksForDay(dayKey(day1))).single.points, hasLength(500));
+      await db.close();
+    });
+
+    test('running the upgrade a second time is harmless', () async {
+      // The app and the recording service each open the file, and the one
+      // that read the old version just before the other raised it runs the
+      // same steps again; so does a return from the build before.
+      await writeV4();
+      var db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      await db.insertGnssFix(3, const GnssFix(source: GnssSource.gps, t: 7, receivedAt: 8, lat: 45, lon: 6, alt: 2412.5));
+      final before = await everything(db.db);
+      await db.close();
+      final old = await factory.openDatabase(path, options: OpenDatabaseOptions(version: 4));
+      expect(await old.getVersion(), 4);
+      await old.close();
+      db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      expect(await db.db.getVersion(), 5);
+      expect(await everything(db.db), before);
+      expect((await db.db.query('gnss_fixes')).single['alt'], 2412.5);
+      await db.close();
+    });
+  });
+
+  group('raw GPS fixes', () {
+    TrackPoint at(DateTime t) =>
+        TrackPoint(t: t.millisecondsSinceEpoch, lat: 45.3, lon: 6.5, alt: 2000, speed: 5, accuracy: 5, heading: 0);
+
+    GnssFix gps(DateTime t, {double? alt = 2051.25}) => GnssFix(
+          source: GnssSource.gps,
+          t: t.millisecondsSinceEpoch - 20,
+          receivedAt: t.millisecondsSinceEpoch,
+          lat: 45.3,
+          lon: 6.5,
+          alt: alt,
+          accuracy: 3.8,
+          provider: 'gps',
+        );
+
+    /// A finished recording of [minutes] with a point and a raw fix a minute.
+    Future<int> record(AppDatabase db, DateTime start, int minutes, {bool points = true}) async {
+      final id = await db.createSession(start.millisecondsSinceEpoch);
+      for (int i = 0; i <= minutes; i++) {
+        final t = start.add(Duration(minutes: i));
+        if (points) await db.insertPoint(id, at(t));
+        await db.insertGnssFix(id, gps(t));
+      }
+      await db.endSession(id, start.add(Duration(minutes: minutes)).millisecondsSinceEpoch);
+      return id;
+    }
+
+    Future<int> rows(AppDatabase db) async => (await db.db.rawQuery('SELECT COUNT(*) AS n FROM gnss_fixes')).first['n'] as int;
+
+    test('every field comes back as it went in, and what was not reported stays unknown', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final t = DateTime(2026, 12, 10, 9, 30);
+      final sid = await db.createSession(t.millisecondsSinceEpoch);
+      await db.insertPoint(sid, at(t));
+      final full = GnssFix(
+        source: GnssSource.gps,
+        t: t.millisecondsSinceEpoch - 35,
+        receivedAt: t.millisecondsSinceEpoch,
+        lat: 45.3212345678,
+        lon: 6.5398765432,
+        alt: 2412.337890625,
+        accuracy: 3.79,
+        verticalAccuracy: 5.5,
+        speed: 12.25,
+        speedAccuracy: 0.4,
+        bearing: 181.5,
+        bearingAccuracy: 2.5,
+        mslAlt: 2361.1,
+        mslAccuracy: 5.6,
+        satellites: 23,
+        cn0Mean: 31,
+        cn0Max: 44,
+        elapsedMs: 123456789,
+        provider: 'gps',
+      );
+      await db.insertGnssFix(sid, full);
+      await db.insertGnssFix(
+          sid,
+          GnssFix(
+              source: GnssSource.fused,
+              t: t.millisecondsSinceEpoch + 1000,
+              receivedAt: t.millisecondsSinceEpoch + 1100,
+              lat: 45.33,
+              lon: 6.54));
+      final back = await db.gnssFixesForDay(dayKey(t));
+      expect(back.map((r) => r.sessionId), [sid, sid]);
+      final a = back[0].fix, b = back[1].fix;
+      expect([
+        a.source, a.t, a.receivedAt, a.lat, a.lon, a.alt, a.accuracy, a.verticalAccuracy, a.speed, a.speedAccuracy, //
+        a.bearing, a.bearingAccuracy, a.mslAlt, a.mslAccuracy, a.satellites, a.cn0Mean, a.cn0Max, a.elapsedMs, a.provider,
+      ], [
+        'gps', full.t, full.receivedAt, 45.3212345678, 6.5398765432, 2412.337890625, 3.79, 5.5, 12.25, 0.4, //
+        181.5, 2.5, 2361.1, 5.6, 23, 31, 44, 123456789, 'gps',
+      ]);
+      expect([
+        b.source, b.alt, b.accuracy, b.verticalAccuracy, b.speed, b.speedAccuracy, b.bearing, b.bearingAccuracy, //
+        b.mslAlt, b.mslAccuracy, b.satellites, b.cn0Mean, b.cn0Max, b.elapsedMs, b.provider,
+      ], ['fused', ...List<Object?>.filled(14, null)]);
+      // Unknown is NULL in the file, never 0.
+      final stored = (await db.db.query('gnss_fixes', orderBy: 'id')).last;
+      expect(stored['alt'], isNull);
+      expect(stored['v_accuracy'], isNull);
+      expect(stored['day'], dayKey(t));
+      // Only the receiver's own fixes are counted as raw.
+      expect(await db.gnssFixCount(dayKey(t)), 1);
+      expect(await db.gnssFixCount(dayKey(t), source: GnssSource.fused), 1);
+      expect(await db.gnssFixCount(20261211), 0);
+      expect((await db.sessionSummaries()).single.rawFixes, 1);
+      // Nothing of it reaches the recording or its GPX.
+      expect(await db.pointsForSession(sid), hasLength(1));
+      expect((await db.tracksForDay(dayKey(t))).single.points, hasLength(1));
+      await db.close();
+    });
+
+    test('the service writes them while the app reads, through two connections', () async {
+      final app = AppDatabase();
+      await app.open(factory: factory, path: path);
+      final service = await factory.openDatabase(path, options: OpenDatabaseOptions(singleInstance: false));
+      final t = DateTime(2026, 12, 10, 9);
+      final sid = await app.createSession(t.millisecondsSinceEpoch);
+      await app.insertPoint(sid, at(t));
+      for (int i = 0; i < 40; i++) {
+        await service.insert('gnss_fixes', {
+          'session_id': sid,
+          'day': dayKey(t),
+          'source': 'gps',
+          't': t.millisecondsSinceEpoch + i * 1000,
+          'received_at': t.millisecondsSinceEpoch + i * 1000,
+          'lat': 45.3,
+          'lon': 6.5,
+        });
+        if (i % 10 == 0) expect(await app.gnssFixCount(dayKey(t)), i + 1);
+      }
+      expect(await app.gnssFixesForDay(dayKey(t)), hasLength(40));
+      await service.close();
+      await app.close();
+    });
+
+    test('a deleted recording keeps them while it can be restored, and takes them along when it goes for good', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final day = DateTime(2026, 12, 10);
+      final morning = await record(db, day.add(const Duration(hours: 9)), 10);
+      final stray = await record(db, day.add(const Duration(hours: 13)), 4);
+      expect(await db.gnssFixCount(dayKey(day)), 16);
+
+      // Deleted: out of sight (the day's comparison is of what the day still has)...
+      final deletion = (await db.deleteSession(stray))!;
+      expect(await db.gnssFixCount(dayKey(day)), 11);
+      expect((await db.gnssFixesForDay(dayKey(day))).map((r) => r.sessionId).toSet(), {morning});
+      // ...and back with it.
+      await db.restoreDeleted(deletion);
+      expect(await db.gnssFixCount(dayKey(day)), 16);
+      expect(await rows(db), 16);
+
+      // Deleted for good at once: gone, the other recording's untouched.
+      await db.forgetDeleted((await db.deleteSession(stray))!);
+      expect(await rows(db), 11);
+      expect(await db.gnssFixCount(dayKey(day)), 11);
+
+      // A whole day, purged when its thirty days are over.
+      final t0 = day.add(const Duration(days: 1)).millisecondsSinceEpoch;
+      await db.deleteDay(dayKey(day), now: t0);
+      expect(await db.gnssFixCount(dayKey(day)), 0);
+      expect(await rows(db), 11);
+      expect(await db.purgeDeleted(now: t0 + const Duration(days: 29).inMilliseconds), 0);
+      expect(await rows(db), 11);
+      expect(await db.purgeDeleted(now: t0 + const Duration(days: 31).inMilliseconds), 1);
+      expect(await rows(db), 0);
+      await db.close();
+    });
+
+    test('purging one day leaves the raw fixes of the days that are still there', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      // One recording past midnight: its first day is deleted, its second kept.
+      final late = await record(db, DateTime(2026, 12, 9, 23, 50), 20);
+      final kept = await record(db, DateTime(2026, 12, 10, 9), 5);
+      final deletion = (await db.deleteDay(20261209))!;
+      await db.forgetDeleted(deletion);
+      expect((await db.db.rawQuery('SELECT DISTINCT day FROM gnss_fixes ORDER BY day')).map((r) => r['day']), [20261210]);
+      expect((await db.gnssFixesForDay(20261210)).map((r) => r.sessionId).toSet(), {late, kept});
+      expect(await db.gnssFixCount(20261210), 11 + 6);
+      await db.close();
+    });
+
+    test('a recording without a single stored point takes its raw fixes with it', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final empty = await record(db, DateTime(2026, 12, 10, 9), 3, points: false);
+      final other = await record(db, DateTime(2026, 12, 10, 11), 3);
+      expect(await rows(db), 8);
+      expect(await db.deleteSession(empty), isNull);
+      expect(await rows(db), 4);
+      expect((await db.gnssFixesForDay(20261210)).map((r) => r.sessionId).toSet(), {other});
+      await db.close();
+    });
+
+    test('they are kept for thirty days and then go, whatever happened to the day', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final old = DateTime(2026, 11, 1, 10), recent = DateTime(2026, 12, 9, 10);
+      await record(db, old, 5);
+      await record(db, recent, 5);
+      final points = await db.db.query('points', orderBy: 'id');
+      final now = DateTime(2026, 12, 10, 8).millisecondsSinceEpoch;
+      expect(await db.pruneGnssFixes(now: now), 6);
+      expect(await db.gnssFixCount(dayKey(old)), 0);
+      expect(await db.gnssFixCount(dayKey(recent)), 6);
+      expect(await db.pruneGnssFixes(now: now), 0);
+      // The recordings themselves are never touched by this.
+      expect(await db.db.query('points', orderBy: 'id'), points);
+      expect(await db.db.query('sessions'), hasLength(2));
+      expect(AppDatabase.keepGnssFixes, const Duration(days: 30));
+      await db.close();
+    });
+
+    test('the altitude correction of a day\'s recordings is at hand for the comparison', () async {
+      final db = AppDatabase();
+      await db.open(factory: factory, path: path);
+      final a = await record(db, DateTime(2026, 12, 10, 9), 1);
+      final b = await record(db, DateTime(2026, 12, 10, 11), 1);
+      await record(db, DateTime(2026, 12, 11, 9), 1);
+      await db.setSessionAltOffset(a, 51.2);
+      expect(await db.altOffsetsForDay(20261210), {a: 51.2, b: null});
+      await db.close();
+    });
+  });
+
   group('fresh install', () {
     test('has the same schema as an upgraded database', () async {
       await writeV1();
@@ -531,7 +885,9 @@ void main() {
       await upgraded.open(factory: factory, path: path);
       final fresh = AppDatabase();
       await fresh.open(factory: factory, path: p.join(dir.path, 'fresh.db'));
-      for (final table in ['sessions', 'points', 'day_summaries', 'events', 'deleted', 'deleted_sessions', 'deleted_points']) {
+      for (final table in [
+        'sessions', 'points', 'day_summaries', 'events', 'deleted', 'deleted_sessions', 'deleted_points', 'gnss_fixes', //
+      ]) {
         expect(await fresh.db.rawQuery('PRAGMA table_info($table)'), await upgraded.db.rawQuery('PRAGMA table_info($table)'),
             reason: table);
       }

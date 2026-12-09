@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skitracker/core/friends/models.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
+import 'package:skitracker/services/account_service.dart';
 import 'package:skitracker/services/app.dart';
 import 'package:skitracker/services/friends_service.dart';
 import 'package:skitracker/services/piste_service.dart';
@@ -57,6 +58,7 @@ Future<TestApp> makeTestApp(
   AppDatabase? db,
   GroupCredentials? group,
   StravaService Function(AppSettings settings)? strava,
+  AccountService Function(AppSettings settings, AppDatabase db)? account,
   bool notificationsAllowed = true,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
@@ -71,11 +73,12 @@ Future<TestApp> makeTestApp(
     final friends = SpyFriends(settings, tracking);
     final tiles = TileStore(Directory('${dir.path}/tiles'));
     app = useApp(App.forTesting(settings, database, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
-        strava: strava?.call(settings), liftNotifier: FakeLiftNotifier(permitted: notificationsAllowed)));
+        strava: strava?.call(settings), account: account?.call(settings, database), liftNotifier: FakeLiftNotifier(permitted: notificationsAllowed)));
     await friends.init(dir);
   });
   addTearDown(() {
     app.friends.dispose();
+    app.account.dispose();
     dir.deleteSync(recursive: true);
   });
   return TestApp(app, dir);

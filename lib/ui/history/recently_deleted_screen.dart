@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -60,6 +62,7 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen> with AppS
     setState(() => _restoring = r.id);
     try {
       final days = await app.db.restoreDeleted(r.id);
+      unawaited(app.account.daysChanged());
       await tracking.reloadToday();
       app.historyChanged.value++;
       if (!mounted) return;
@@ -81,6 +84,8 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen> with AppS
         destructive: true);
     if (!ok || !mounted) return;
     try {
+      // A backed-up day is deleted from the account too: remembered first.
+      await app.account.noteDeletions();
       await app.db.forgetDeleted(r.id);
       await _load();
     } catch (e) {

@@ -7,6 +7,7 @@ import '../services/permissions.dart';
 import 'app_scope.dart';
 import 'onboarding/onboarding_screen.dart';
 import 'settings/about.dart';
+import 'settings/account_row.dart';
 import 'settings/advanced_screen.dart';
 import 'settings/altitude.dart';
 import 'settings/haptics_setting.dart';
@@ -332,7 +333,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     subtitleLines: 6,
                     leading: const Icon(Icons.downhill_skiing),
                     title: appDisplayName,
-                    subtitle: [if (_version != null) 'Version $_version', 'No account, no adverts'].join(' · '),
+                    subtitle: [if (_version != null) 'Version $_version', 'No account needed, no adverts'].join(' · '),
                   ),
                   ListRow(
                     subtitleLines: 6,
@@ -347,7 +348,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                     leading: const Icon(Icons.outbox_outlined),
                     title: 'What leaves this phone',
                     subtitle: 'Every server the app talks to, and what it tells them',
-                    onTap: () => showDataFlowsSheet(context, s),
+                    onTap: () => showDataFlowsSheet(context, s, accounts: app.account.available),
                   ),
                   ListRow(
                     subtitleLines: 6,
@@ -467,6 +468,23 @@ class _DataSectionState extends State<_DataSection> with AppState<_DataSection> 
   String? _busy;
   String? _exportProgress;
 
+  @override
+  void initState() {
+    super.initState();
+    // Whether the app's server has accounts: asked once, and again when the
+    // server set in Advanced changes.
+    app.settings.addListener(_checkAccounts);
+    _checkAccounts();
+  }
+
+  @override
+  void dispose() {
+    app.settings.removeListener(_checkAccounts);
+    super.dispose();
+  }
+
+  void _checkAccounts() => app.account.check();
+
   Future<void> _share(ExportFile f, {required String mimeType, required String subject}) async {
     final box = context.findRenderObject() as RenderBox?;
     await SharePlus.instance.share(ShareParams(
@@ -526,11 +544,24 @@ class _DataSectionState extends State<_DataSection> with AppState<_DataSection> 
 
   @override
   Widget build(BuildContext context) {
+    final account = app.account;
+    return ListenableBuilder(listenable: account, builder: (context, _) => _group(account.available, account.signedIn));
+  }
+
+  /// [accounts]: the server offers them, so the Account row is shown.
+  Widget _group(bool accounts, bool signedIn) {
     return SettingsGroup(
       title: 'YOUR DATA',
-      footnote: 'Your days are kept only on this phone. Export them now and then, so a lost or broken phone '
-          'does not take the trip with it.',
+      footnote: signedIn
+          ? 'Your days are on this phone and, backed up, on the app\'s server. An export is a copy of your own: '
+              'one zip to keep wherever you like.'
+          : accounts
+              ? 'Your days are kept only on this phone. Sign in to an account to back them up, or export them '
+                  'now and then, so a lost or broken phone does not take the trip with it.'
+              : 'Your days are kept only on this phone. Export them now and then, so a lost or broken phone '
+                  'does not take the trip with it.',
       children: [
+        if (accounts) const AccountRow(),
         ListRow(
           subtitleLines: 6,
           leading: _busy == 'export' ? const RowSpinner() : const Icon(Icons.archive_outlined),

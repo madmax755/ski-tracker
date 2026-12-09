@@ -43,7 +43,7 @@ class DayScreen extends StatefulWidget {
   State<DayScreen> createState() => _DayScreenState();
 }
 
-enum _Menu { strava, shareGpx, saveGpx, recordings, delete }
+enum _Menu { strava, shareGpx, saveGpx, compareGps, recordings, delete }
 
 class _DayScreenState extends State<DayScreen> with AppState<DayScreen> {
   final MapController _map = MapController();
@@ -73,6 +73,10 @@ class _DayScreenState extends State<DayScreen> with AppState<DayScreen> {
   bool _live = false;
   bool _exporting = false;
 
+  /// Whether raw GPS fixes are kept beside this day (Android), so that the
+  /// comparison with the fused ones can be exported.
+  bool _hasRawGps = false;
+
   TrackingService get _tracking => app.tracking;
 
   @override
@@ -101,6 +105,16 @@ class _DayScreenState extends State<DayScreen> with AppState<DayScreen> {
   Future<void> _load() async {
     final a = await _tracking.analyseDay(widget.day);
     if (mounted) _apply(a);
+    unawaited(_lookForRawGps());
+  }
+
+  Future<void> _lookForRawGps() async {
+    try {
+      final has = await app.db.gnssFixCount(widget.day) > 0;
+      if (mounted && has != _hasRawGps) setState(() => _hasRawGps = has);
+    } catch (_) {
+      // Without it the menu simply does not offer the comparison.
+    }
   }
 
   /// While today is being recorded the day grows under the reader's eyes.
@@ -253,6 +267,33 @@ class _DayScreenState extends State<DayScreen> with AppState<DayScreen> {
     }
   }
 
+  /// The day's GPX, the raw GPS fixes kept beside it and the diagnostics, as
+  /// one zip for the share sheet.
+  Future<void> _exportGpsComparison() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final f = await writeGpsComparisonArchive(
+        db: app.db,
+        dir: await getTemporaryDirectory(),
+        day: widget.day,
+        diagnostics: await appDiagnosticsText(app),
+      );
+      if (!mounted) return;
+      final box = _menuKey.currentContext?.findRenderObject() as RenderBox?;
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile(f.file.path, mimeType: 'application/zip', name: f.name)],
+        subject: 'GPS comparison $_title',
+        // iPad needs an anchor for the share popover.
+        sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      ));
+    } catch (e) {
+      if (mounted) showSnack(context, 'Could not export: $e');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   Future<void> _delete() async {
     if (_isLive) {
       showSnack(context, 'Stop recording before deleting today.');
@@ -268,6 +309,7 @@ class _DayScreenState extends State<DayScreen> with AppState<DayScreen> {
     // The snack bar outlives this screen: it is shown on History.
     final messenger = ScaffoldMessenger.of(context);
     final deletion = await app.db.deleteDay(widget.day);
+    unawaited(app.account.daysChanged());
     await app.tracking.reloadToday();
     if (mounted) Navigator.of(context).pop();
     if (deletion == null) return;
@@ -281,6 +323,7 @@ class _DayScreenState extends State<DayScreen> with AppState<DayScreen> {
         label: 'Undo',
         onPressed: () async {
           await app.db.restoreDeleted(deletion);
+          unawaited(app.account.daysChanged());
           await app.tracking.reloadToday();
           app.historyChanged.value++;
         },
@@ -337,10 +380,13 @@ class _DayScreenState extends State<DayScreen> with AppState<DayScreen> {
             key: _menuKey,
             tooltip: 'More',
             enabled: a != null,
+            // Today's are still arriving: look again each time.
+            onOpened: () => unawaited(_lookForRawGps()),
             onSelected: (v) => switch (v) {
               _Menu.strava => _sendToStrava(),
               _Menu.shareGpx => _shareGpx(),
               _Menu.saveGpx => _saveGpx(),
+              _Menu.compareGps => _exportGpsComparison(),
               _Menu.recordings => _recordings(),
               _Menu.delete => _delete(),
             },
@@ -349,6 +395,7 @@ class _DayScreenState extends State<DayScreen> with AppState<DayScreen> {
                 _menuItem(_Menu.strava, Icons.upload_outlined, 'Send to Strava'),
                 _menuItem(_Menu.shareGpx, Icons.route_outlined, 'Share GPX file'),
                 _menuItem(_Menu.saveGpx, Icons.save_alt, 'Save GPX to a file…'),
+                if (_hasRawGps) _menuItem(_Menu.compareGps, Icons.satellite_alt_outlined, 'Export GPS comparison'),
                 const PopupMenuDivider(),
               ],
               _menuItem(_Menu.recordings, Icons.fiber_manual_record_outlined, 'Recordings'),

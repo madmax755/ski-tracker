@@ -4,8 +4,8 @@ A free, private ski-day tracker for Android and iOS, built with Flutter. It reco
 with the screen off, works out by itself which parts were lifts and which were runs, shows the track
 on a piste map it draws itself, and lets a group of friends see each other on that map.
 
-Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-location server in
-`server/`.
+Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a small server for friend groups and
+optional accounts in `server/`.
 
 ## Features
 
@@ -49,39 +49,52 @@ Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-lo
   some. One tap once a Strava account is connected in Settings (needs the server's optional Strava
   set-up, server/README.md); otherwise a ready file for strava.com/upload/select.
 - **Your data:** GPX export per day, **Export all days** as one zip, and **Share diagnostics**, a
-  text log of what the recorder did. Settings → About → *What leaves this phone* lists every server
-  the app talks to and what each request tells it.
+  text log of what the recorder did. Recorded days stay on the phone unless you export them, send
+  one to Strava or sign in to an account. Settings → About → *What leaves this phone* lists every
+  server the app talks to and what each request tells it.
+- **Optional account and backup:** nothing needs an account. Signing in (an email address and a
+  six-digit code sent to it, no password) backs each finished ski day up to the server, and a new
+  or reinstalled phone that signs in gets the days back. Only on a server that has accounts
+  switched on. See [Accounts and backup](#accounts-and-backup).
+- **Raw GPS as well (Android):** beside each recording the app keeps the satellite receiver's own
+  fixes (Android's GPS provider, one a second) and the fused fixes exactly as they were delivered,
+  for 30 days. A day's menu → **Export GPS comparison** shares one zip: the day's GPX, both
+  sources as CSV and the diagnostics. Nothing uses them yet; they are there to find out which
+  source to trust on which phone. Switch: Settings → Advanced → *Record raw GPS as well*.
 - A first-run introduction (never shown to an existing install) and a background-recording
   checklist with steps for the phone in hand (OnePlus/Oppo/Realme, Xiaomi, Samsung, Huawei/Honor,
   generic Android, iPhone).
-- Dark, high-contrast UI with big numbers. Everything except friends, the forecast and fetching new
-  map data works with no signal at all.
+- Dark, high-contrast UI with big numbers. Everything except friends, the forecast, the optional
+  backup and fetching new map data works with no signal at all.
 
 ## Install
 
-The easy way to get a build is the latest **GitHub Release** of this repo (also reachable from the
-GitHub mobile app: repo → *Releases*). Each release has four files:
+Builds are published as **GitHub Releases** of this repo (also reachable from the GitHub mobile app:
+repo → *Releases*). Since v1.2.3 (9 Dec 2026) a release has these files:
 
 | File | For |
 | --- | --- |
-| `ski-tracker-X.Y.Z-arm64.apk` | **Your Android phone (OnePlus 15 and any other 64-bit ARM phone).** Use this one. |
-| `ski-tracker-X.Y.Z-universal.apk` | Any Android device, including old 32-bit or x86 ones. Larger. |
-| `ski-tracker-X.Y.Z-ios-unsigned.ipa` | iPhone, after re-signing (below). |
 | `ski-tracker-X.Y.Z.aab` | Google Play only (an app bundle; it cannot be installed directly). See [Google Play internal testing](#google-play-internal-testing). |
+| `ski-tracker-X.Y.Z-ios-unsigned.ipa` | iPhone, after re-signing (below). Added by the iOS release workflow when it runs for the release. |
 
-Both APKs and the AAB are signed with the release key. Every build on `main` also leaves the same
-files as workflow artifacts (*Actions* → the run → *Artifacts*).
+No APKs are built any more: on Android the app is installed from Google Play, where CI uploads each
+release to the internal testing track. The AAB is signed with the release key. A Build run also
+leaves the signed AAB as a workflow artifact (*Actions* → the run → *Artifacts*). Releases up to
+v1.2.2 also carry `ski-tracker-X.Y.Z-arm64.apk` and `ski-tracker-X.Y.Z-universal.apk`, signed with
+the same key.
 
 ### Android (OnePlus and others)
 
-1. Download `ski-tracker-X.Y.Z-arm64.apk` from the Release on the phone and open it; allow "install
-   unknown apps" for the browser or file manager you used. Updating: install over the existing app.
-   **Always update with the arm64 APK, not the universal one**: Flutter's split-per-abi build
-   numbers the arm64 versionCode as `2 × 1000 + build` (1.0.3 is 12003, 1.0.4 is 12004) while
-   the universal APK is just `build` (10003 / 10004), so Android sees the universal APK as older
-   than the arm64 one already installed and refuses it. If Android refuses the update for another reason the APK was signed with a different
-   key; **do not uninstall** (that deletes the recorded days), use an APK signed with the original
-   key instead.
+1. Install Fall Line from Google Play; updates come from there. A phone that still has an APK from
+   a Release up to v1.2.2 cannot be updated from Play: Google signs what Play delivers with its own
+   key (see [Google Play internal testing](#google-play-internal-testing)), so the APK has to be
+   uninstalled first, and **uninstalling deletes the recorded days**. Run **Settings → Export all
+   days** before that and bring the days back afterwards with **Import GPX**. An APK you build
+   yourself (see [Build and test](#build-and-test)) installs over an existing one only if it is
+   signed with the same key, and an arm64 APK must be updated with an arm64 one, not the universal
+   one: Flutter's split-per-abi build numbers the arm64 versionCode as `2 × 1000 + build` (1.0.3 is
+   12003, 1.0.4 is 12004) while the universal APK is just `build` (10003 / 10004), so Android sees
+   the universal APK as older than the arm64 one already installed and refuses it.
 2. Open Fall Line. A new install walks through a short introduction; an existing one goes
    straight to the Track screen.
 3. Open **Settings → Background recording** and work through the checklist until it says
@@ -93,9 +106,10 @@ files as workflow artifacts (*Actions* → the run → *Artifacts*).
    **Force stop** ends it, and extreme power-saving mode may too.
 5. Before the trip, on Wi-Fi: **Settings → Offline maps**, frame your resort and download it. Check
    that the saved area lists pistes and lifts.
-6. After an update, run **Settings → Export all days** once and keep the zip somewhere else: it is
-   the only copy of your days outside the phone (Android's cloud backup stops working once the
-   app's data passes 25 MB, about a week of skiing).
+6. After an update, run **Settings → Export all days** once and keep the zip somewhere else. Unless
+   you are signed in to an account (see [Accounts and backup](#accounts-and-backup)) it is the only
+   copy of your days outside the phone (Android's cloud backup stops working once the app's data
+   passes 25 MB, about a week of skiing).
 
 Do a 20-minute test walk with the screen off before relying on it for a ski day.
 
@@ -152,8 +166,8 @@ so it is checked on every test run.
 ## Friend groups
 
 - **Friends tab → Create a group** gives a code like `7KQ2-M4XD` and an invite link; friends tap the
-  link, scan the QR code or use **Join with a code**. No accounts. Anyone with the code can join, so
-  share it privately.
+  link, scan the QR code or use **Join with a code**. No account is needed, and a group does not use
+  one. Anyone with the code can join, so share it privately.
 - Your position is sent only while you are **recording**, in a group, and **Share my position** is on.
   It is sent by the recorder itself (so also with the app swiped away) from the recording's GPS
   stream: one update every 20 s, every 60 s when the battery is under 20 %. While you stand still a
@@ -168,28 +182,62 @@ so it is checked on every test run.
   are ever sent less than 3 s apart, so a phone stays far below the server's rate limit.
 - The server keeps only the latest position, a short trail, the day's totals, a status and the
   meet-up point per group; it forgets positions after 2 hours, members after 3 idle days and groups
-  after 14 idle days. Your recorded tracks never leave the phone.
+  after 14 idle days. A group never receives your recorded tracks; they leave the phone only if
+  you export them, send a day to Strava or sign in to an account (below).
 - An older server keeps working with a newer app and the other way round: features the server does
   not have are simply not shown.
 - Server address is under Settings → Advanced (default `https://ski-tracker.maxkendall.com`). See
   [`server/README.md`](server/README.md) for the API and deployment (copy `server.js` and restart;
   no migration).
 
+## Accounts and backup
+
+- **Optional.** Nothing the app does needs an account: recording, history, maps and friend groups
+  work as before without one. An account does one thing: it backs your recorded days up to the
+  server, so that a new or reinstalled phone gets them back.
+- **Off unless the server has it switched on.** Sign-in codes go out by email, so whoever runs the
+  server has to give it an SMTP provider and switch accounts on (see
+  [`server/README.md`](server/README.md)). On a server without that, the app shows no account
+  feature. The server is the one used for friend groups (Settings → Advanced, default
+  `https://ski-tracker.maxkendall.com`), and it can be self-hosted.
+- **Signing in:** an email address and a six-digit code sent to it. No password. The address is
+  used only to send the codes.
+- **What is sent:** while you are signed in, each finished ski day: the full GPS track of the day
+  (positions, times, altitude, speed, accuracy, and barometer and heart-rate readings where
+  recorded), gzip-compressed, one file per calendar day. Nothing else: no settings, piste ratings,
+  saved places or maps.
+- **What the server keeps:** the email address, when the account was made and last seen, a hashed
+  session token per signed-in phone with an optional device label, and the day files. A sign-in
+  code lives in memory for 10 minutes and is never written to disk. Sessions unused for 400 days
+  expire. Backed-up days are kept until you delete them or the account.
+- **Deleting:** a day deleted in the app is deleted from the server at the next sync. **Delete
+  account** in the app removes the account and every stored day from the server at once; the days
+  on the phone stay.
+- Friend groups are separate and unchanged: joined by code, positions only while recording.
+
+The privacy policy is [docs/privacy-policy.md](docs/privacy-policy.md).
+
 ## Project layout
 
 ```
 lib/core/        pure Dart, unit tested: classifier, lift lines, stats, season, GPX in and out,
                  piste data and matching, tile maths, geoid, weather, friends (API client,
-                 persistent queue, sync engine, whereabouts, leaderboard, invites)
-lib/data/        SQLite (sqflite, schema v3) and settings (shared_preferences)
+                 persistent queue, sync engine, whereabouts, leaderboard, invites), account
+                 (account/: sign-in and the backup of recorded days)
+lib/data/        SQLite (sqflite, schema v5) and settings (shared_preferences)
 lib/services/    recorder (GPS → SQLite → sharing), its Android service and the UI's link to it,
                  barometer, diagnostics log, export, friends, tile cache, offline regions,
-                 piste data, weather, the lift warnings' notifications
+                 piste data, weather, the lift warnings' notifications, the account and its
+                 backup (account_service.dart)
 lib/ui/design/   the design system: tokens, panels, stats, buttons, rows, sheets, motion, haptics
 lib/ui/          screens: Track, Map (map/), History and Day (history/, day/), Friends (friends/),
-                 Settings (settings/), background checklist (setup/), introduction (onboarding/)
-server/          Node 20 friend server (zero dependencies), tests, simulator
-docs/            how detection works and how it was evaluated
+                 Settings (settings/), background checklist (setup/), introduction (onboarding/),
+                 the account and backup screens
+packages/raw_gnss/  Android-only plugin: the fixes of LocationManager's GPS provider as a stream
+server/          Node 20 server for friend groups and optional accounts (zero dependencies),
+                 tests, simulator
+docs/            how detection works and how it was evaluated, the privacy policy (and its
+                 public page, privacy/), store listing and form answers (store/)
 tool/            analyze_gpx.dart (inspect a recording), shots.sh (render every screen),
                  make_lift_sounds.py (the lift warnings' chimes)
 test/            Dart tests, the synthetic ski-day generator, screenshot tests (test/shots/)
@@ -223,15 +271,15 @@ gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f tag=v1.0.13   # a
 ```
 
 With the tag left blank it publishes the next patch version after the latest `vX.Y.Z` tag, exactly
-what an app-changing merge into `main` used to publish. Build runs the tests, builds the signed
-arm64 and universal APKs and the signed Play AAB (using the repo signing secrets), creates the
-GitHub Release with them, and uploads the AAB to the Google Play internal track once
-`PLAY_SERVICE_ACCOUNT_JSON` is set. It then starts the separate **iOS release** workflow, which
-builds the unsigned IPA on macOS, attaches it to the Release and updates the SideStore source at
+what an app-changing merge into `main` used to publish. Build runs no tests (they are the Tests
+workflow's job, which `main` requires) and, since 9 Dec 2026, builds no APKs. It builds the signed
+Play AAB (using the repo signing secrets), creates the GitHub Release with it, and uploads the AAB
+to the Google Play internal track once `PLAY_SERVICE_ACCOUNT_JSON` is set. It then starts the
+separate **iOS release** workflow, which builds the unsigned IPA on macOS, attaches it to the Release and updates the SideStore source at
 `https://ski-tracker.maxkendall.com/ios/source.json`.
 
 Publishing a GitHub Release yourself (GitHub UI or `gh release create v1.0.13`) also starts Build
-for that tag. Build adds the Android assets to that Release without changing its title or notes,
+for that tag. Build adds the AAB to that Release without changing its title or notes,
 and starts the iOS release for it. The tag must be `vX.Y.Z`. Pushing a bare tag no longer builds
 anything.
 
@@ -268,9 +316,8 @@ keyPassword=...
 CI signs with the same key from the repository secrets `ANDROID_KEYSTORE_BASE64` (the `.jks`
 file, `base64 -w0 release.jks`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
 `ANDROID_KEY_PASSWORD`: it writes `android/upload-keystore.jks` and `android/key.properties` for the
-build and deletes them afterwards. Without the secrets (e.g. a pull request from a fork) CI still
-analyses, tests and builds, but with the debug key, and uploads no APKs; a release run fails
-instead.
+build and deletes them afterwards. Without the secrets a Build run still builds the AAB, but with
+the debug key, and does not upload it; a release run fails instead.
 
 An APK signed with a different key cannot be installed over an existing one: uninstalling first
 deletes recorded days, so export GPX files before switching keys.
@@ -335,9 +382,13 @@ run `./gradlew --stop` in `android/` after building.
   been through a ski day yet.
 - **Detection** is checked against synthetic days and twelve public recordings from other devices;
   none of them is from this app. The first day recorded by the app itself is in `test/corpus/`
-  (Les Menuires, 9 Dec 2026); its expectations are still `pending`. The limits that remain (gentle gondolas ridden down, lifts under
+  (Les Menuires, 9 Dec 2026), with what was really ridden beside it. The limits that remain (gentle gondolas ridden down, lifts under
   25 m of gain away from a mapped line, two lifts back to back) are listed in
   [docs/detection.md](docs/detection.md).
+- **Raw GPS has not run on a phone yet.** It is compiled into the Android build and tested with a
+  stand-in source; what the receiver really delivers is what the first day with it will show. It
+  adds about 5 to 10 MB to the database per ski day (dropped after 30 days), which brings Android's
+  25 MB backup limit closer.
 - **The notification and the screen can count differently** for a while when an area's piste data
   is saved during a recording: the screen uses the lift lines at once, the recording service from
   its next start. Stored totals always come from the full classification.
@@ -370,5 +421,9 @@ run `./gradlew --stop` in `android/` after building.
   Overpass.
 - Piste colours follow the European convention (green, blue, red, black).
 - The mountain forecast covers the Three Valleys only.
-- The friend server has no accounts: the join code is the only secret.
-- Speeds are km/h and heights metres only.
+- Friend groups do not use accounts: the join code is the only secret.
+- **Accounts and backup** exist only on a server that has them switched on. The backup holds
+  recorded days and nothing else: settings, piste ratings, saved places and offline maps are not in
+  it. There is no password, so signing in needs the email to arrive.
+- Speeds and distances are km/h and km, or mph and miles (Settings → *Miles and mph*). Heights are
+  metres only.

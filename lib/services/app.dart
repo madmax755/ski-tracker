@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/database.dart';
 import '../core/format.dart' as format;
 import '../data/settings.dart';
+import 'account_service.dart';
 import 'diagnostics.dart';
 import 'friends_service.dart';
 import 'health_service.dart';
@@ -40,6 +41,9 @@ class App {
   final HealthService health;
   final StravaService strava;
 
+  /// The optional account and the backup of recorded days to it.
+  final AccountService account;
+
   /// The "nearly at the top" warnings: Settings tries them out with it, and
   /// on iOS the recorder gives them through it.
   final LiftAlertNotifier liftNotifier;
@@ -56,7 +60,7 @@ class App {
   final ValueNotifier<int> historyChanged = ValueNotifier(0);
 
   App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics,
-      this.weather, this.slopeStatus, this.ratings, this.health, this.strava, this.liftNotifier);
+      this.weather, this.slopeStatus, this.ratings, this.health, this.strava, this.account, this.liftNotifier);
 
   /// Assemble an app from parts without touching any plugin (widget tests).
   @visibleForTesting
@@ -66,6 +70,7 @@ class App {
       RatingsService? ratings,
       HealthService? health,
       StravaService? strava,
+      AccountService? account,
       LiftAlertNotifier? liftNotifier})
       : liftNotifier = liftNotifier ?? LiftAlertNotifier(),
         diagnostics = Diagnostics(db, source: 'app'),
@@ -73,7 +78,18 @@ class App {
         slopeStatus = slopeStatus ?? SlopeStatusService(Directory.systemTemp, enabled: false),
         ratings = ratings ?? RatingsService(Directory.systemTemp.createTempSync('ratings')),
         health = health ?? HealthService(Directory.systemTemp, backend: const NoHealthBackend()),
-        strava = strava ?? StravaService(settings, launch: (_) async => false, online: false);
+        strava = strava ?? StravaService(settings, launch: (_) async => false, online: false),
+        account = account ?? AccountService(settings, db, online: false) {
+    _followAccount();
+  }
+
+  /// Days brought back from the account show up in History and on Track.
+  void _followAccount() {
+    account.onRestored = () {
+      unawaited(tracking.reloadToday().catchError((Object _) {}));
+      historyChanged.value++;
+    };
+  }
 
   static Future<App> create() async {
     final settings = AppSettings();
@@ -85,8 +101,8 @@ class App {
     // Phone, permissions and battery settings as they are right now; several
     // platform calls, so startup does not wait for them.
     unawaited(diagnostics.prune().then((_) => diagnostics.logEnvironment()));
-    // What was deleted more than 30 days ago goes for good.
-    unawaited(db.purgeDeleted().then((_) {}, onError: (_) {}));
+    // The fixes kept for comparing GPS sources go after 30 days.
+    unawaited(db.pruneGnssFixes().then((_) {}, onError: (_) {}));
     final support = await getApplicationSupportDirectory();
     final tiles = TileStore(Directory(p.join(support.path, 'tiles')));
     // Piste tiles come from the friend server set in Settings.
@@ -111,8 +127,15 @@ class App {
     final ratings = RatingsService(support);
     unawaited(ratings.load());
     final strava = StravaService(settings, launch: (uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
+    final account = AccountService(settings, db,
+        isRecording: () => tracking.isRecording, device: Platform.isIOS ? 'iPhone' : 'Android')
+      ..packInBackground = true;
+    // What was deleted more than 30 days ago goes for good; a backed-up day
+    // among it is first written down as deleted, for the server to be told.
+    unawaited(account.noteDeletions().then((_) => db.purgeDeleted()).then((_) {}, onError: (_) {}));
     final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus,
-        ratings, health, strava, liftNotifier);
+        ratings, health, strava, account, liftNotifier);
+    app._followAccount();
     // A recording that has just stopped goes to the health store as a workout.
     bool wasRecording = tracking.isRecording;
     tracking.addListener(() {
@@ -120,6 +143,8 @@ class App {
       if (wasRecording && !now && health.enabled) {
         unawaited(health.writeWorkouts(workoutsOf(tracking.todayAnalysis.sessions)));
       }
+      // And, signed in to an account, the finished day is backed up.
+      if (wasRecording && !now) unawaited(account.recordingStopped());
       // The day's runs, for the pace directions reckon with.
       if (wasRecording && !now) unawaited(rememberPace(app));
       // And its lift rides, for how fast each lift runs.
@@ -142,6 +167,9 @@ class App {
     pistes.load();
     await friends.init(support);
     await tracking.init();
+    // Whether the server has accounts, and a backup if signed in: neither
+    // holds up startup, and neither runs while a recording does.
+    unawaited(account.start());
     return app;
   }
 }

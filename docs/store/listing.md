@@ -29,10 +29,11 @@ morning, put the phone in your pocket, and look at the day on the way home.
 **Friends**
 - See where your group is, who is skiing and who is on a lift
 - Set a meet-up point and see when to leave for it
-- No accounts: share a group code
+- No account needed: share a group code
 
 **Yours**
-- Your recorded days stay on your phone
+- Your recorded days stay on your phone unless you choose to back them up
+- No account needed. An optional one (your email and a code, no password) backs up your days and brings them back on a new phone
 - No adverts, no analytics
 - Works with Health Connect and Apple Health for heart rate, if you switch it on
 - Kilometres or miles

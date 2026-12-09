@@ -1,7 +1,8 @@
 # Publishing checklist
 
 What is ready in the repository, and what only the account holder can do. Text marked
-`[LIKE THIS]` needs filling in.
+`[LIKE THIS]` needs filling in. Lines marked `OWNER:` in the two forms files are facts or decisions
+only you have.
 
 ## Ready in the repository
 
@@ -9,7 +10,13 @@ What is ready in the repository, and what only the account holder can do. Text m
   `ski-tracker-play-bundle`) when the upload key secrets are present. Upload that to Play Console.
 - **Location disclosure.** Before the system is first asked for location (and before "Allow all the
   time"), the app shows what is collected, that it continues with the app closed, and who sees it.
-  This is the "prominent disclosure" Google asks for; show it in the declaration video.
+  This is the "prominent disclosure" Google asks for; show it in the declaration video. With an
+  account the recorded track is also stored on the server; check that the disclosure and "What
+  leaves this phone" say so before recording the video.
+- **Optional account and backup.** Sign-in by email address and a one-time code, no password. A
+  signed-in phone uploads each finished ski day to the server; "Delete account" in the app removes
+  the account and every stored day. It only appears when the server has accounts switched on. The
+  privacy policy, the listing and the forms describe it.
 - **Privacy policy text:** [`../privacy-policy.md`](../privacy-policy.md). It must be reachable at a
   public URL (see below).
 - **Store listing text:** [`listing.md`](listing.md).
@@ -44,3 +51,10 @@ What is ready in the repository, and what only the account holder can do. Text m
    the Three Valleys website. Either can be cut off or objected to once the app is public.
 6. **The friend server** must stay up and reachable for reviewers; give them a group code in the
    review notes.
+7. **Accounts.** Choose the email provider that sends the sign-in codes and switch accounts on on
+   the server; without that the app shows no account feature. Republish the privacy page
+   (`tool/publish-privacy.sh`): the public copy still says there are no accounts until you do. Then
+   settle the `OWNER:` lines in the forms files: the web link for account deletion that Google asks
+   for, how reviewers sign in when the code goes by email, the health and fitness answers now that
+   heart rate is part of a backed-up day, and what the device label holds. The server must be
+   sending codes while the app is in review.

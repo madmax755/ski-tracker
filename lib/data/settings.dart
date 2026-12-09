@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/account/models.dart';
 import '../core/friends/models.dart';
 import '../core/heart_zones.dart';
 import '../core/pace.dart';
@@ -101,6 +102,10 @@ class AppSettings extends ChangeNotifier {
   /// The same out loud as well (`lift.alertChime`).
   bool liftAlertChime = false;
 
+  /// Android: keep the satellite receiver's own fixes beside each recording,
+  /// to compare with the fused ones the recording is made of (`gnss.recordRaw`).
+  bool recordRawGps = true;
+
   /// The skier's home or chalet, for one-tap directions (`route.home`).
   SavedPlace? home;
 
@@ -134,6 +139,12 @@ class AppSettings extends ChangeNotifier {
   String? stravaAccount;
   Map<int, int> stravaSent = const {};
   String? stravaSport;
+
+  /// The account signed in to, if any (`account`), and what this phone
+  /// remembers of its backup there (`account.sync`): the days it uploaded.
+  // The token is kept like the group's credentials; a secure-storage plugin cannot be build-tested here.
+  AccountCredentials? account;
+  AccountSyncState accountSync = const AccountSyncState();
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
@@ -176,6 +187,7 @@ class AppSettings extends ChangeNotifier {
     routeStepHaptics = _prefs.getBool('route.stepHaptics') ?? true;
     liftAlerts = _prefs.getBool('lift.alerts') ?? true;
     liftAlertChime = _prefs.getBool('lift.alertChime') ?? false;
+    recordRawGps = _prefs.getBool('gnss.recordRaw') ?? true;
     home = SavedPlace.decode(_prefs.getString('route.home'));
     routeRecents = SavedPlace.decodeList(_prefs.getString('route.recents'));
     routeResume = _prefs.getString('route.resume');
@@ -188,6 +200,8 @@ class AppSettings extends ChangeNotifier {
     stravaAccount = _prefs.getString('strava.account');
     stravaSent = _decodeSent(_prefs.getString('strava.sent'));
     stravaSport = _prefs.getString('strava.sport');
+    account = _decoded('account', AccountCredentials.fromJson);
+    accountSync = _decoded('account.sync', AccountSyncState.fromJson) ?? const AccountSyncState();
     final g = _prefs.getString('group');
     if (g != null) {
       try {
@@ -195,6 +209,18 @@ class AppSettings extends ChangeNotifier {
       } catch (_) {
         group = null;
       }
+    }
+  }
+
+  /// What is stored as JSON under [key], read with [read]; null when there
+  /// is nothing or it cannot be read.
+  T? _decoded<T>(String key, T? Function(Object? json) read) {
+    final s = _prefs.getString(key);
+    if (s == null) return null;
+    try {
+      return read(jsonDecode(s));
+    } catch (_) {
+      return null;
     }
   }
 
@@ -277,6 +303,23 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The account signed in to, or null to forget it.
+  Future<void> setAccount(AccountCredentials? a) async {
+    account = a;
+    if (a == null) {
+      await _prefs.remove('account');
+    } else {
+      await _prefs.setString('account', jsonEncode(a.toJson()));
+    }
+    notifyListeners();
+  }
+
+  /// What the backup remembers; written after every day sent or restored.
+  Future<void> setAccountSync(AccountSyncState state) async {
+    accountSync = state;
+    await _prefs.setString('account.sync', jsonEncode(state.toJson()));
+  }
+
   /// A fixed altitude correction, or null to go back to the automatic one.
   Future<void> setGeoidOffset(double? v) async {
     if (v == null) {
@@ -351,6 +394,12 @@ class AppSettings extends ChangeNotifier {
   Future<void> setLiftAlertChime(bool v) async {
     liftAlertChime = v;
     await _prefs.setBool('lift.alertChime', v);
+    notifyListeners();
+  }
+
+  Future<void> setRecordRawGps(bool v) async {
+    recordRawGps = v;
+    await _prefs.setBool('gnss.recordRaw', v);
     notifyListeners();
   }
 

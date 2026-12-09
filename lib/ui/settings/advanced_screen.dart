@@ -1,10 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/settings.dart';
+import '../../services/app.dart';
 import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'altitude.dart';
+import 'setting_rows.dart';
 
 /// The settings almost nobody needs: where friends' positions are exchanged,
 /// where map tiles come from, and a fixed altitude correction. Each shows
@@ -65,6 +68,12 @@ class AdvancedSettingsScreen extends StatelessWidget {
     if (context.mounted) showSnack(context, 'Base map is back to OpenStreetMap.');
   }
 
+  Future<void> _setRecordRawGps(App app, bool on) async {
+    await app.settings.setRecordRawGps(on);
+    // The recorder is in another isolate: it reads the setting again.
+    await app.tracking.recorderSettingsChanged();
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
@@ -121,6 +130,22 @@ class AdvancedSettingsScreen extends StatelessWidget {
                   onChange: () => editAltitudeOverride(context),
                   onReset: () => resetAltitudeOverride(context),
                 ),
+                // Android has two sources of GPS fixes; iOS has the one.
+                if (defaultTargetPlatform == TargetPlatform.android) ...[
+                  const SizedBox(height: Space.md),
+                  RowGroup(
+                    children: [
+                      SwitchRow(
+                        icon: Icons.satellite_alt_outlined,
+                        title: 'Record raw GPS as well',
+                        subtitle: 'Keeps the satellite receiver\'s own fixes beside each recording, for '
+                            '"Export GPS comparison" in a day\'s menu.',
+                        value: s.recordRawGps,
+                        onChanged: (on) => _setRecordRawGps(app, on),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             );
           },

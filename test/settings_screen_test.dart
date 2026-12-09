@@ -99,7 +99,7 @@ void main() {
         last = y;
       }
       expect(tester.takeException(), isNull);
-      expect(find.text('Version 1.2.3 (45) · No account, no adverts'), findsOneWidget);
+      expect(find.text('Version 1.2.3 (45) · No account needed, no adverts'), findsOneWidget);
       // The developer's knobs are not on this page any more.
       expect(find.textContaining('https://'), findsNothing);
       // Saving maps has its own screen now, and the piste overlay lives in

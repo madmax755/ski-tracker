@@ -1,11 +1,14 @@
 # Fall Line: Ski Tracker friend server
 
 Tiny location-sharing backend for the Fall Line: Ski Tracker app. One file (`server.js`), **zero npm
-dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`, `node:zlib`), Node 20+. It also
+dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`, `node:zlib`, and `node:net` and
+`node:tls` for the optional mail of sign-in codes), Node 20+. It also
 serves OpenStreetMap piste and lift data on a fixed grid, so the app's map does not have to ask
 Overpass itself (see [Piste tiles](#piste-tiles-feature-pistes)).
 
-- No accounts. A group is identified by a join code; anyone with the code can join.
+- No account needed. A group is identified by a join code; anyone with the code can join.
+- Optional accounts for a backup of ski days, off unless a way to send mail is configured: see
+  [Accounts](#accounts-optional). Groups and friends work the same with or without one.
 - State lives in memory with an atomic JSON snapshot (`DATA_DIR/state.json`, written every 30 s when
   something changed and on SIGTERM/SIGINT), so a restart does not drop groups.
 - Data is short-lived: latest position + a 15 min trail per member; positions older than 2 h are
@@ -21,13 +24,19 @@ Overpass itself (see [Piste tiles](#piste-tiles-feature-pistes)).
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` | Listen address |
 | `PORT` | `3077` | Listen port |
-| `DATA_DIR` | `./data` | Directory for `state.json` (created if missing, file mode 0600) |
+| `DATA_DIR` | `./data` | Directory for `state.json` (created if missing, file mode 0600) and, with accounts on, `accounts.json` and `accounts/` |
 | `TRUST_PROXY` | `1` | `1`: rate-limit on the `X-Real-IP` header (set by nginx). Set `0` if the server is exposed directly, otherwise clients can spoof the header |
 | `MAX_MEMBERS_PER_GROUP` | `30` | Member cap per group |
 | `MAX_GROUPS` | `5000` | Total group cap |
 | `APP_URL` | *(none)* | Optional `https://` link shown on the invite page as "Get the app" |
 | `STRAVA_CLIENT_ID` | *(none)* | Optional: the Strava API application's Client ID. With `STRAVA_CLIENT_SECRET`, switches on `/strava/*` (see "Strava" below) |
 | `STRAVA_CLIENT_SECRET` | *(none)* | Optional: that application's Client Secret. Keep it in `/etc/ski-tracker.env` only |
+| `SMTP_HOST` | *(none)* | Optional: the SMTP server that sends the sign-in codes. With `MAIL_FROM`, switches on `/api/account/*` (see "Accounts" below) |
+| `MAIL_FROM` | *(none)* | Optional: the sender of those mails, `codes@example.com` or `Fall Line <codes@example.com>` |
+| `SMTP_PORT` | `465` | `465`: TLS from the first byte. Any other port (usually `587`): the connection is upgraded with STARTTLS, and nothing is sent if the server does not offer it |
+| `SMTP_USER`, `SMTP_PASS` | *(none)* | Optional: log in to the SMTP server (AUTH PLAIN, or LOGIN where that is all it offers). Keep the password in `/etc/ski-tracker.env` only |
+| `SMTP_SECURE` | *(by port)* | Optional: `tls` or `starttls` to choose regardless of the port; `plain` for a relay on `localhost` / `127.0.0.1` without TLS (refused for any other host) |
+| `ACCOUNT_MAIL` | *(none)* | `log`: without SMTP settings, switch accounts on and write each code to the server log instead of mailing it. `off`: keep accounts off even with SMTP settings |
 | `PISTES` | `1` | `0` switches piste tiles off: `/api/pistes/...` is a 404 and `pistes` leaves `features` |
 | `PISTE_SEED` | `1` | `0`: do not fill Europe's ski areas by itself; tiles are then only fetched when an app asks for them |
 | `PISTE_SPACING_S` | `10` | Seconds between two Overpass requests (at least 10) |
@@ -36,10 +45,12 @@ Rate limits per client IP: 10 group creations / hour, 30 joins / 10 min, 60 invi
 10 min, 60 failed auth attempts / 10 min (then all group requests from that IP get 429 until the
 window ends), 600 requests / min overall. Per member (so phones behind one chalet Wi-Fi do not share
 them): 20 meet-up changes / 10 min, 30 status changes / 10 min, 20 group renames / 10 min.
+For accounts: 10 sign-in codes / hour per client IP and 5 / hour per email address, 600 day uploads /
+10 min per account; wrong codes and unknown session tokens count as failed auth attempts.
 
 ## API
 
-All bodies are JSON (max 64 KB). Errors are `{"error": "<code>", "message": "..."}` with a 4xx/5xx
+All bodies are JSON (max 64 KB), except the upload of a day to an account. Errors are `{"error": "<code>", "message": "..."}` with a 4xx/5xx
 status. Times are epoch milliseconds. Codes are 8 characters of Crockford base32 (no I, L, O, U),
 shown as `XXXX-XXXX`; input is case-insensitive, dashes/spaces are ignored and `O→0`, `I/L→1`.
 
@@ -233,6 +244,10 @@ any of them. The rules that keep that working:
 - **Snapshots.** `state.json` stays `version: 1`; everything added is optional on load. A file
   written by the previous server loads here, and a file written here loads in the previous server
   (which ignores what it does not know), so a release can be rolled back.
+- **Accounts.** Not in `features` and not in `state.json`. The app asks `GET /api/account/config`:
+  a `404 not_found` (accounts switched off, or a server from before them) means "not offered here".
+  Accounts are kept in files of their own, which a previous server leaves alone, so they are still
+  there after a rollback and the next roll forward.
 
 `test/compat.test.js` checks all of this against `test/fixtures/server-v1.js`, a frozen copy of the
 server as deployed before these additions.
@@ -278,6 +293,192 @@ To switch it on:
 A new Strava application is in "Single Player Mode": only the account that created it can connect.
 Up to 10 athletes is a self-serve upgrade in the API settings; more needs Strava's review.
 
+## Accounts (optional)
+
+Off unless a way to send mail is configured (below): until then every `/api/account...` path is a
+404, exactly as before, and nothing is read from or written to the account files. An account is an
+email address and nothing else: no password, no name. It keeps a backup of ski days, one
+gzip-compressed GPX file per calendar day (typically 150–400 KB), so a new or second phone can fetch
+them. It has nothing to do with groups: a group member is not tied to an account and the two kinds
+of token do not open each other's routes.
+
+Signing in: the app asks for a code for an address, the server mails a 6-digit code, the app
+exchanges address and code for a session token. Signing in to an address that has no account
+creates it. Every later request carries `Authorization: Bearer <session token>`.
+
+### `GET /api/account/config`
+No authentication. `200 {"signIn":"email-code","codeLength":6,"maxDayBytes":1000000,"maxDays":2000}`.
+This is how the app finds out that the server has accounts.
+
+### `POST /api/account/code` – ask for a sign-in code
+Body: `{"email": "max@example.com"}` → `200 {"ok":true}` whenever the address is well-formed. The
+answer is the same whether or not an account exists, and a mail is sent either way.
+
+- The address is trimmed and lower-cased; that form is the account's key. ASCII only (a domain with
+  other letters has to be typed in its `xn--` form).
+- The code is 6 random digits, valid for 10 minutes, good for one sign-in and at most 5 wrong tries.
+  A new code replaces the one before. Codes are held in memory as a hash only, never in a file, so a
+  restart voids the codes that are out.
+- The answer comes when the mail server has accepted the mail, which can take a few seconds (the
+  exchange is cut off after 10 s and answered `503 mail_failed`).
+
+Errors: `400 bad_email`, `429 rate_limited` (10 per hour per client IP, 5 per hour per address),
+`503 mail_failed` (the mail could not be handed over; a code received earlier stays good).
+
+### `POST /api/account/session` – sign in
+Body: `{"email": "max@example.com", "code": "123456", "device": "Pixel 8"}` (`device` optional: a
+label for the session, cleaned like a name and cut to 40 characters; spaces in the code are ignored)
+
+`200 {"accountId":"3f9c2a1b7d4e5f60","email":"max@example.com","token":"...","created":true}` –
+`created` is `true` when this sign-in made the account. `token` is the session token: 32 random
+bytes, shown once; the server keeps its SHA-256 only.
+
+Errors: `403 bad_code` for a code that is wrong, has run out, was used already, or was never asked
+for (one answer for all of them); `400 bad_email`; `429 rate_limited` after too many failed attempts
+from the client's IP; `503 server_full` when a new account would exceed the cap of 5000.
+
+An account has at most 10 sessions: one more ends the one that has gone unused the longest. A
+session not used for 400 days ends by itself.
+
+### `GET /api/account` – the account and its days
+```json
+{
+  "accountId": "3f9c2a1b7d4e5f60",
+  "email": "max@example.com",
+  "createdAt": 1796470000000,
+  "serverTime": 1796851680678,
+  "days": [
+    {"day": 20261207, "size": 213544, "sha256": "9f2c…", "at": 1796470100000},
+    {"day": 20261209, "size": 300068, "sha256": "7277…", "at": 1796851680671}
+  ],
+  "bytes": 513612,
+  "maxDayBytes": 1000000,
+  "maxDays": 2000
+}
+```
+`day` is the calendar day as the integer `yyyymmdd`, ascending. `size` and `sha256` (hex) are of the
+file as uploaded, `at` is the server time of the upload, `bytes` the total. `401 unauthorized` for a
+missing or unknown token, here and on every route below; a client that gets it is signed out.
+
+### `DELETE /api/account/session` – sign out
+`200 {"ok":true}`. This token stops working; the account's other sessions stay.
+
+### `DELETE /api/account` – delete the account
+`200 {"ok":true}`. The account, all its sessions and all its files are gone at once, and the address
+can sign up afresh as a new, empty account.
+
+### `PUT /api/account/days/{yyyymmdd}` – back up a day
+The body is the file itself, the gzip bytes, with `Content-Type: application/gzip` (not JSON, not
+`Content-Encoding`). A second upload of the same day replaces the first.
+
+`200 {"day":20261209,"size":300068,"sha256":"7277…","at":1796851680671}` – once this answer is out
+the day is on disk (file and list both written and synced).
+
+Errors: `400 bad_day` (not a real date 2000–2199 written as 8 digits), `400 empty_body`,
+`400 not_gzip` (the body does not start with the bytes `1f 8b`; the server looks no further into
+it), `409 too_many_days` (the account holds 2000 days and this would be a new one),
+`413 body_too_large` (over 1 000 000 bytes), `429 rate_limited` (600 uploads per account per
+10 minutes).
+
+Only this route reads a body larger than 64 KB. An oversized upload is answered `413` with
+`Connection: close` without reading on: from the `Content-Length` header alone when there is one,
+otherwise as soon as the cap is passed. Check the size against `maxDayBytes` before sending: nginx
+in front has its own limit of 1 MB and answers anything above that itself, with a `413` that is not
+JSON.
+
+### `GET /api/account/days/{yyyymmdd}` – fetch a day
+`200` with the bytes as uploaded: `Content-Type: application/gzip`, `X-Content-Sha256: <hex>` (the
+hash recorded at upload, to check the download against), `Cache-Control: no-store`.
+`404 no_such_day`, `400 bad_day`.
+
+### `DELETE /api/account/days/{yyyymmdd}` – delete a day
+`200 {"ok":true}`, also when there was no such day.
+
+Any other method on these paths is `405 method_not_allowed`.
+
+### What is stored, and for how long
+
+| What | Where | Until |
+| --- | --- | --- |
+| Per account: a random id, the email address (lower case), when it was created and last seen | `DATA_DIR/accounts.json` (mode 0600) | the account is deleted |
+| Per session: the SHA-256 of its token, when it was created and last used (to the hour), the device label | `accounts.json` | sign-out, 400 days without use, or an 11th session |
+| Per day: the date, size, SHA-256 and upload time | `accounts.json` | the day or the account is deleted |
+| The days themselves, as uploaded | `DATA_DIR/accounts/<account id>/<yyyymmdd>.gpx.gz` (mode 0600, directory 0700) | the day or the account is deleted; they never expire |
+| Sign-in codes (as a hash) | memory only | used, 5 wrong tries, or 10 minutes |
+
+`accounts.json` is written atomically (temp file, fsync, rename) after every sign-in, sign-out,
+upload and deletion, before the answer goes out, and day files the same way; "last used" times
+follow with the 30 s snapshot. Accounts are never in `state.json`. The account id is random, not
+derived from the address, and the only thing from a request that reaches a file name is the day,
+after it was checked to be a date. The log has sign-ups and deletions with the account id and the
+address masked (`m***@example.com`), never a whole address, a token or (except in log mode) a code.
+
+**Backups.** A backup of the server must include `accounts.json` and the whole `accounts/`
+directory, together: they are the only copy on the server of what skiers backed up. The copy of
+`state.json` that the deploy script puts beside its code backup does not cover them (a deploy never
+writes to `DATA_DIR`, so it cannot lose them either). If `accounts.json` is ever restored from an
+older copy than the files, days it lists whose file is missing answer `404 no_such_day` and drop out
+of the list, so the app uploads them again; files it does not list stay on disk unused.
+
+A corrupt `accounts.json` is moved aside as `accounts.json.corrupt-<time>` and logged, like
+`state.json`, and the server starts without accounts; the day files stay where they are.
+
+### Switching it on
+
+With an SMTP account for sending (any provider's submission server, or your own):
+
+1. Add to `/etc/ski-tracker.env`:
+   ```sh
+   SMTP_HOST=smtp.example.com
+   SMTP_PORT=465                  # or 587 for STARTTLS
+   SMTP_USER=...
+   SMTP_PASS=...
+   MAIL_FROM=Fall Line <codes@example.com>
+   ```
+   The sender address has to be one the SMTP account may send from (and its domain should have
+   SPF/DKIM set up, or the codes land in spam).
+2. `sudo systemctl restart ski-tracker`. The log says `accounts: sign-in codes are mailed through
+   smtp.example.com:465` and `accounts are on, 0 loaded`. Settings that cannot work (a sender that
+   is no address, `SMTP_SECURE=plain` for a host that is not local) are logged and leave accounts
+   off; they never stop the server from starting.
+3. `curl -s https://ski-tracker.maxkendall.com/api/account/config` shows the limits. Then ask for a
+   code for your own address and see that the mail arrives:
+   `curl -s -X POST -H 'content-type: application/json' -d '{"email":"you@example.com"}' https://ski-tracker.maxkendall.com/api/account/code`
+   (`503 mail_failed` means it did not; `journalctl -u ski-tracker -n 5` has the SMTP server's answer).
+
+Without a mail account, for a server of your own or a first trial: `ACCOUNT_MAIL=log`. Each code is
+then written to the server log (`account: mail to m***@example.com not sent, it says: 123456 is your
+Fall Line sign-in code`) for you to read out to the person signing in. Anyone who can read the log
+can sign in as anyone, so this is not for a server with users you do not know.
+
+To switch accounts off again remove the settings (or set `ACCOUNT_MAIL=off`) and restart: the routes
+are 404 again, the app stops offering backup, and the files stay untouched in `DATA_DIR` until
+accounts are switched back on or you delete them.
+
+### Deleting an account's data by hand
+
+The app does this itself (`DELETE /api/account`). If someone asks you to and cannot sign in: stop
+the server first, because it holds `accounts.json` in memory and would write its own copy back.
+
+```sh
+sudo systemctl stop ski-tracker
+cd /var/lib/ski-tracker            # DATA_DIR
+sudo node -e '
+  const fs = require("fs");
+  const email = process.argv[1].trim().toLowerCase();
+  const data = JSON.parse(fs.readFileSync("accounts.json", "utf8"));
+  const gone = data.accounts.filter((a) => a.email === email);
+  data.accounts = data.accounts.filter((a) => a.email !== email);
+  for (const a of gone) fs.rmSync("accounts/" + a.id, { recursive: true, force: true });
+  fs.writeFileSync("accounts.json", JSON.stringify(data));
+  console.log("removed " + gone.length + " account(s)");
+' someone@example.com
+sudo systemctl start ski-tracker
+```
+
+To delete every account: stop the server, remove `accounts.json` and the `accounts/` directory,
+start it. Older backups of `DATA_DIR` still hold what was deleted until they are rotated out.
+
 ## Security notes
 
 - The join code is the group's secret (32^8 ≈ 10^12 codes, joins rate-limited per IP). Anyone holding
@@ -285,6 +486,20 @@ Up to 10 athletes is a self-serve upgrade in the API settings; more needs Strava
 - Member secrets are stored as SHA-256 hashes. The group token is stored in clear in `state.json`
   because it has to be handed to each new joiner; the file is created with mode 0600.
 - Serve only over HTTPS (nginx terminates TLS).
+- Accounts: whoever can read an address's mail can sign in to its account; there is no password to
+  guess or leak. A code is 6 digits with 5 tries and 10 minutes, and at most 5 codes an hour are
+  sent to one address, so guessing gets 25 tries in a million per hour, while the owner of the
+  address receives a mail for every code asked for. Asking for a code tells nothing about whether an
+  account exists.
+- Session tokens are stored as SHA-256 hashes, sign-in codes are never stored. The backed-up days
+  are stored as uploaded, not encrypted: whoever runs the server (or holds a backup of `DATA_DIR`)
+  can read where and when an account's owner skied. `accounts.json` and the day files are mode 0600.
+- The SMTP password is only ever sent over TLS with a verified certificate, or to `localhost`. The
+  mail itself is as private as email is.
+- With `ACCOUNT_MAIL=log` the codes are in the server log: see "Switching it on".
+- Per-IP limits (codes per hour, failed attempts) rely on nginx passing the real client address in
+  `X-Real-IP`. Behind a further proxy or CDN nginx has to restore it first (`real_ip_header`),
+  otherwise all clients share the CDN's addresses and its limits.
 
 ## Run locally
 
@@ -302,7 +517,9 @@ node --test server/test/*.test.js
 `server.test.js` covers the original API, `features.test.js` trails-since, stats, meet-up, status,
 renaming the group and the invite page, `compat.test.js` old and new versions against each other, `strava.test.js` the
 optional Strava connection against a fake Strava, `pistes.test.js` piste tiles against a fake Overpass
-(no test reaches the network).
+(no test reaches the network), `accounts.test.js` the optional accounts with a
+fake mailer and the SMTP client against a fake SMTP server (`test/fake-smtp.js`, which makes its own
+throwaway TLS certificate on every run).
 
 ## Simulator
 
@@ -334,7 +551,8 @@ curl -s http://127.0.0.1:3077/health          # {"ok":true}
 journalctl -u ski-tracker -n 20 --no-pager
 ```
 
-`--exclude data/` matters if `DATA_DIR` is inside the install directory: it keeps the snapshot. On
+`--exclude data/` matters if `DATA_DIR` is inside the install directory: it keeps the snapshot (and,
+with accounts on, `accounts.json` and the backed-up days under `accounts/`). On
 restart the server gets SIGTERM, writes a final snapshot and reloads it on start, so groups survive.
 
 Nothing else is needed for an update: no new dependency, no data migration, and the nginx `location /`
@@ -342,6 +560,8 @@ below already passes the invite page (`/j/...`) and piste tiles (`/api/pistes/..
 tiles live in `DATA_DIR/pistes/`, which the service creates itself (`StateDirectory=` makes
 `/var/lib/ski-tracker` writable by the service user even under `ProtectSystem=strict`). Optional: add `APP_URL=https://...` to
 `/etc/ski-tracker.env` for a "Get the app" link on the invite page.
+Accounts stay off until mail
+settings are added there (see "Accounts"); the nginx body limit of 1 MB already fits a day's upload.
 
 First-time setup, for reference:
 
