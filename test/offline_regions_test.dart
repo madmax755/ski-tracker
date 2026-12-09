@@ -611,7 +611,7 @@ void main() {
     expect(prefs.lastCenter, isNull);
     for (final style in MapStyle.values) {
       expect(style.label, isNotEmpty);
-      expect(style.palette.piste('easy'), isNot(style.palette.piste('intermediate')));
+      expect(style.palette.piste(Difficulty.easy), isNot(style.palette.piste(Difficulty.intermediate)));
     }
     expect(MapStyle.night.palette.dark, isTrue);
     expect(MapStyle.snow.palette.dark, isFalse);

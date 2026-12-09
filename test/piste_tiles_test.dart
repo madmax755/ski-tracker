@@ -252,8 +252,8 @@ void main() {
   test('the files of earlier versions still load, untouched, beside the tiles', () async {
     // The old single file, a region and a tile, all at once.
     final legacy = encodeWays([
-      const MapWay(id: 1, kind: MapWayKind.piste, name: 'Jérusalem (old)', detail: 'intermediate', coords: [45.325, 6.54, 45.322, 6.539]),
-      const MapWay(id: 100, kind: MapWayKind.lift, name: 'Old lift', detail: 'gondola', coords: [45.40, 6.60, 45.41, 6.61]),
+      const Piste(id: 1, name: 'Jérusalem (old)', difficulty: Difficulty.intermediate, coords: [45.325, 6.54, 45.322, 6.539]),
+      const Lift(id: 100, name: 'Old lift', type: LiftType.gondola, coords: [45.40, 6.60, 45.41, 6.61]),
     ]);
     File('${dir.path}/pistes_three_valleys.json').writeAsStringSync(legacy);
     final region = jsonEncode({

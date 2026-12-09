@@ -210,26 +210,6 @@ int? tripDayOf(int day, Iterable<DayEntry> history) {
   return (name: name == null || name.isEmpty ? 'Run ${profile.runNumber(run)}' : name, speed: run.maxSpeed, run: run);
 }
 
-/// Vertical by piste colour (a run counts as its hardest piste), easiest
-/// first; empty when no run's colour is known.
-List<({String? difficulty, double vertical})> verticalByColour(Iterable<Segment> runs) {
-  const order = ['novice', 'easy', 'intermediate', 'advanced', 'expert'];
-  final vertical = <String?, double>{};
-  bool known = false;
-  for (final r in runs) {
-    var d = r.difficulty;
-    if (d == 'freeride' || d == 'extreme') d = 'expert';
-    if (!order.contains(d)) d = null;
-    known |= d != null;
-    vertical[d] = (vertical[d] ?? 0) + r.verticalDropM;
-  }
-  if (!known) return const [];
-  return [
-    for (final d in [...order, null])
-      if ((vertical[d] ?? 0) > 0) (difficulty: d, vertical: vertical[d]!),
-  ];
-}
-
 /// Everything a day's picture says, gathered once.
 class DayRecap {
   final DateTime date;

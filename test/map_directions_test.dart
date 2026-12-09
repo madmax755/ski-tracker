@@ -7,7 +7,6 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skitracker/core/pistes.dart';
-import 'package:skitracker/core/route_guide.dart';
 import 'package:skitracker/core/ski_route.dart';
 import 'package:skitracker/core/slope_status.dart';
 import 'package:skitracker/core/track_point.dart';
@@ -130,7 +129,7 @@ void main() {
       final lift = way('Plein Sud', MapWayKind.lift);
       expect(dirs.destination!.lat, lift.coords[0]);
       final r = dirs.route!;
-      expect(r.steps.last.kind, isNot(StepKind.lift));
+      expect(r.steps.last.kind, isNot(LegKind.lift));
       expect(find.textContaining(RegExp(r'^about \d+ min$'), findRichText: true), findsOneWidget);
       expect(find.textContaining(RegExp(r'Arrive.\d')), findsOneWidget);
       expect(find.text('Start'), findsOneWidget);
@@ -144,7 +143,7 @@ void main() {
 
     testWidgets('a piste drawn as an area offers no way there', (tester) async {
       await makeApp(tester);
-      const bowl = MapWay(id: 1, kind: MapWayKind.piste, name: 'Bowl', detail: 'easy', coords: [
+      const bowl = Piste(id: 1, name: 'Bowl', difficulty: Difficulty.easy, coords: [
         45.3, 6.5, 45.31, 6.5, 45.31, 6.51, 45.3, 6.5, //
       ]);
       expect(bowl.isArea, isTrue);
@@ -231,7 +230,7 @@ void main() {
       await makeApp(tester);
       final dirs = await overviewToPleinSud(tester);
       expect(dirs.easiest, isNotNull, reason: 'the fastest way has a red, the easiest only blues');
-      expect(dirs.fastest!.hardest, 'intermediate');
+      expect(dirs.fastest!.hardest, Difficulty.intermediate);
       expect(dirs.easiest!.hardestRank, lessThan(dirs.fastest!.hardestRank));
       expect(find.text('Fastest'), findsOneWidget);
       await tester.tap(find.text('Easiest'));

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/friends/models.dart';
+import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/core/route_places.dart';
 import 'package:skitracker/core/ski_route.dart';
@@ -111,7 +112,7 @@ void _crew(ShotApp s) {
         id: 'sam',
         name: 'Samantha',
         lastSeen: -140000,
-        state: 'skiing',
+        activity: Activity.skiing,
         battery: 60,
         position: SharedPosition(t: t - 140000, lat: plein.coords[0], lon: plein.coords[1], alt: 2000)),
   ];

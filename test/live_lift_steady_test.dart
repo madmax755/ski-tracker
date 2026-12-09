@@ -24,7 +24,7 @@ void main() {
       k.straight(alongM: 2900, gainM: 900, speed: 4.6, bearing: 220);
       final top = k.here;
       final ways = <MapWay>[
-        liftLine('Pointe de la Masse', 'gondola', [bottom, top]),
+        liftLine('Pointe de la Masse', LiftType.gondola, [bottom, top]),
       ];
       final an = IncrementalAnalyzer()..lines = LiftLines(ways);
       final r = math.Random(5);

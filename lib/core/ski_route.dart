@@ -31,25 +31,23 @@ const int _piste = 0, _lift = 1, _liftDown = 2, _join = 3, _walk = 4;
 /// m/s, stops included (the line is straighter than the turns on it).
 /// About 15 km/h on a blue: an ordinary skier on a busy afternoon, not
 /// the fastest of the group.
-double pisteSpeed(String difficulty) => switch (difficulty) {
-      'novice' => 3.0,
-      'easy' => 4.2,
-      'intermediate' => 4.5,
-      'advanced' => 4.0,
-      'expert' || 'freeride' || 'extreme' => 2.8,
-      _ => 4.0,
+double pisteSpeed(Difficulty? difficulty) => switch (difficulty) {
+      Difficulty.novice => 3.0,
+      Difficulty.easy => 4.2,
+      Difficulty.intermediate => 4.5,
+      Difficulty.advanced || null => 4.0,
+      Difficulty.expert || Difficulty.freeride || Difficulty.extreme => 2.8,
     };
 
 /// Speed of a lift along its line, m/s.
-double liftSpeed(String aerialway) => switch (aerialway) {
-      'cable_car' => 9.0,
-      'funicular' => 8.0,
-      'gondola' || 'mixed_lift' => 5.0,
-      'chair_lift' => 4.0,
-      'drag_lift' || 't-bar' || 'j-bar' || 'platter' => 3.0,
-      'rope_tow' => 2.0,
-      'magic_carpet' => 0.8,
-      _ => 3.0,
+double liftSpeed(LiftType type) => switch (type) {
+      LiftType.cableCar => 9.0,
+      LiftType.funicular => 8.0,
+      LiftType.gondola || LiftType.mixedLift => 5.0,
+      LiftType.chairLift => 4.0,
+      LiftType.dragLift || LiftType.tBar || LiftType.jBar || LiftType.platter || LiftType.other => 3.0,
+      LiftType.ropeTow => 2.0,
+      LiftType.magicCarpet => 0.8,
     };
 
 /// Speeds learned from recorded rides, by the lift's way id (see
@@ -58,23 +56,22 @@ Map<int, double> learnedLiftSpeeds = const {};
 
 /// The speed of lift [w] along its line: as learned from rides of it, held
 /// within what a lift of its kind can plausibly run at, else its kind's.
-double liftSpeedOf(MapWay w) {
-  final kind = liftSpeed(w.detail);
+double liftSpeedOf(Lift w) {
+  final kind = liftSpeed(w.type);
   final learned = learnedLiftSpeeds[w.id];
   return learned == null ? kind : learned.clamp(0.5 * kind, 2 * kind);
 }
 
 /// Getting on: the queue and, for a cable car, the wait for the next cabin.
-double liftBoardS(String aerialway) => switch (aerialway) {
-      'cable_car' || 'funicular' => 300,
-      'gondola' || 'mixed_lift' || 'chair_lift' => 180,
-      'magic_carpet' => 60,
-      _ => 120,
+double liftBoardS(LiftType type) => switch (type) {
+      LiftType.cableCar || LiftType.funicular => 300,
+      LiftType.gondola || LiftType.mixedLift || LiftType.chairLift => 180,
+      LiftType.magicCarpet => 60,
+      LiftType.dragLift || LiftType.tBar || LiftType.jBar || LiftType.platter || LiftType.ropeTow || LiftType.other => 120,
     };
 
-/// Lifts that may be ridden down as well as up.
-bool rideableDown(String aerialway) =>
-    aerialway == 'gondola' || aerialway == 'cable_car' || aerialway == 'funicular' || aerialway == 'mixed_lift';
+/// Lifts that may be ridden down as well as up: the ones with cabins.
+bool rideableDown(LiftType type) => type.liftClass == LiftClass.cabin;
 
 const double _walkSpeed = 0.8; // boots on snow, skis on the shoulder
 const double _joinSpeed = 2.0; // a few skating steps across
@@ -110,7 +107,7 @@ class Pace {
 
   static const ordinary = Pace(1);
 
-  double of(String difficulty) => byRank[difficultyRank(difficulty)] ?? base;
+  double of(Difficulty? difficulty) => byRank[difficultyRank(difficulty)] ?? base;
 
   @override
   bool operator ==(Object other) =>
@@ -138,7 +135,7 @@ class RouteProfile {
   static const fastest = RouteProfile();
 
   /// What a second on a piste of [difficulty] costs; null: not used at all.
-  double? pisteWeight(String difficulty) {
+  double? pisteWeight(Difficulty? difficulty) {
     final rank = difficultyRank(difficulty);
     if (avoidBlack && rank >= 4) return null;
     if (!easy) return 1;
@@ -152,10 +149,23 @@ class RouteProfile {
   int get hashCode => Object.hash(easy, avoidBlack);
 }
 
+/// How a stretch of a route is covered.
+enum LegKind {
+  piste,
+  lift,
+
+  /// A cabin ridden down.
+  liftDown,
+  walk;
+
+  bool get isLift => this == lift || this == liftDown;
+}
+
 /// One stretch of a route on one line.
 class RouteLeg {
-  /// `piste`, `lift`, `liftDown` or `walk`.
-  final String kind;
+  final LegKind kind;
+
+  /// The piste or lift; null for a walk.
   final MapWay? way;
   final double seconds;
   final double lengthM;
@@ -169,7 +179,7 @@ class RouteLeg {
 
 /// A lift the route rides that closes before it would be boarded.
 class LateLift {
-  final MapWay way;
+  final Lift way;
   final String closes;
   const LateLift(this.way, this.closes);
 }
@@ -190,10 +200,10 @@ class SkiRoute {
   SkiRoute withClosed(List<MapWay> closed) => SkiRoute(seconds, legs, lateLifts: lateLifts, closedWays: closed);
 
   /// The lifts ridden, in order (each once).
-  List<MapWay> get lifts {
-    final out = <MapWay>[];
+  List<Lift> get lifts {
+    final out = <Lift>[];
     for (final l in legs) {
-      if ((l.kind == 'lift' || l.kind == 'liftDown') && l.way != null && (out.isEmpty || out.last != l.way)) out.add(l.way!);
+      if (l.way case final Lift w when out.isEmpty || out.last != w) out.add(w);
     }
     return out;
   }
@@ -204,16 +214,18 @@ class SkiRoute {
   List<String> get steps {
     final parts = <String>[];
     for (final l in legs) {
-      if (l.kind == 'walk' || l.seconds < 45) continue;
-      final w = l.way!;
+      if (l.seconds < 45) continue;
       final String part;
-      if (l.kind == 'piste') {
-        if (w.name.isEmpty) continue;
-        part = w.name;
-      } else {
-        final type = liftTypeName(w.detail).toLowerCase();
-        final base = w.name.isEmpty ? 'a $type' : '${w.name} $type';
-        part = l.kind == 'liftDown' ? '$base down' : base;
+      switch (l.way) {
+        case null:
+          continue;
+        case Piste(:final name):
+          if (name.isEmpty) continue;
+          part = name;
+        case Lift(:final name, :final type):
+          final what = type.label.toLowerCase();
+          final base = name.isEmpty ? 'a $what' : '$name $what';
+          part = l.kind == LegKind.liftDown ? '$base down' : base;
       }
       if (parts.isNotEmpty && parts.last == part) continue;
       parts.add(part);
@@ -224,7 +236,7 @@ class SkiRoute {
   /// "Jerusalem → Roc 1 chairlift → Biolley"; '' when nothing is named.
   String get summary => steps.join(' → ');
 
-  bool get usesLift => legs.any((l) => l.kind == 'lift' || l.kind == 'liftDown');
+  bool get usesLift => legs.any((l) => l.kind.isLift);
 }
 
 /// What is known about whether a line can be used: null for nothing known.
@@ -393,13 +405,13 @@ class SkiGraph {
         nodeOf[w][pos] = id;
         ids.add(id);
       }
-      if (way.kind == MapWayKind.lift) {
+      if (way is Lift) {
         double m = 0;
         for (var i = 0; i + 1 < n; i++) {
           m += _metres(c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
         }
         edge(ids.first, ids.last, _lift, w, m);
-        if (rideableDown(way.detail)) edge(ids.last, ids.first, _liftDown, w, m);
+        if (rideableDown(way.type)) edge(ids.last, ids.first, _liftDown, w, m);
         ends
           ..add(ids.first)
           ..add(ids.last);
@@ -529,10 +541,10 @@ class SkiGraph {
     final late = <LateLift>[];
     var t = 0.0;
     for (final l in loose.legs) {
-      if ((l.kind == 'lift' || l.kind == 'liftDown') && l.way != null) {
-        final s = statusOf(l.way!);
+      if (l.way case final Lift lift) {
+        final s = statusOf(lift);
         final closes = _minutes(s?.closes);
-        if (closes != null && nowMinutes + t / 60 >= closes) late.add(LateLift(l.way!, s!.closes!));
+        if (closes != null && nowMinutes + t / 60 >= closes) late.add(LateLift(lift, s!.closes!));
       }
       t += l.seconds;
     }
@@ -595,7 +607,7 @@ class SkiGraph {
         if (bestW == w) total = acc;
       }
       if (bestW != null) {
-        final way = ways[bestW];
+        final way = ways[bestW] as Lift;
         final top = nearestNode(way.coords[way.coords.length - 2], way.coords.last, radiusM: 1);
         if (top >= 0) {
           dist[top] = time[top] = (total - along) / liftSpeedOf(way);
@@ -649,15 +661,16 @@ class SkiGraph {
         switch (k) {
           case _piste:
             if (!open(w)) continue;
-            final pw = profile.pisteWeight(ways[w].detail);
+            final difficulty = (ways[w] as Piste).difficulty;
+            final pw = profile.pisteWeight(difficulty);
             if (pw == null) continue;
             weight = pw;
-            s = m / (pisteSpeed(ways[w].detail) * pace.of(ways[w].detail));
+            s = m / (pisteSpeed(difficulty) * pace.of(difficulty));
           case _lift:
           case _liftDown:
             if (!open(w) || !inHours(w, time[u])) continue;
-            final type = ways[w].detail;
-            s = liftBoardS(type) + m / liftSpeedOf(ways[w]) + (k == _liftDown ? _downPenaltyS : 0);
+            final lift = ways[w] as Lift;
+            s = liftBoardS(lift.type) + m / liftSpeedOf(lift) + (k == _liftDown ? _downPenaltyS : 0);
           case _join:
             s = m / _joinSpeed;
           default:
@@ -675,7 +688,7 @@ class SkiGraph {
     }
     if (best == double.infinity) return null;
     if (bestNode < 0) {
-      return SkiRoute(bestTime, [RouteLeg('walk', null, bestTime, direct, path: [fromLat, fromLon, toLat, toLon])]);
+      return SkiRoute(bestTime, [RouteLeg(LegKind.walk, null, bestTime, direct, path: [fromLat, fromLon, toLat, toLon])]);
     }
 
     // Back along the edges, then lines merged into legs.
@@ -701,31 +714,31 @@ class SkiGraph {
         m += _metres(path[path.length - 2], path.last, c[2 * i], c[2 * i + 1]);
         path..add(c[2 * i])..add(c[2 * i + 1]);
       }
-      legs.add(RouteLeg('lift', riding, time[u], m, path: path));
+      legs.add(RouteLeg(LegKind.lift, riding, time[u], m, path: path));
     }
     var t = time[u];
     if (riding == null && t > 0) {
-      legs.add(RouteLeg('walk', null, t, _metres(fromLat, fromLon, _lat[u], _lon[u]),
+      legs.add(RouteLeg(LegKind.walk, null, t, _metres(fromLat, fromLon, _lat[u], _lon[u]),
           path: [fromLat, fromLon, _lat[u], _lon[u]]));
     }
     for (final e in edges.reversed) {
       final k = _kind[e], w = _way[e];
       final s = time[_to[e]] - t;
       t = time[_to[e]];
-      final kind = switch (k) { _piste => 'piste', _lift => 'lift', _liftDown => 'liftDown', _ => 'walk' };
+      final kind = switch (k) { _piste => LegKind.piste, _lift => LegKind.lift, _liftDown => LegKind.liftDown, _ => LegKind.walk };
       final way = w < 0 ? null : ways[w];
       final a = _src[e], b = _to[e];
       final List<double> path;
-      if (k == _lift || k == _liftDown) {
+      if (kind.isLift) {
         final c = way!.coords;
-        path = k == _lift
+        path = kind == LegKind.lift
             ? List.of(c)
             : [for (var i = way.pointCount - 1; i >= 0; i--) ...[c[2 * i], c[2 * i + 1]]];
       } else {
         path = [_lat[a], _lon[a], _lat[b], _lon[b]];
       }
       final prev = legs.isEmpty ? null : legs.last;
-      if (prev != null && prev.kind == kind && prev.way == way && kind != 'lift' && kind != 'liftDown') {
+      if (prev != null && prev.kind == kind && prev.way == way && !kind.isLift) {
         legs[legs.length - 1] =
             RouteLeg(kind, way, prev.seconds + s, prev.lengthM + _len[e], path: [...prev.path, ...path.skip(2)]);
       } else {
@@ -734,28 +747,26 @@ class SkiGraph {
     }
     final tail = bestTime - t;
     if (tail > 0) {
-      legs.add(RouteLeg('walk', null, tail, _metres(_lat[bestNode], _lon[bestNode], toLat, toLon),
+      legs.add(RouteLeg(LegKind.walk, null, tail, _metres(_lat[bestNode], _lon[bestNode], toLat, toLon),
           path: [_lat[bestNode], _lon[bestNode], toLat, toLon]));
     }
     return SkiRoute(bestTime, legs);
   }
-
 }
 
 /// The latest time of day (resort minutes) [route] can be set off on and
 /// still board each lift on it before it closes, and the lift that decides
 /// it; null when no lift on it has a closing time known.
-({double minutes, MapWay lift, String closes})? latestDeparture(SkiRoute route, StatusOf statusOf) {
-  ({double minutes, MapWay lift, String closes})? best;
+({double minutes, Lift lift, String closes})? latestDeparture(SkiRoute route, StatusOf statusOf) {
+  ({double minutes, Lift lift, String closes})? best;
   var t = 0.0;
   for (final l in route.legs) {
-    final w = l.way;
-    if ((l.kind == 'lift' || l.kind == 'liftDown') && w != null) {
+    if (l.way case final Lift w) {
       final closes = statusOf(w)?.closes;
       final c = _minutes(closes);
       if (c != null) {
         // Boarded after the queue: the ride itself may run past closing.
-        final wait = (l.seconds - l.lengthM / liftSpeedOf(w)).clamp(0.0, liftBoardS(w.detail) + rideDownExtraS);
+        final wait = (l.seconds - l.lengthM / liftSpeedOf(w)).clamp(0.0, liftBoardS(w.type) + rideDownExtraS);
         final latest = c - (t + wait) / 60;
         if (best == null || latest < best.minutes) best = (minutes: latest, lift: w, closes: closes!);
       }

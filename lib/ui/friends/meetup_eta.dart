@@ -76,7 +76,7 @@ class MeetupEta {
   /// "by piste and lift", "on skis", "on foot".
   String get how {
     if (route.usesLift) return 'by piste and lift';
-    return route.legs.any((l) => l.kind == 'piste') ? 'on skis' : 'on foot';
+    return route.legs.any((l) => l.kind == LegKind.piste) ? 'on skis' : 'on foot';
   }
 
   /// The headline: what to do about it.

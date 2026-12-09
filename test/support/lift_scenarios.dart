@@ -34,7 +34,7 @@ LiftMoment chairRide({double fraction = 0.6, bool twice = true, String name = 'M
   }
   final board = k.timeMs;
   ride();
-  final ways = [liftLine(name, 'chair_lift', [bottom, k.here])];
+  final ways = [liftLine(name, LiftType.chairLift, [bottom, k.here])];
   return (live: _classify(k.points, board + (360000 * fraction).round(), ways), ways: ways);
 }
 

@@ -399,7 +399,7 @@ void main() {
       expect(find.textContaining('Top in'), findsNothing);
       // A map of somewhere else.
       app.app.pistes.index = PisteIndex([
-        MapWay(id: 1, kind: MapWayKind.lift, name: 'Elsewhere', detail: 'chair_lift', coords: [46.5, 11.7, 46.51, 11.71]),
+        Lift(id: 1, name: 'Elsewhere', type: LiftType.chairLift, coords: [46.5, 11.7, 46.51, 11.71]),
       ]);
       setRecording(app, m.live, activity: Activity.lift, speed: 5);
       await settle(tester);
@@ -542,7 +542,7 @@ void main() {
       final run = dayUntil(SegmentType.run, 1, fraction: 0, extraSeconds: 95);
       run.segments.lastWhere((s) => s.type == SegmentType.run)
         ..name = 'Combe de Caron · Boismint · Plein Sud'
-        ..difficulty = 'advanced';
+        ..difficulty = Difficulty.advanced;
       setRecording(app, run, activity: Activity.skiing, speed: 31.2);
       await settle(tester);
       expect(tester.takeException(), isNull, reason: 'skiing');

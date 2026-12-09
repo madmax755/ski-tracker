@@ -1,4 +1,3 @@
-import 'distance.dart';
 import 'package:flutter/painting.dart';
 
 import '../../core/format.dart';
@@ -8,6 +7,7 @@ import '../../core/friends/whereabouts.dart';
 import '../../core/motion_classifier.dart';
 import '../../core/pistes.dart';
 import '../theme.dart';
+import 'distance.dart';
 
 /// What the friends list, the detail sheet and the map markers all need to
 /// know about one member, worked out once.
@@ -72,7 +72,7 @@ class FriendView {
   String get name => member.name;
   bool get isLive => freshness == Freshness.live;
   bool get hasPosition => member.position != null;
-  Activity? get activity => activityFromWire(member.state);
+  Activity? get activity => member.activity;
 
   /// State colour while live; grey once the position is old or missing.
   Color get color {
@@ -93,7 +93,7 @@ class FriendView {
 
   /// What they are doing and where, in a few words: "Skiing Jerusalem (red)",
   /// "On Masse 1", or just "Skiing" when the piste map has no name for it.
-  String get activityPhrase => where?.phrase(member.state) ?? stateText ?? 'Sharing a position';
+  String get activityPhrase => where?.phrase(activity) ?? stateText ?? 'Sharing a position';
 
   /// One sentence for a screen reader.
   String get spoken {

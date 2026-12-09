@@ -20,11 +20,10 @@ List<MapWay> _liftLines() {
   int n = 0;
   return [
     for (final s in clean.lifts)
-      MapWay(
+      Lift(
         id: ++n,
-        kind: MapWayKind.lift,
         name: 'Lift $n',
-        detail: 'chair_lift',
+        type: LiftType.chairLift,
         coords: [
           clean.points[s.startIndex].lat,
           clean.points[s.startIndex].lon,
@@ -250,12 +249,12 @@ void main() {
     test('skiing down under a lift line is not a ride; nor is a line elsewhere', () {
       final a = const MotionClassifier().analyze(day.points);
       final run = a.runs.first;
-      final under = MapWay(id: 9, kind: MapWayKind.lift, name: 'Under', detail: 'chair_lift', coords: [
+      final under = Lift(id: 9, name: 'Under', type: LiftType.chairLift, coords: [
         a.points[run.endIndex].lat, a.points[run.endIndex].lon, //
         a.points[run.startIndex].lat, a.points[run.startIndex].lon,
       ]);
-      const far = MapWay(id: 10, kind: MapWayKind.lift, name: 'Far', detail: 'gondola', coords: [46.0, 7.0, 46.01, 7.0]);
-      const piste = MapWay(id: 11, kind: MapWayKind.piste, name: 'P', detail: 'easy', coords: [45.3, 6.5, 45.4, 6.6]);
+      const far = Lift(id: 10, name: 'Far', type: LiftType.gondola, coords: [46.0, 7.0, 46.01, 7.0]);
+      const piste = Piste(id: 11, name: 'P', difficulty: Difficulty.easy, coords: [45.3, 6.5, 45.4, 6.6]);
       // The day's lifts go back up the lines of its runs, so look at the run alone.
       final pts = a.points.sublist(run.startIndex, run.endIndex + 1);
       final alt = a.altitude.sublist(run.startIndex, run.endIndex + 1);

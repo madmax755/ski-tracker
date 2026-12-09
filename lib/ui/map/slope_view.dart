@@ -146,12 +146,12 @@ String sourceLiftType(String detail) => switch (detail) {
       _ => '',
     };
 
-/// The piste colours the sources use, in the map's own difficulty words.
-String? sourceDifficulty(String detail) => switch (detail) {
-      'novice' || 'green' => 'novice',
-      'easy' || 'blue' => 'easy',
-      'intermediate' || 'red' => 'intermediate',
-      'advanced' || 'expert' || 'black' => 'advanced',
+/// The piste colours the sources use, as the map's own difficulties.
+Difficulty? sourceDifficulty(String detail) => switch (detail) {
+      'novice' || 'green' => Difficulty.novice,
+      'easy' || 'blue' => Difficulty.easy,
+      'intermediate' || 'red' => Difficulty.intermediate,
+      'advanced' || 'expert' || 'black' => Difficulty.advanced,
       _ => null,
     };
 
@@ -226,8 +226,8 @@ class ValleyBoard {
 
   /// Pistes open and in all, per colour (novice..advanced), where the sources
   /// give the colour.
-  List<({String difficulty, int open, int total})> get pistesByColour => [
-        for (final d in const ['novice', 'easy', 'intermediate', 'advanced'])
+  List<({Difficulty difficulty, int open, int total})> get pistesByColour => [
+        for (final d in const [Difficulty.novice, Difficulty.easy, Difficulty.intermediate, Difficulty.advanced])
           (
             difficulty: d,
             open: pistes.where((e) => sourceDifficulty(e.detail) == d && openNow(e, now)).length,

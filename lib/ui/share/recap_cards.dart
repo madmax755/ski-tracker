@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
+import '../../core/map_way.dart';
 import '../../core/season.dart';
 import '../day/pistes_card.dart';
 import '../theme.dart';
@@ -638,7 +639,7 @@ class _PistesPainter extends CustomPainter {
 /// Vertical by piste colour as the rule above the footer; a plain rule when
 /// no colour is known.
 class RecapColourBar extends StatelessWidget {
-  final List<({String? difficulty, double vertical})> colours;
+  final List<({Difficulty? difficulty, double vertical})> colours;
   final RecapPalette palette;
   const RecapColourBar({super.key, required this.colours, required this.palette});
 
@@ -647,8 +648,8 @@ class RecapColourBar extends StatelessWidget {
     final p = palette;
     if (colours.isEmpty) return Container(height: 1, color: p.hairline);
     final total = colours.fold<double>(0, (a, c) => a + c.vertical);
-    Color colour(String? d) => switch (d) {
-          'advanced' => p.dark ? const Color(0xFFE8E8E8) : p.ink,
+    Color colour(Difficulty? d) => switch (d) {
+          Difficulty.advanced => p.dark ? const Color(0xFFE8E8E8) : p.ink,
           null => p.faint.withValues(alpha: 0.5),
           _ => difficultyColor(d),
         };

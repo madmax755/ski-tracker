@@ -14,7 +14,7 @@ typedef RideFixes = ({List<TrackPoint> points, List<double> altitude, int start,
 /// often draws "Olympe 1", "Olympe 2" and "Olympe 3" as three ways).
 class LiftCourse {
   /// The lines, in the order ridden.
-  final List<MapWay> sections;
+  final List<Lift> sections;
 
   /// Lat/lon of the whole course from the station boarded towards to the
   /// station ridden to, and the distance along it at each point.
@@ -32,7 +32,7 @@ class LiftCourse {
   double get lengthM => _cum.last;
 
   /// The section at [m] along the course.
-  MapWay sectionAt(double m) {
+  Lift sectionAt(double m) {
     int k = 0;
     while (k + 1 < sections.length && _sectionStartM[k + 1] <= m) {
       k++;
@@ -49,11 +49,11 @@ class LiftCourse {
   /// the same kind, without turning back, and of the same name but for a
   /// section number. Two lifts that merely share a station have their own
   /// names, and stay apart.
-  static LiftCourse build(MapWay way, int dir, Iterable<MapWay> lifts) {
+  static LiftCourse build(Lift way, int dir, Iterable<Lift> lifts) {
     final family = _family(way.name);
-    final chain = <(MapWay, bool)>[(way, dir < 0)];
+    final chain = <(Lift, bool)>[(way, dir < 0)];
     final used = {way.id};
-    List<double> pts(MapWay w, bool rev) {
+    List<double> pts(Lift w, bool rev) {
       final out = <double>[];
       for (int i = 0; i < w.pointCount; i++) {
         final k = rev ? w.pointCount - 1 - i : i;
@@ -66,17 +66,17 @@ class LiftCourse {
 
     // From the end of the line in direction [ahead] (true: forwards), the one
     // line that carries on, and whether it runs reversed.
-    (MapWay, bool)? next(MapWay w, bool rev, bool ahead) {
+    (Lift, bool)? next(Lift w, bool rev, bool ahead) {
       if (family.isEmpty) return null;
       final p = pts(w, rev);
       final n = p.length;
       final endLat = ahead ? p[n - 2] : p[0], endLon = ahead ? p[n - 1] : p[1];
       final inLat = ahead ? p[n - 4] : p[2], inLon = ahead ? p[n - 3] : p[3];
       final heading = ahead ? bearing(inLat, inLon, endLat, endLon) : bearing(endLat, endLon, inLat, inLon);
-      (MapWay, bool)? found;
+      (Lift, bool)? found;
       for (final o in lifts) {
-        if (used.contains(o.id) || o.kind != MapWayKind.lift || o.pointCount < 2) continue;
-        if (o.detail != w.detail || _family(o.name) != family) continue;
+        if (used.contains(o.id) || o.pointCount < 2) continue;
+        if (o.type != w.type || _family(o.name) != family) continue;
         final c = o.coords, m = o.pointCount;
         final first = haversine(endLat, endLon, c[0], c[1]) <= _stationM;
         final last = haversine(endLat, endLon, c[2 * m - 2], c[2 * m - 1]) <= _stationM;

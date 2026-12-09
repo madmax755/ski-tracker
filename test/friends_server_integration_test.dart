@@ -17,6 +17,7 @@ import 'package:skitracker/core/friends/invite.dart';
 import 'package:skitracker/core/friends/leaderboard.dart';
 import 'package:skitracker/core/friends/models.dart';
 import 'package:skitracker/core/friends/position_queue.dart';
+import 'package:skitracker/core/motion_classifier.dart';
 
 String? nodeProblem() {
   try {
@@ -127,7 +128,7 @@ void main() {
     for (int i = from; i < from + 3; i++) {
       clock = clock.add(const Duration(seconds: 20));
       await recorder.onPosition(SharedPosition(
-          t: t0 + i * 1000, lat: 45.3300 - i * 0.0005, lon: 6.5400, alt: 2300.0 - i * 20, speed: 14, state: 'skiing'));
+          t: t0 + i * 1000, lat: 45.3300 - i * 0.0005, lon: 6.5400, alt: 2300.0 - i * 20, speed: 14, activity: Activity.skiing));
     }
   }
 
@@ -154,7 +155,7 @@ void main() {
     await maxView.tick();
     expect(maxView.serverFeatures, containsAll(['trail', 'stats', 'meetup', 'status', 'invite']));
     var friend = named(maxView, 'Sam');
-    expect(friend.state, 'skiing');
+    expect(friend.activity, Activity.skiing);
     expect(friend.position!.alt, 2260);
     expect(friend.trail.length, 3);
     expect(friend.trail.map((p) => p.t), orderedEquals(friend.trail.map((p) => p.t).toList()..sort()));
@@ -242,7 +243,7 @@ void main() {
     final maxView = await engineFor(max);
     await maxView.tick();
     var friend = named(maxView, 'Sam');
-    expect(friend.state, 'skiing');
+    expect(friend.activity, Activity.skiing);
     expect(friend.position!.alt, 2260);
     expect(friend.trail.length, 3);
     // Nothing of the new things, and no claim that they exist.

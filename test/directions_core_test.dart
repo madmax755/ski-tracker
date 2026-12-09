@@ -16,11 +16,11 @@ List<double> line(List<(double, double)> pts) => [
       for (final (e, n) in pts) ...[at(e, n).$1, at(e, n).$2]
     ];
 
-MapWay piste(int id, String name, List<(double, double)> pts, {String difficulty = 'easy'}) =>
-    MapWay(id: id, kind: MapWayKind.piste, name: name, detail: difficulty, coords: line(pts));
+MapWay piste(int id, String name, List<(double, double)> pts, {Difficulty? difficulty = Difficulty.easy}) =>
+    Piste(id: id, name: name, difficulty: difficulty, coords: line(pts));
 
-MapWay lift(int id, String name, List<(double, double)> pts, {String type = 'chair_lift'}) =>
-    MapWay(id: id, kind: MapWayKind.lift, name: name, detail: type, coords: line(pts));
+MapWay lift(int id, String name, List<(double, double)> pts, {LiftType type = LiftType.chairLift}) =>
+    Lift(id: id, name: name, type: type, coords: line(pts));
 
 SkiRoute? go(SkiGraph g, (double, double) from, (double, double) to,
     {StatusOf? statusOf, int? nowMinutes, Pace? pace}) {
@@ -33,7 +33,7 @@ SlopeStatus status(String name, SlopeState state, {String? closes, bool lift = t
     name: name, isLift: lift, state: state, area: 'x', checkedAt: 0, source: SlopeSource.openPiste, closes: closes);
 
 /// A run of [metres] at [speed] m/s on [difficulty].
-Segment run(double metres, double speed, {String? difficulty}) => Segment(
+Segment run(double metres, double speed, {Difficulty? difficulty}) => Segment(
       type: SegmentType.run,
       startIndex: 0,
       endIndex: 1,
@@ -47,7 +47,7 @@ Segment run(double metres, double speed, {String? difficulty}) => Segment(
 void main() {
   group('pace', () {
     test('too little skied: the ordinary pace', () {
-      final t = tallyRuns([run(800, 10, difficulty: 'easy'), run(800, 10, difficulty: 'easy')]);
+      final t = tallyRuns([run(800, 10, difficulty: Difficulty.easy), run(800, 10, difficulty: Difficulty.easy)]);
       expect(paceFrom([t]), Pace.ordinary);
       expect(paceFrom([t]).personal, isFalse);
     });
@@ -60,33 +60,33 @@ void main() {
 
     test('twice as fast as ordinary on reds: as fast as is believed, 1.6 times', () {
       final v = referenceRunSpeed(3) * 2;
-      final t = tallyRuns([for (var i = 0; i < 6; i++) run(1200, v, difficulty: 'intermediate')]);
+      final t = tallyRuns([for (var i = 0; i < 6; i++) run(1200, v, difficulty: Difficulty.intermediate)]);
       final p = paceFrom([t]);
       expect(p.personal, isTrue);
       // A speed factor: twice ordinary, but never past 1.6.
       expect(p.base, 1.6);
-      expect(p.of('intermediate'), closeTo(1.6, 0.001));
+      expect(p.of(Difficulty.intermediate), closeTo(1.6, 0.001));
     });
 
     test('slower skier: factors below 1, never under 0.6', () {
-      final slow = tallyRuns([for (var i = 0; i < 5; i++) run(1000, referenceRunSpeed(2) / 1.3, difficulty: 'easy')]);
+      final slow = tallyRuns([for (var i = 0; i < 5; i++) run(1000, referenceRunSpeed(2) / 1.3, difficulty: Difficulty.easy)]);
       expect(paceFrom([slow]).base, closeTo(1 / 1.3, 0.01));
-      final crawl = tallyRuns([for (var i = 0; i < 5; i++) run(1000, referenceRunSpeed(2) / 4, difficulty: 'easy')]);
+      final crawl = tallyRuns([for (var i = 0; i < 5; i++) run(1000, referenceRunSpeed(2) / 4, difficulty: Difficulty.easy)]);
       expect(paceFrom([crawl]).base, 0.6);
     });
 
     test('a colour skied little leans on the overall pace', () {
       final days = tallyRuns([
-        for (var i = 0; i < 6; i++) run(1500, referenceRunSpeed(2), difficulty: 'easy'),
-        for (var i = 0; i < 3; i++) run(600, referenceRunSpeed(4) / 1.5, difficulty: 'advanced'),
+        for (var i = 0; i < 6; i++) run(1500, referenceRunSpeed(2), difficulty: Difficulty.easy),
+        for (var i = 0; i < 3; i++) run(600, referenceRunSpeed(4) / 1.5, difficulty: Difficulty.advanced),
       ]);
       final p = paceFrom([days]);
-      expect(p.byRank.containsKey(difficultyRank('advanced')), isTrue);
+      expect(p.byRank.containsKey(difficultyRank(Difficulty.advanced)), isTrue);
       // Its own factor is 1 / 1.5, pulled well towards the overall one.
-      expect(p.of('advanced'), greaterThan(1 / 1.5));
-      expect(p.of('advanced'), lessThan(p.base));
+      expect(p.of(Difficulty.advanced), greaterThan(1 / 1.5));
+      expect(p.of(Difficulty.advanced), lessThan(p.base));
       // Nothing known of greens: the overall pace.
-      expect(p.of('novice'), p.base);
+      expect(p.of(Difficulty.novice), p.base);
     });
 
     test('a faster pace makes the skiing quicker, never the lift', () {
@@ -134,7 +134,7 @@ void main() {
     final g = SkiGraph([
       lift(10, 'First', [(0, 0), (0, 1500)]),
       piste(1, 'Across', [(0, 1500), (2000, 1000)]),
-      lift(11, 'Second', [(2000, 1000), (2000, 2500)], type: 'gondola'),
+      lift(11, 'Second', [(2000, 1000), (2000, 2500)], type: LiftType.gondola),
     ]);
 
     test('leave by: the latest start that still makes every lift', () {

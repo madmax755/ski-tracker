@@ -219,8 +219,8 @@ void main() {
       final again = k.timeMs;
       k.straight(alongM: 1400, gainM: 280, speed: 5, bearing: 165);
       final end = k.timeMs;
-      ways.add(liftLine('Lower', 'gondola', [bottom, mid]));
-      ways.add(liftLine('Upper', 'gondola', [mid, k.here]));
+      ways.add(liftLine('Lower', LiftType.gondola, [bottom, mid]));
+      ways.add(liftLine('Upper', LiftType.gondola, [mid, k.here]));
       _leave(k);
       final a = _withLines(k, ways);
       expect(a.lifts.map((l) => l.name), ['Lower', 'Upper'], reason: _describe(a));
@@ -262,7 +262,7 @@ void main() {
       k.straight(alongM: 400, gainM: 60, speed: 5, bearing: 150);
       k.straight(alongM: 3000, gainM: 420, speed: 5, bearing: 150, recorded: false);
       k.straight(alongM: 300, gainM: 50, speed: 5, bearing: 150);
-      ways.add(liftLine('Höllkar', 'gondola', [bottom, k.here]));
+      ways.add(liftLine('Höllkar', LiftType.gondola, [bottom, k.here]));
       final r = Ridden('Höllkar', start, k.timeMs, bottom, k.here);
       _leave(k);
       final a = _withLines(k, ways);
@@ -321,7 +321,7 @@ void main() {
           final k = _arrive(seed);
           final bottom = k.here;
           k.straight(alongM: alongM, gainM: gainM, speed: 2.2, bearing: 300);
-          ways.add(liftLine('Platter', 'platter', [bottom, k.here]));
+          ways.add(liftLine('Platter', LiftType.platter, [bottom, k.here]));
           k.stand(30);
           final from = k.timeMs;
           k.straight(alongM: alongM, gainM: -gainM, speed: speed, bearing: 120);
@@ -349,7 +349,7 @@ void main() {
           final start = k.timeMs;
           k.straight(alongM: 628, gainM: 78, speed: 4, bearing: 20);
           final up = Ridden('Larnags', start, k.timeMs, bottom, k.here);
-          ways.add(liftLine('Larnags', 'gondola', [bottom, k.here]));
+          ways.add(liftLine('Larnags', LiftType.gondola, [bottom, k.here]));
           k.stand(60);
           final from = k.timeMs;
           if (narrow) {
@@ -401,8 +401,8 @@ void main() {
         final k = TrackSketch(seed: seed)..stand(60);
         final station = k.here;
         final ways = [
-          liftLine('Chair', 'chair_lift', [station, towards(station, 240, 1100)]),
-          liftLine('Tow', 'platter', [towards(station, 150, 20), towards(towards(station, 150, 20), 240, 300)]),
+          liftLine('Chair', LiftType.chairLift, [station, towards(station, 240, 1100)]),
+          liftLine('Tow', LiftType.platter, [towards(station, 150, 20), towards(towards(station, 150, 20), 240, 300)]),
         ];
         k.walk(70, bearing: 240);
         k.stand(120);
@@ -427,7 +427,7 @@ void main() {
       k.stand(40);
       final top = k.here;
       k.skiTo(towards(top, 100, 900), dropM: 220, speed: 12, turnDeg: 20);
-      others.add(MapWay(id: 900, kind: MapWayKind.piste, name: 'Blue 5', detail: 'easy', coords: [
+      others.add(Piste(id: 900, name: 'Blue 5', difficulty: Difficulty.easy, coords: [
         top.lat, top.lon, k.here.lat, k.here.lon, //
       ]));
       k.stand(90);
@@ -443,7 +443,7 @@ void main() {
       PisteIndex([...onLines, ...others]).label(a);
       expect(a.lifts.map((l) => l.name), ['Zirmbahn', 'Plan des Mains']);
       expect(a.runs.first.name, 'Blue 5');
-      expect(a.runs.first.difficulty, 'easy');
+      expect(a.runs.first.difficulty, Difficulty.easy);
       expect(a.lifts.last.startTime, lessThan(second.startMs + 30000));
     });
 
@@ -464,7 +464,7 @@ void main() {
       final k = _arrive(9);
       final bottom = k.here;
       k.straight(alongM: 169, gainM: 20, speed: 1.5, bearing: 20);
-      ways.add(liftLine('', 'rope_tow', [bottom, k.here]));
+      ways.add(liftLine('', LiftType.ropeTow, [bottom, k.here]));
       _leave(k);
       final a = _withLines(k, ways);
       expect(a.stats.liftCount, 1);
@@ -482,9 +482,9 @@ void main() {
         final pts = SyntheticDayGenerator.fullDay(seed: seed).points;
         final plain = _classifier.analyze(pts);
         const base = (lat: 45.3250, lon: 6.5400);
-        final elsewhere = liftLine('Elsewhere', 'gondola', [towards(base, 0, 30000), towards(base, 10, 32000)]);
+        final elsewhere = liftLine('Elsewhere', LiftType.gondola, [towards(base, 0, 30000), towards(base, 10, 32000)]);
         // Square across the lifts and runs of the day, 600 m up the hill.
-        final across = liftLine('Across', 'chair_lift', [
+        final across = liftLine('Across', LiftType.chairLift, [
           towards(towards(base, 200, 600), 290, 900),
           towards(towards(base, 200, 600), 110, 900),
         ]);
@@ -505,8 +505,8 @@ void main() {
     });
 
     test('pistes and broken ways in the map are not lift lines', () {
-      const piste = MapWay(id: 1, kind: MapWayKind.piste, name: 'P', detail: 'easy', coords: [45.3, 6.5, 45.4, 6.6]);
-      const stub = MapWay(id: 2, kind: MapWayKind.lift, name: 'Stub', detail: 'gondola', coords: [45.3, 6.5]);
+      const piste = Piste(id: 1, name: 'P', difficulty: Difficulty.easy, coords: [45.3, 6.5, 45.4, 6.6]);
+      const stub = Lift(id: 2, name: 'Stub', type: LiftType.gondola, coords: [45.3, 6.5]);
       expect(LiftLines(const [piste, stub]).isEmpty, isTrue);
       expect(LiftLines(const []).isEmpty, isTrue);
     });

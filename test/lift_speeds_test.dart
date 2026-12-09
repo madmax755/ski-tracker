@@ -103,7 +103,7 @@ void main() {
   });
 
   test('routes reckon with the learned speed, within what the kind of lift can do', () {
-    final kind = liftSpeed(lift.detail);
+    final kind = liftSpeed(lift.type);
     expect(liftSpeedOf(lift), kind);
     learnedLiftSpeeds = {lift.id: kind * 1.3};
     expect(liftSpeedOf(lift), closeTo(kind * 1.3, 1e-9));

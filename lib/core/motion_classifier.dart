@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'fused_altitude.dart';
 import 'geo.dart';
 import 'lift_lines.dart';
+import 'map_way.dart';
 import 'track_point.dart';
 
 /// What the skier is doing.
@@ -222,8 +223,8 @@ class Segment {
   /// line's name; the rest is filled in later from map data when available.
   String? name;
 
-  /// Piste difficulty (novice/easy/intermediate/advanced/...) when known.
-  String? difficulty;
+  /// The piste's difficulty when known.
+  Difficulty? difficulty;
 
   Segment({
     required this.type,

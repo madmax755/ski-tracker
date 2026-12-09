@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
+import 'package:skitracker/core/motion_classifier.dart';
 
 const creds = GroupCredentials(
   serverUrl: 'https://ski.example',
@@ -39,7 +40,7 @@ void main() {
   const member = 'https://ski.example/api/groups/7KQ2-M4XD/members/a1b2c3d4e5f6';
 
   test('positions: unchanged without stats, one extra "stats" object with them', () async {
-    const p = SharedPosition(t: 1796469989000, lat: 45.3212, lon: 6.5412, alt: 2104.5, state: 'skiing', battery: 71);
+    const p = SharedPosition(t: 1796469989000, lat: 45.3212, lon: 6.5412, alt: 2104.5, activity: Activity.skiing, battery: 71);
     await api.postPositions(creds, [p]);
     final plain = requests.single;
     expect(plain.method, 'POST');

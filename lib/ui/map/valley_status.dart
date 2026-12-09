@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
+import '../../core/map_way.dart';
 import '../../core/slope_status.dart';
 import '../../services/app.dart';
 import '../../services/ratings.dart';
@@ -400,7 +401,7 @@ class _OpenTile extends StatelessWidget {
 
 /// Open pistes of one colour, out of all of that colour.
 class _ColourCount extends StatelessWidget {
-  final String difficulty;
+  final Difficulty difficulty;
   final int open, total;
   const _ColourCount(this.difficulty, this.open, this.total);
 

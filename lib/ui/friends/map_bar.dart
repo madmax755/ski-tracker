@@ -1,10 +1,10 @@
-import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/friends/models.dart';
 import '../map/chrome.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'distance.dart';
 import 'friend_map_layers.dart';
 import 'friend_view.dart';
 import 'kit.dart';

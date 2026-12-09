@@ -1,10 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
-
-import 'dart:io';
-
 import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/pistes.dart';
@@ -549,7 +548,7 @@ void main() {
       final ways = [
         for (final w in fixtureWays())
           w.name == 'Bettex' && w.kind == MapWayKind.piste
-              ? MapWay(id: w.id, kind: w.kind, name: w.id == 107706609 ? '' : long, detail: w.detail, coords: w.coords)
+              ? w.copyWith(name: w.id == 107706609 ? '' : long)
               : w,
       ];
       final m = await open(tester, ways: ways);
@@ -575,7 +574,7 @@ void main() {
               child: Padding(
                 padding: const EdgeInsets.all(Space.sm),
                 child: MapInfoCard(
-                  color: difficultyColor('easy'),
+                  color: difficultyColor(Difficulty.easy),
                   icon: Icons.downhill_skiing,
                   title: 'Creux',
                   kind: 'Blue piste',
@@ -625,10 +624,10 @@ void main() {
         final runs = day.sessions.first.runs.toList(), lifts = day.sessions.first.lifts.toList();
         runs[0]
           ..name = 'Bettex'
-          ..difficulty = 'easy';
+          ..difficulty = Difficulty.easy;
         runs[1]
           ..name = 'Jerusalem · Biolley'
-          ..difficulty = 'intermediate';
+          ..difficulty = Difficulty.intermediate;
         lifts[0].name = 'Bettex';
         final at = day.sessions.first.points[runs[0].startIndex];
         await tester.runAsync(() => s.app.ratings.rate('Bettex', at.lat, at.lon, 4));
