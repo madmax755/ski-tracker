@@ -49,8 +49,8 @@ class StatTile extends StatelessWidget {
     this.color,
     this.size = StatSize.standard,
     this.onTap,
-  })  : number = null,
-        format = null;
+  }) : number = null,
+       format = null;
 
   const StatTile.number({
     super.key,
@@ -114,8 +114,8 @@ class InlineStat extends StatelessWidget {
     this.color,
     this.size = StatSize.standard,
     this.center = false,
-  })  : number = null,
-        format = null;
+  }) : number = null,
+       format = null;
 
   const InlineStat.number({
     super.key,
@@ -189,7 +189,12 @@ class _StatBody extends StatelessWidget {
     final text = value ?? format!(number!);
     final style = valueStyle.copyWith(color: color ?? AppColors.text);
     return Semantics(
-      label: '$label: $text${unit == null ? '' : unit == '%' ? '%' : ' $unit'}',
+      label:
+          '$label: $text${unit == null
+              ? ''
+              : unit == '%'
+              ? '%'
+              : ' $unit'}',
       excludeSemantics: true,
       child: Column(
         crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
@@ -208,8 +213,13 @@ class _StatBody extends StatelessWidget {
               Flexible(
                 child: ShrinkToFit(
                   alignment: center ? Alignment.center : Alignment.centerLeft,
-                  child: Text(label.toUpperCase(),
-                      maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: labelStyle),
+                  child: Text(
+                    label.toUpperCase(),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: labelStyle,
+                  ),
                 ),
               ),
             ],
@@ -305,13 +315,13 @@ class StatStrip extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (int i = 0; i < stats.length; i++) ...[
-            if (i > 0) ...[
-              const Hairline.vertical(),
-              const SizedBox(width: Space.md),
-            ],
+            if (i > 0) ...[const Hairline.vertical(), const SizedBox(width: Space.md)],
             Expanded(
               flex: flex?[i] ?? 1,
-              child: Padding(padding: EdgeInsets.only(right: i == stats.length - 1 ? 0 : Space.sm), child: stats[i]),
+              child: Padding(
+                padding: EdgeInsets.only(right: i == stats.length - 1 ? 0 : Space.sm),
+                child: stats[i],
+              ),
             ),
           ],
         ],
@@ -319,7 +329,11 @@ class StatStrip extends StatelessWidget {
     );
     // One label size along the strip.
     if (!framed) return SameLabelSize(child: row);
-    return SurfaceCard(tint: tint, padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), child: SameLabelSize(child: row));
+    return SurfaceCard(
+      tint: tint,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: SameLabelSize(child: row),
+    );
   }
 }
 
@@ -334,133 +348,213 @@ class SplitPart {
   final String text;
   final Color color;
 
-  /// What this part is made of, when that is worth showing: the bar draws
-  /// these in its place, and they are named in a smaller line under the
-  /// legend. Those without an amount are left out.
+  /// What this part is made of. With more than one kind that has an amount
+  /// the part can be opened out to show them.
   final List<SplitPart> of;
-  const SplitPart({required this.label, required this.amount, required this.text, required this.color, this.of = const []});
+  const SplitPart({
+    required this.label,
+    required this.amount,
+    required this.text,
+    required this.color,
+    this.of = const [],
+  });
 }
 
 /// How a whole divides into parts: a segmented bar with a legend underneath
-/// (time skiing / on lifts / idle). Empty parts keep their legend entry.
-class SplitBar extends StatelessWidget {
+/// (time skiing / on lifts / stopped). Empty parts keep their legend entry.
+/// A part made of more than one kind ([SplitPart.of]) has a chevron: tapping
+/// it splits that part of the bar and opens its kinds underneath.
+class SplitBar extends StatefulWidget {
   final List<SplitPart> parts;
   const SplitBar({super.key, required this.parts});
 
   @override
+  State<SplitBar> createState() => _SplitBarState();
+}
+
+class _SplitBarState extends State<SplitBar> {
+  /// Label of the part that is opened out.
+  String? _open;
+
+  static List<SplitPart> _kinds(SplitPart p) => [
+    for (final c in p.of)
+      if (c.amount > 0) c,
+  ];
+
+  Widget _bar(List<SplitPart> shown, double total, {double height = 10, double gap = 3}) => SizedBox(
+    height: height,
+    child: total <= 0
+        ? DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.hairline,
+              borderRadius: BorderRadius.all(Radius.circular(height / 2)),
+            ),
+          )
+        : LayoutBuilder(
+            builder: (context, box) {
+              final usable = box.maxWidth - gap * (shown.length - 1);
+              return Row(
+                children: [
+                  for (int i = 0; i < shown.length; i++) ...[
+                    if (i > 0) SizedBox(width: gap),
+                    AnimatedContainer(
+                      duration: Motion.of(context, Motion.slow),
+                      curve: Motion.standard,
+                      // The last part takes whatever rounding left over.
+                      width: i == shown.length - 1 ? null : (usable * shown[i].amount / total).floorToDouble(),
+                      constraints: const BoxConstraints(minWidth: 4),
+                      decoration: BoxDecoration(color: shown[i].color, borderRadius: BorderRadius.circular(height / 2)),
+                    ).expandedIf(i == shown.length - 1),
+                  ],
+                ],
+              );
+            },
+          ),
+  );
+
+  @override
   Widget build(BuildContext context) {
+    final parts = widget.parts;
     final total = parts.fold<double>(0, (a, p) => a + (p.amount > 0 ? p.amount : 0));
+    bool opens(SplitPart p) => _kinds(p).length > 1;
+    final open = parts.where((p) => p.label == _open && opens(p)).firstOrNull;
     final shown = [
       for (final p in parts)
-        if (p.of.any((c) => c.amount > 0)) ...[
-          for (final c in p.of)
-            if (c.amount > 0) c,
-        ] else if (p.amount > 0)
-          p,
+        if (identical(p, open)) ..._kinds(p) else if (p.amount > 0) p,
     ];
-    // Named under the legend only when a part divides into more than one.
-    final detail = [
-      for (final p in parts)
-        if (p.of.where((c) => c.amount > 0).length > 1)
-          for (final c in p.of)
-            if (c.amount > 0) c,
-    ];
-    const gap = 3.0;
     return ReadoutScale(
-      child: Semantics(
-        label: [...parts, ...detail].map((p) => '${p.label} ${p.text}').join(', '),
-        excludeSemantics: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: 10,
-              child: total <= 0
-                  ? const DecoratedBox(
-                      decoration: BoxDecoration(color: AppColors.hairline, borderRadius: BorderRadius.all(Radius.circular(5))))
-                  : LayoutBuilder(builder: (context, box) {
-                      final usable = box.maxWidth - gap * (shown.length - 1);
-                      return Row(
-                        children: [
-                          for (int i = 0; i < shown.length; i++) ...[
-                            if (i > 0) const SizedBox(width: gap),
-                            AnimatedContainer(
-                              duration: Motion.of(context, Motion.slow),
-                              curve: Motion.standard,
-                              // The last part takes whatever rounding left over.
-                              width: i == shown.length - 1 ? null : (usable * shown[i].amount / total).floorToDouble(),
-                              constraints: const BoxConstraints(minWidth: 4),
-                              decoration: BoxDecoration(color: shown[i].color, borderRadius: BorderRadius.circular(5)),
-                            ).expandedIf(i == shown.length - 1),
-                          ],
-                        ],
-                      );
-                    }),
-            ),
-            const SizedBox(height: Space.sm + 2),
-            SameLabelSize(
-                child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExcludeSemantics(child: _bar(shown, total)),
+          const SizedBox(height: Space.sm + 2),
+          SameLabelSize(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (final p in parts)
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                    child: Semantics(
+                      label: '${p.label} ${p.text}',
+                      button: opens(p),
+                      expanded: opens(p) ? identical(p, open) : null,
+                      excludeSemantics: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: opens(p) ? () => setState(() => _open = identical(p, open) ? null : p.label) : null,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Container(
-                                width: 8, height: 8, decoration: BoxDecoration(color: p.color, shape: BoxShape.circle)),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: ShrinkToFit(
-                                child: Text(p.label.toUpperCase(),
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppType.label.copyWith(fontSize: 12, letterSpacing: 1)),
-                              ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(color: p.color, shape: BoxShape.circle),
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: ShrinkToFit(
+                                    child: Text(
+                                      p.label.toUpperCase(),
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppType.label.copyWith(fontSize: 12, letterSpacing: 1),
+                                    ),
+                                  ),
+                                ),
+                                if (opens(p))
+                                  AnimatedRotation(
+                                    turns: identical(p, open) ? 0.5 : 0,
+                                    duration: Motion.of(context, Motion.base),
+                                    child: const Icon(Icons.expand_more, size: 18, color: AppColors.textDim),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: Space.xxs),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(p.text, maxLines: 1, style: AppType.readoutSm),
                             ),
                           ],
                         ),
-                        const SizedBox(height: Space.xxs),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(p.text, maxLines: 1, style: AppType.readoutSm),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
               ],
-            )),
-            if (detail.isNotEmpty) ...[
-              const SizedBox(height: Space.sm),
-              Wrap(
-                spacing: Space.md,
-                runSpacing: Space.xs,
-                children: [
-                  for (final c in detail)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(width: 6, height: 6, decoration: BoxDecoration(color: c.color, shape: BoxShape.circle)),
-                        const SizedBox(width: 5),
-                        Text.rich(
-                          TextSpan(children: [
-                            TextSpan(text: '${c.label} ', style: const TextStyle(color: AppColors.textDim)),
-                            TextSpan(text: c.text, style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w700)),
-                          ]),
-                          style: const TextStyle(fontSize: 13, height: 1.2),
-                        ),
-                      ],
+            ),
+          ),
+          AnimatedSize(
+            duration: Motion.of(context, Motion.base),
+            curve: Motion.standard,
+            alignment: Alignment.topCenter,
+            child: open == null
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.only(top: Space.md),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceHigh.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(Radii.sm),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The part on its own scale: a short queue still shows.
+                          ExcludeSemantics(
+                            child: _bar(_kinds(open), _kinds(open).fold(0, (a, c) => a + c.amount), height: 7, gap: 2),
+                          ),
+                          const SizedBox(height: Space.sm),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Row(
+                              children: [
+                                for (final c in _kinds(open)) ...[
+                                  if (!identical(c, _kinds(open).first)) const SizedBox(width: Space.lg),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: BoxDecoration(color: c.color, shape: BoxShape.circle),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text.rich(
+                                        TextSpan(
+                                          children: [
+                                            TextSpan(
+                                              text: '${c.label} ',
+                                              style: const TextStyle(color: AppColors.textDim),
+                                            ),
+                                            TextSpan(
+                                              text: c.text,
+                                              style: const TextStyle(
+                                                color: AppColors.text,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        style: const TextStyle(fontSize: 13, height: 1.2),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                ],
-              ),
-            ],
-          ],
-        ),
+                  ),
+          ),
+        ],
       ),
     );
   }

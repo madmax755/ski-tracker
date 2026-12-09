@@ -106,7 +106,7 @@ void main() {
     expect(auto.busy, isFalse);
   });
 
-  test('where the friend server has piste tiles, nothing is searched for or saved; an older server changes nothing',
+  test('where the friend server has piste tiles, the base map around them is saved with no search; an older server changes nothing',
       () async {
     final pistes = regions.pistes;
     final overpass = pistes.client;
@@ -128,12 +128,16 @@ void main() {
           })),
           200);
     });
-    expect(await auto.consider(45.322, 6.539), isFalse);
-    expect(tileRequests, ['/api/pistes/9/265/183']);
+    expect(await auto.consider(45.322, 6.539), isTrue);
+    expect(tileRequests.toSet(), {'/api/pistes/9/265/183'});
     expect(asked, isEmpty, reason: 'no Overpass search');
-    expect(regions.regions, isEmpty);
-    expect(tiles.fetched, 0);
     expect(pistes.covers(45.322, 6.539), isTrue);
+    // The base map and relief of the cell around the pistes are kept.
+    expect(regions.regions.single.bounds.contains(45.322, 6.539), isTrue);
+    expect(tiles.fetched, greaterThan(0));
+    final saved = tiles.fetched;
+    expect(await auto.consider(45.323, 6.54), isFalse, reason: 'saved already');
+    expect(tiles.fetched, saved);
 
     // Somewhere else, with a server from before piste tiles: saved as before.
     tileAnswer = 404;
@@ -141,7 +145,7 @@ void main() {
     expect(await auto.consider(45.92, 6.87), isTrue);
     expect(tileRequests.last, '/api/pistes/9/265/182');
     expect(asked, isNotEmpty);
-    expect(regions.regions.single.name, 'Chamonix');
+    expect(regions.regions.map((r) => r.name), contains('Chamonix'));
   });
 
   test('switched off, it asks nobody', () async {

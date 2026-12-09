@@ -295,7 +295,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final fix = App.instance.tracking.lastFix;
     final camera = _controller.camera;
     final LatLng at;
-    if (fix != null && !pistes.covers(fix.lat, fix.lon)) {
+    if (fix != null && (!pistes.covers(fix.lat, fix.lon) || _auto.regions.savedRegionAt(fix.lat, fix.lon) == null)) {
       at = LatLng(fix.lat, fix.lon);
     } else if (camera.zoom >= 12) {
       at = camera.center;

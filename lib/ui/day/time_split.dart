@@ -31,10 +31,10 @@ class TimeSplit extends StatelessWidget {
       parts: [
         part('Skiing', s.skiMs, AppColors.skiing),
         part('On lifts', s.liftMs, AppColors.lift),
-        part('Stopped', s.idleMs, AppColors.textFaint, [
+        part('Stopped', s.idleMs, AppColors.pause, [
           part('Queues', s.queueMs, AppColors.queue),
           part('Pauses', s.pauseMs, AppColors.pause),
-          part('Breaks', s.breakMs, AppColors.textFaint),
+          part('Breaks', s.breakMs, AppColors.breakTime),
         ]),
       ],
     );
