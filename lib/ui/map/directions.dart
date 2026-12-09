@@ -921,7 +921,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
       var known = true;
       try {
         for (final s in r.steps) {
-          if (s.kind == StepKind.walk || s.path.length < 4) continue;
+          if (s.kind == LegKind.walk || s.path.length < 4) continue;
           final a = await heights.heightAt(s.path[0], s.path[1]);
           final b = await heights.heightAt(s.path[s.path.length - 2], s.path.last);
           if (a == null || b == null) {
@@ -930,7 +930,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
           }
           if (s.isLift) {
             climb += math.max(0, b - a);
-          } else if (s.kind == StepKind.ski) {
+          } else if (s.kind == LegKind.piste) {
             descent += math.max(0, a - b);
           }
         }

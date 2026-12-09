@@ -7,7 +7,6 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skitracker/core/pistes.dart';
-import 'package:skitracker/core/route_guide.dart';
 import 'package:skitracker/core/ski_route.dart';
 import 'package:skitracker/core/slope_status.dart';
 import 'package:skitracker/core/track_point.dart';
@@ -130,7 +129,7 @@ void main() {
       final lift = way('Plein Sud', MapWayKind.lift);
       expect(dirs.destination!.lat, lift.coords[0]);
       final r = dirs.route!;
-      expect(r.steps.last.kind, isNot(StepKind.lift));
+      expect(r.steps.last.kind, isNot(LegKind.lift));
       expect(find.textContaining(RegExp(r'^about \d+ min$'), findRichText: true), findsOneWidget);
       expect(find.textContaining(RegExp(r'Arrive.\d')), findsOneWidget);
       expect(find.text('Start'), findsOneWidget);

@@ -40,7 +40,7 @@ SkiRoute? go(SkiGraph g, (double, double) from, (double, double) to,
 SlopeStatus status(String name, SlopeState state, {String? closes, bool lift = true}) => SlopeStatus(
     name: name, isLift: lift, state: state, area: 'les-menuires', checkedAt: 0, source: SlopeSource.openPiste, closes: closes);
 
-List<String> kinds(SkiRoute r) => [for (final l in r.legs) if (l.kind != 'walk') '${l.kind}:${l.name}'];
+List<String> kinds(SkiRoute r) => [for (final l in r.legs) if (l.kind != LegKind.walk) '${l.kind.name}:${l.name}'];
 
 void main() {
   group('a small mountain', () {
@@ -122,7 +122,7 @@ void main() {
       SkiGraph with2(double gap) => SkiGraph([upper, piste(2, 'Lower', [(0, 2000 - gap), (0, 0)])]);
       final r = go(with2(90), (0, 3000), (0, 0))!;
       expect(kinds(r), ['piste:Upper', 'piste:Lower']);
-      final walk = r.legs.firstWhere((l) => l.kind == 'walk' && l.lengthM > 0);
+      final walk = r.legs.firstWhere((l) => l.kind == LegKind.walk && l.lengthM > 0);
       expect(walk.lengthM, closeTo(90, 2));
       // Too far to walk across without the map saying so.
       expect(go(with2(200), (0, 3000), (0, 0)), isNull);
@@ -149,7 +149,7 @@ void main() {
     test('riding a lift: on to its top, no queue', () {
       final g = SkiGraph([run, lift(10, 'Chair', [(100, 0), (100, 2000)])]);
       final r = go(g, (100, 1000), (0, 2000), onLift: true)!;
-      expect(r.legs.first.kind, 'lift');
+      expect(r.legs.first.kind, LegKind.lift);
       expect(r.seconds, closeTo(1000 / liftSpeed('chair_lift') + 100 / 2, 60));
       expect(r.seconds, lessThan(liftBoardS('chair_lift') + 1000 / liftSpeed('chair_lift')));
     });
@@ -267,13 +267,13 @@ void main() {
 
     test('closed lifts are gone round on the real map', () {
       final open = from(45.3194, 6.5349, 45.2955, 6.5759)!;
-      final used = {for (final l in open.legs) if (l.kind == 'lift') l.name};
+      final used = {for (final l in open.legs) if (l.kind == LegKind.lift) l.name};
       expect(used, isNotEmpty);
       SlopeStatus? closed(MapWay w) => w.kind == MapWayKind.lift && used.contains(w.name)
           ? status(w.name, SlopeState.closed)
           : null;
       final round = from(45.3194, 6.5349, 45.2955, 6.5759, statusOf: closed)!;
-      expect({for (final l in round.legs) if (l.kind == 'lift') l.name}.intersection(used), isEmpty);
+      expect({for (final l in round.legs) if (l.kind == LegKind.lift) l.name}.intersection(used), isEmpty);
       expect(round.seconds, greaterThanOrEqualTo(open.seconds));
     });
 

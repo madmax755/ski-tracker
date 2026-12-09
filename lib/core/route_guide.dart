@@ -12,7 +12,7 @@ import 'dart:typed_data';
 import 'pistes.dart';
 import 'ski_route.dart';
 
-enum StepKind { ski, lift, liftDown, walk }
+export 'ski_route.dart' show LegKind;
 
 /// Off the route by more than this, a fix counts towards re-planning.
 const double offRouteM = 120;
@@ -25,7 +25,7 @@ const double arrivedM = 90;
 
 /// One thing to do on the way.
 class RouteStep {
-  final StepKind kind;
+  final LegKind kind;
 
   /// The piste's or lift's name; '' when the map has none.
   final String name;
@@ -55,7 +55,7 @@ class RouteStep {
     this.wayIds = const {},
   });
 
-  bool get isLift => kind == StepKind.lift || kind == StepKind.liftDown;
+  bool get isLift => kind.isLift;
   double get moveS => math.max(0, seconds - waitS);
 }
 
@@ -67,7 +67,7 @@ List<double> _joinPaths(List<double> a, List<double> b) {
   return [...a, ...b];
 }
 
-RouteStep _merge(RouteStep a, RouteStep b, {StepKind? kind, String? name, String? detail}) => RouteStep(
+RouteStep _merge(RouteStep a, RouteStep b, {LegKind? kind, String? name, String? detail}) => RouteStep(
   kind: kind ?? a.kind,
   name: name ?? a.name,
   detail: detail ?? a.detail,
@@ -81,8 +81,8 @@ RouteStep _merge(RouteStep a, RouteStep b, {StepKind? kind, String? name, String
 /// Too short to be a step of its own: a few skating steps between two
 /// lines, a stub of piste joining two others.
 bool _connector(RouteStep s) => switch (s.kind) {
-  StepKind.walk => s.lengthM < 40,
-  StepKind.ski => s.lengthM < 60 || (s.name.isEmpty && s.lengthM < 150),
+  LegKind.walk => s.lengthM < 40,
+  LegKind.piste => s.lengthM < 60 || (s.name.isEmpty && s.lengthM < 150),
   _ => false,
 };
 
@@ -93,20 +93,14 @@ List<RouteStep> buildSteps(SkiRoute route) {
   final raw = <RouteStep>[];
   for (final l in route.legs) {
     final w = l.way;
-    final kind = switch (l.kind) {
-      'piste' => StepKind.ski,
-      'lift' => StepKind.lift,
-      'liftDown' => StepKind.liftDown,
-      _ => StepKind.walk,
-    };
     var wait = 0.0;
-    if (w != null && (kind == StepKind.lift || kind == StepKind.liftDown)) {
+    if (w != null && l.kind.isLift) {
       // Riding already (the start was on the lift): no wait.
       wait = (l.seconds - l.lengthM / liftSpeedOf(w)).clamp(0.0, liftBoardS(w.detail) + rideDownExtraS);
     }
     raw.add(
       RouteStep(
-        kind: kind,
+        kind: l.kind,
         name: w?.name.trim() ?? '',
         detail: w?.detail ?? '',
         seconds: l.seconds,
@@ -145,8 +139,8 @@ List<RouteStep> buildSteps(SkiRoute route) {
   for (final s in real) {
     final prev = out.isEmpty ? null : out.last;
     if (prev != null &&
-        prev.kind == StepKind.ski &&
-        s.kind == StepKind.ski &&
+        prev.kind == LegKind.piste &&
+        s.kind == LegKind.piste &&
         (prev.name.isEmpty || s.name.isEmpty || _key(prev.name) == _key(s.name))) {
       out[out.length - 1] = _merge(
         prev,
@@ -154,7 +148,7 @@ List<RouteStep> buildSteps(SkiRoute route) {
         name: prev.name.isNotEmpty ? prev.name : s.name,
         detail: _harder(prev.detail, s.detail),
       );
-    } else if (prev != null && prev.kind == StepKind.walk && s.kind == StepKind.walk) {
+    } else if (prev != null && prev.kind == LegKind.walk && s.kind == LegKind.walk) {
       out[out.length - 1] = _merge(prev, s);
     } else {
       out.add(s);
@@ -227,7 +221,7 @@ class PlannedRoute {
   String get hardest {
     var h = '';
     for (final s in steps) {
-      if (s.kind == StepKind.ski && (h.isEmpty || difficultyRank(s.detail) > difficultyRank(h))) h = s.detail;
+      if (s.kind == LegKind.piste && (h.isEmpty || difficultyRank(s.detail) > difficultyRank(h))) h = s.detail;
     }
     return h;
   }
@@ -238,15 +232,15 @@ class PlannedRoute {
   double get hardMetres {
     var m = 0.0;
     for (final s in steps) {
-      if (s.kind != StepKind.ski) continue;
+      if (s.kind != LegKind.piste) continue;
       final r = difficultyRank(s.detail);
       if (r >= 3) m += s.lengthM * (r >= 4 ? 2 : 1);
     }
     return m;
   }
 
-  bool get hasBlack => steps.any((s) => s.kind == StepKind.ski && difficultyRank(s.detail) == 4);
-  bool get hasExpert => steps.any((s) => s.kind == StepKind.ski && difficultyRank(s.detail) >= 5);
+  bool get hasBlack => steps.any((s) => s.kind == LegKind.piste && difficultyRank(s.detail) == 4);
+  bool get hasExpert => steps.any((s) => s.kind == LegKind.piste && difficultyRank(s.detail) >= 5);
 
   Set<int> get liftIds => {
     for (final s in steps)
