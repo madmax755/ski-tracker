@@ -7,9 +7,9 @@ name: Build
 #
 # Manual run, tag left blank: publishes the next version after the latest
 # vX.Y.Z tag (read at run time), bumped by the bump input. It builds
-# the signed arm64 and universal APKs and the signed Play AAB, creates the GitHub
-# Release with them, uploads the AAB to the Play internal track (skipped while
-# PLAY_SERVICE_ACCOUNT_JSON is missing), then starts the separate "iOS release"
+# the signed Play AAB (since 9 Dec 2026 no APKs are built: the app is installed
+# from the Play Store), creates the GitHub Release with it, uploads the AAB to
+# the Play internal track (skipped while PLAY_SERVICE_ACCOUNT_JSON is missing), then starts the separate "iOS release"
 # workflow, which builds the unsigned IPA, attaches it to the Release and updates
 # the SideStore feed.
 # Manual run with a tag, or a published GitHub Release: does the same for that
@@ -167,7 +167,7 @@ jobs:
   # Tests are not run here: main requires the "Tests" workflow (tests.yml) to
   # pass before anything is merged into it (since 9 Dec 2026).
   android:
-    name: Android (APK + AAB)
+    name: Android (AAB)
     needs: prepare
     # Skipped for platforms=ios.
     if: needs.prepare.outputs.build_android == 'true'
@@ -199,8 +199,8 @@ jobs:
 
       # Secrets reach this step only as masked env vars. Nothing here echoes them, and the
       # keystore and key.properties are deleted by the last step whatever happens.
-      # Without the secrets (e.g. a pull request from a fork) the APKs are built with the debug
-      # key and are not uploaded; a release run fails instead.
+      # Without the secrets (e.g. a pull request from a fork) the AAB is built with the debug
+      # key and is not uploaded; a release run fails instead.
       - name: Write release signing key
         id: signing
         env:
@@ -215,7 +215,7 @@ jobs:
               echo "::error::Release $RELEASE_TAG needs the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets; at least one is missing."
               exit 1
             fi
-            echo "::notice::Android signing secrets not available: APKs are debug-signed and not uploaded."
+            echo "::notice::Android signing secrets not available: the AAB is debug-signed and not uploaded."
             echo "signed=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
@@ -231,23 +231,11 @@ jobs:
           } > android/key.properties
           echo "signed=true" >>"$GITHUB_OUTPUT"
 
-      - name: Build APKs
-        env:
-          BUILD_NAME: ${{ steps.version.outputs.build_name }}
-          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
-        run: |
-          set -euo pipefail
-          flutter build apk --release --split-per-abi --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
-          flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
-          mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/ski-tracker-$BUILD_NAME-arm64.apk"
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/ski-tracker-$BUILD_NAME-universal.apk"
-          ls -lh dist
-
-      # The Play bundle uses the same key as the APKs (the Play upload key). Its versionCode
-      # follows the arm64 scheme, 2000 + build number (v1.0.4 -> 12004), so it is never lower
-      # than either APK's. Built on every run (debug-signed without the secrets) so a broken
-      # bundle build shows up before a release; only a signed bundle is uploaded.
+      # The Play bundle is signed with the Play upload key. Its versionCode is
+      # 2000 + build number (v1.2.2 -> 12202), the scheme the earlier arm64 APKs
+      # used, so it keeps increasing on Play. Built on every run (debug-signed
+      # without the secrets) so a broken bundle build shows up before a release;
+      # only a signed bundle is uploaded.
       - name: Build Play AAB
         env:
           BUILD_NAME: ${{ steps.version.outputs.build_name }}
@@ -258,14 +246,6 @@ jobs:
           mkdir -p dist
           cp build/app/outputs/bundle/release/app-release.aab "dist/ski-tracker-$BUILD_NAME.aab"
           ls -lh dist
-
-      - name: Upload signed APKs
-        if: steps.signing.outputs.signed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ski-tracker-android-apks
-          path: dist/*.apk
-          if-no-files-found: error
 
       - name: Upload signed AAB
         if: steps.signing.outputs.signed == 'true'
@@ -346,10 +326,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true
-          files: |
-            dist/ski-tracker-${{ needs.android.outputs.build_name }}-arm64.apk
-            dist/ski-tracker-${{ needs.android.outputs.build_name }}-universal.apk
-            dist/ski-tracker-${{ needs.android.outputs.build_name }}.aab
+          files: dist/ski-tracker-${{ needs.android.outputs.build_name }}.aab
 
       # platforms=ios: the Release only needs to exist, so iOS release can
       # attach the IPA to it.
@@ -370,8 +347,6 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            "dist/ski-tracker-$BUILD_NAME-arm64.apk" \
-            "dist/ski-tracker-$BUILD_NAME-universal.apk" \
             "dist/ski-tracker-$BUILD_NAME.aab"
 
   # Uploads this run's signed AAB to the Play internal track, under the same
