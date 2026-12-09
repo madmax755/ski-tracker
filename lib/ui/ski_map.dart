@@ -55,6 +55,12 @@ class SkiMap extends StatefulWidget {
   final LatLng? initialCenter;
   final double? initialZoom;
   final bool showLegend;
+
+  /// The host already says "Offline" on the map (the friends' bar): the
+  /// map's own "Map offline" would only say it twice. "Saved maps only",
+  /// which is not about the signal, is still shown.
+  final bool offlineShownByHost;
+
   /// Map layers of the host screen (friends, a meet-up pin), drawn above the
   /// track and under my own position.
   final List<Widget> layers;
@@ -133,6 +139,7 @@ class SkiMap extends StatefulWidget {
     this.initialCenter,
     this.initialZoom,
     this.showLegend = false,
+    this.offlineShownByHost = false,
     this.layers = const [],
     this.onUserGesture,
     this.highlight,
@@ -323,7 +330,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     final pad = widget.overlayPadding;
     // Clear of what floats over the map: an info card at the top, the legend
     // (taller when open) at the bottom.
-    final legend = !widget.showLegend ? 44.0 : (MapPrefs.instance.legendOpen ? 200.0 : 104.0);
+    final legend = !widget.showLegend ? 44.0 : (MapPrefs.instance.legendOpen ? 200.0 : 76.0);
     _animator.fit(CameraFit.bounds(
       bounds: g.bounds,
       padding: EdgeInsets.fromLTRB(36 + pad.left, 84 + pad.top, 36 + pad.right, legend + pad.bottom),
@@ -655,7 +662,10 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                     children: [
                       ValueListenableBuilder<_MapNotice?>(
                         valueListenable: _notice,
-                        builder: (context, notice, _) => notice == null ? const SizedBox.shrink() : _noticePill(notice),
+                        builder: (context, notice, _) =>
+                            notice == null || (notice == _MapNotice.offline && widget.offlineShownByHost)
+                                ? const SizedBox.shrink()
+                                : _noticePill(notice),
                       ),
                       MapLegend(
                         palette: palette,
