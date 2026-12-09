@@ -54,7 +54,9 @@ Future<String> appDiagnosticsText(App app) async {
   try {
     final u = await app.tiles.usage();
     extra.add('Offline map: ${u.files} tiles, ${(u.bytes / 1048576).toStringAsFixed(1)} MB');
-  } catch (_) {}
+  } catch (e) {
+    extra.add('Offline map could not be measured: $e');
+  }
   return buildDiagnosticsReport(app.db, extra: extra);
 }
 
@@ -110,7 +112,9 @@ Future<ExportFile> writeExportArchive({
     try {
       await zip.close();
       file.deleteSync();
-    } catch (_) {}
+    } catch (_) {
+      // Nothing more to clean up; the first failure is the one reported.
+    }
     rethrow;
   }
   await zip.close();

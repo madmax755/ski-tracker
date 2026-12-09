@@ -199,7 +199,9 @@ class LocalRecorderLink extends RecorderLink {
     if (_ticks++ % 12 == 0) {
       try {
         _batteryPercent = await _battery.batteryLevel;
-      } catch (_) {}
+      } catch (_) {
+        // No battery reading: the last one stands.
+      }
     }
     await recorder.tick(batteryPercent: _batteryPercent);
   }

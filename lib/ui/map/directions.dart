@@ -480,7 +480,9 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
         resumeOffer = d;
         return;
       }
-    } catch (_) {}
+    } catch (_) {
+      // Not what this version wrote: forgotten below.
+    }
     unawaited(app.settings.setRouteResume(null));
   }
 

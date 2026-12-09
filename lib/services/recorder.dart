@@ -625,7 +625,9 @@ class Recorder {
       try {
         // One last attempt so friends see where the day ended.
         await engine.syncNow().timeout(const Duration(seconds: 4));
-      } catch (_) {}
+      } catch (_) {
+        // Offline or slow: the last position stays queued for the next recording.
+      }
       engine.dispose();
     }
     emit(const RecordingStopped());

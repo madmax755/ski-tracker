@@ -113,7 +113,9 @@ class FriendsService extends ChangeNotifier {
   Future<void> refresh() async {
     try {
       await engine.syncNow();
-    } catch (_) {}
+    } catch (_) {
+      // Offline: the engine keeps its own error for the screen and tries again.
+    }
   }
 
   Future<void> createGroup(String groupName) async {
@@ -186,7 +188,9 @@ class FriendsService extends ChangeNotifier {
     if (c != null) {
       try {
         await api.leave(c);
-      } catch (_) {}
+      } catch (_) {
+        // Offline: the group is left on this phone all the same.
+      }
     }
     await settings.setGroup(null);
     await engine.setCredentials(null);

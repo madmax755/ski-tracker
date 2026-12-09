@@ -288,7 +288,10 @@ class TrackingService extends ChangeNotifier {
     for (final f in beforeStart) {
       try {
         await f();
-      } catch (_) {}
+      } catch (e) {
+        // Never in the way of starting, but not lost either.
+        _log(DiagKind.error, 'Something to do before recording failed: $e');
+      }
     }
     final waiter = _startWaiter = Completer<int>();
     final error = await link.start();
@@ -499,7 +502,9 @@ class TrackingService extends ChangeNotifier {
   Future<void> recorderSettingsChanged() async {
     try {
       await link?.settingsChanged();
-    } catch (_) {}
+    } catch (_) {
+      // Not reached: the recorder reads them again when it next starts.
+    }
   }
 
   /// Classify a stored day (history view).

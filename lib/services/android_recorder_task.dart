@@ -49,7 +49,9 @@ class RecorderTaskHandler extends TaskHandler {
         // the recording stays open and the app restarts it when next opened.
         try {
           await FlutterForegroundTask.stopService();
-        } catch (_) {}
+        } catch (_) {
+          // Already stopping.
+        }
       }
       rethrow;
     }
