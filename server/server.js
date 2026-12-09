@@ -1217,6 +1217,8 @@ function createPistes(cfg, limiter) {
     try {
       const body = await fetchTile(t);
       failedUntil.delete(k);
+      // Fetched now, whoever else had it down as old meanwhile.
+      refresh.delete(k);
       backoffMs = 0;
       stats.fetched++;
       if (t.why === 'seed') {
@@ -1365,8 +1367,10 @@ function createPistes(cfg, limiter) {
         rescanTimer = setInterval(() => { rescan().catch(() => {}); }, cfg.pisteRescanMs);
         rescanTimer.unref();
       }
-      rescan().catch(() => {});
+      this.ready = rescan().catch(() => {});
     },
+    /** Resolves once the look at the tiles on disk made at start is done. */
+    ready: Promise.resolve(),
     stop() {
       running = false;
       if (timer) clearTimeout(timer);

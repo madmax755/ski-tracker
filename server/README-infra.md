@@ -112,9 +112,17 @@ The directory is writable only by `ski-tracker-gha`. Do not point `/ios/` at `/o
 
 | Job | Where | Labels |
 |------|--------|--------|
-| Android tests + APK, server tests | `action-runner` (100.92.207.53), user `ski-tracker-runner`, two runners: `ski-tracker-linux-1` and `ski-tracker-linux-2` | `self-hosted`, `Linux`, `X64`, `ski-tracker-linux` |
+| Every **Build** job: Version and plan, Android tests + APK, server tests, GitHub Release, Google Play internal track, Start iOS build | `action-runner` (100.92.207.53), user `ski-tracker-runner`, two runners: `ski-tracker-linux-1` and `ski-tracker-linux-2` | `self-hosted`, `Linux`, `X64`, `ski-tracker-linux` |
 | iOS unsigned IPA (separate **iOS release** workflow) | GitHub-hosted `macos-latest` | (GitHub-hosted) |
 | Deploy server, publish SideStore source | `server1`, user `ski-tracker-gha` | `self-hosted`, `server1`, `ski-tracker` |
+
+Since 8 Dec 2026 all Build jobs except the macOS iOS IPA (which is in the separate **iOS release**
+workflow) run on `ski-tracker-linux`. Until then the small plan, Release, Play and Start iOS jobs
+used GitHub-hosted `ubuntu-latest`; they moved because the GitHub-hosted minutes ran out and GitHub
+stopped starting hosted jobs at all. The GitHub Release and Start iOS build jobs call `gh` (GitHub
+CLI), so the runner host needs `gh` on `PATH` (it is installed in `/usr/local/bin` on
+`action-runner`). Those jobs do not check out the repo and the runners keep their `_work` folders,
+so the Release and Play jobs empty `dist/` before downloading this run's artifacts.
 
 The action-runner box also hosts the Sterling (DealerOS) and Groundwork runners; do not change those. The ski-tracker runners are a separate user and separate directories under `/home/ski-tracker-runner`. Flutter 3.50.2, JDK 21 and the Android SDK live in `/opt/ski-tracker-ci` and are shared by the two `ski-tracker-linux` runners, with `PUB_CACHE` and `GRADLE_USER_HOME` there too so later builds stay warm.
 
@@ -128,8 +136,9 @@ The action-runner box also hosts the Sterling (DealerOS) and Groundwork runners;
 
 All three units are enabled, so they come back after a reboot. Each runner has its own `_work` folder.
 
-Inside one Build run, `android` and `server` go to different `ski-tracker-linux` runners and run at
-the same time (`server` takes seconds).
+Inside one Build run, `prepare` runs first; then `android` and `server` go to different
+`ski-tracker-linux` runners and run at the same time (`server` takes seconds); then Release and Play
+(in parallel), then Start iOS build.
 
 Separate Build runs (manual runs and published GitHub Releases) are serialised on purpose by
 the `ski-tracker-build-release` concurrency group, so two releases cannot get the same version. Until 7 Dec 2026 the `ios` job was part of Build, so
@@ -148,19 +157,61 @@ built the IPA too.
 | Workflow | Trigger | Concurrency group |
 |----------|---------|-------------------|
 | **Tests** (`.github/workflows/tests.yml`): flutter analyze + test, server tests, merge `claude/**` into `main`, deploy server after such a merge | pushes to `main` / `claude/**`, PRs, manual; skipped for docs-only changes (`docs/**`, `**/*.md`) | `ski-tracker-tests-<pr or ref>`, newer runs cancel older ones |
-| **Build** (`.github/workflows/ios.yml`): prepare, android, server, Release, Play, start iOS | manual `workflow_dispatch`, GitHub Release `published` | `ski-tracker-build-release` |
+| **Build** (`.github/workflows/ios.yml`): prepare, android, server, Release, Play, start iOS, all on `ski-tracker-linux` | manual `workflow_dispatch` (inputs `bump`, `tag`, `platforms`, `publish`), GitHub Release `published` | `ski-tracker-build-release` |
 | **iOS release** (`.github/workflows/ios-release.yml`): iOS IPA on `macos-latest`, attach to Release, publish SideStore feed | only `workflow_dispatch` (started by Build or by hand) | `ski-tracker-ios-release` |
 | **Deploy server** (`.github/workflows/deploy-server.yml`): server tests + deploy on server1 | pushes to `main` touching `server/`, manual | `ski-tracker-server-deploy` |
 | **Publish iOS source** (`.github/workflows/publish-ios-source.yml`) | manual | none |
 
-- A manual Build run with the tag left blank publishes the next patch version after the latest
-  `vX.Y.Z` tag, which is what an app-changing merge into `main` used to do. With a tag, or when
-  started by a published GitHub Release, it builds that tag. If the Release already exists, Build
-  only uploads the Android assets to it (`gh release upload --clobber`) and leaves its notes alone.
+- A manual Build run with the tag left blank publishes the next version after the latest
+  `vX.Y.Z` tag, bumped by the `bump` input. The tags are fetched when the run starts, so a tag
+  pushed a moment ago (even one whose Release is still a draft) counts:
+  - `patch` (default): `1.0.13` -> `1.0.14`
+  - `minor`: `1.0.13` -> `1.1.0`
+  - `major`: `1.0.13` -> `2.0.0`
+
+  Minor and patch must stay 0-99 because `build_number` is `X*10000 + Y*100 + Z`; a patch bump
+  from `.99` carries into the next minor (`1.0.99` -> `1.1.0`) and a minor overflow into the next
+  major. The "Version and plan" log shows the bump, the latest tag found, the new version, its
+  `build_number` (universal APK versionCode) and `2000 + build_number` (arm64 APK and Play AAB
+  versionCode). The scheme stays strictly increasing across patch, minor and major bumps, e.g.
+  `1.0.13` -> 10013/12013, `1.1.0` -> 10100/12100, `2.0.0` -> 20000/22000.
+- `tag` is an optional advanced override and is normally left blank. When set, Build publishes
+  exactly that tag and ignores `bump`. A published GitHub Release always uses its own tag. If the
+  Release already exists, Build only uploads the Android assets to it (`gh release upload
+  --clobber`) and leaves its notes alone.
+- A manual Build run has two more inputs, `platforms` and `publish` (a published GitHub Release has none and always behaves
+  like `platforms=all`, `publish=true`):
+  - `platforms` (`all` by default): `all` does everything described here. `android` builds
+    Android, creates/updates the GitHub Release and uploads to Play, but does **not** start the iOS
+    release workflow, so it uses no macOS minutes. `ios` skips the Android build and the Play
+    upload, still creates the GitHub Release (without Android assets) or reuses an existing one,
+    since that is where the IPA is attached, and starts iOS release.
+  - `publish` (`true` by default): `false` makes the run a build-only test. No GitHub Release or
+    tag is created or changed, nothing is uploaded to Google Play and iOS release is not started.
+    The Android build (unless `platforms=ios`) and server tests still run; the APKs/AAB are kept
+    only as run artifacts. With the tag blank the build is stamped with the next version (by
+    `bump`), but no tag is made.
+
+  ```bash
+  # Patch release (default; Android, Play, iOS):
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main
+  # Minor release:
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f bump=minor
+  # Major release:
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f bump=major
+  # Android-only variants (no macOS minutes) add -f platforms=android, e.g.:
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f platforms=android
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f bump=minor -f platforms=android
+  # Build-only test that publishes nothing:
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f platforms=android -f publish=false
+  # Advanced: publish one exact tag (bump ignored):
+  gh workflow run ios.yml -R madmax755/ski-tracker --ref main -f tag=v1.0.13
+  ```
 - A Release that Build creates with `GITHUB_TOKEN` does not start Build again. Pushing a bare
   `v*` tag no longer starts anything.
 - After the **GitHub Release** job succeeds, Build's **Start iOS build** job runs
-  `gh workflow run ios-release.yml --ref main -f tag=<tag>`.
+  `gh workflow run ios-release.yml --ref main -f tag=<tag>` (only for `platforms` `all` or `ios`
+  with `publish=true`).
 - **iOS release** with a tag checks out that tag, builds the IPA, uploads it to the Release
   (`gh release upload --clobber`) and checks it is listed there. Only then does **Publish
   SideStore source** run on server1. It downloads the IPA from the Release and runs
@@ -171,8 +222,9 @@ built the IPA too.
   contain `ios-release.yml`.
 - If GitHub's Mac queue cancels the iOS job, the Android Release is already out. To fill in the
   IPA and the feed, run *Actions → Build → Run workflow* with the tag (or *Actions → iOS release*
-  with the tag). A manual Build run with a tag starts iOS even if its own Release job did not
-  succeed, as long as that Release exists.
+  with the tag; Build with `-f platforms=ios` skips rebuilding Android). A manual Build run with a
+  tag starts iOS even if its own Release job did not succeed, as long as that Release exists, but
+  never with `platforms=android` or `publish=false`.
 - `ski-tracker-ios-release` runs one iOS release at a time, so a newer release's feed entry is not
   overwritten by an older one. As with any GitHub concurrency group, if two runs are already
   waiting, a third cancels the older waiting one. If a release ends up without an IPA, start iOS

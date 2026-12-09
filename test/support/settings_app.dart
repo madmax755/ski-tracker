@@ -18,6 +18,8 @@ import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/theme.dart';
 
+import 'lift_notifier.dart';
+
 /// Friends that record what Settings asked for, on top of the real thing.
 class SpyFriends extends FriendsService {
   SpyFriends(super.settings, super.tracking);
@@ -43,6 +45,7 @@ class TestApp {
 
   AppSettings get settings => app.settings;
   SpyFriends get friends => app.friends as SpyFriends;
+  FakeLiftNotifier get liftNotifier => app.liftNotifier as FakeLiftNotifier;
 }
 
 /// Build the services. [prefs] is what is already stored on the "phone";
@@ -53,6 +56,7 @@ Future<TestApp> makeTestApp(
   AppDatabase? db,
   GroupCredentials? group,
   StravaService Function(AppSettings settings)? strava,
+  bool notificationsAllowed = true,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
   final dir = Directory.systemTemp.createTempSync('ski-settings-test-');
@@ -66,7 +70,7 @@ Future<TestApp> makeTestApp(
     final friends = SpyFriends(settings, tracking);
     final tiles = TileStore(Directory('${dir.path}/tiles'));
     app = App.forTesting(settings, database, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
-        strava: strava?.call(settings));
+        strava: strava?.call(settings), liftNotifier: FakeLiftNotifier(permitted: notificationsAllowed));
     await friends.init(dir);
   });
   addTearDown(() {

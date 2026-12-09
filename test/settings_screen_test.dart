@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skitracker/core/friends/models.dart';
+import 'package:skitracker/core/lift_alert.dart';
 import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
@@ -19,6 +20,7 @@ import 'package:skitracker/ui/onboarding/onboarding_screen.dart';
 import 'package:skitracker/ui/settings/about.dart';
 import 'package:skitracker/ui/settings/advanced_screen.dart';
 import 'package:skitracker/ui/settings/haptics_setting.dart';
+import 'package:skitracker/ui/settings/lift_alerts.dart';
 import 'package:skitracker/ui/settings/offline_maps_row.dart';
 import 'package:skitracker/ui/settings/setting_rows.dart';
 import 'package:skitracker/ui/settings_screen.dart';
@@ -58,9 +60,14 @@ void main() {
     await settle(tester);
   }
 
-  Future<TestApp> open(WidgetTester tester, {Map<String, Object> prefs = const {}, AppDatabase? db, GroupCredentials? group}) async {
+  Future<TestApp> open(WidgetTester tester,
+      {Map<String, Object> prefs = const {},
+      AppDatabase? db,
+      GroupCredentials? group,
+      bool notificationsAllowed = true}) async {
     usePhoneSize(tester);
-    final app = await makeTestApp(tester, prefs: prefs, db: db, group: group);
+    final app =
+        await makeTestApp(tester, prefs: prefs, db: db, group: group, notificationsAllowed: notificationsAllowed);
     usePhone(fakePhone(manufacturer: 'Google'));
     return app;
   }
@@ -71,6 +78,7 @@ void main() {
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
       const expected = [
         'RECORDING', 'Background recording', 'Vibration',
+        'ON THE LIFT', 'Nearly at the top', 'Chime as well', 'Try it',
         'FRIENDS', 'Name', 'Share my position', 'No group yet',
         'MAP', 'Offline maps',
         'DIRECTIONS', 'Prefer the easiest way', 'Avoid blacks', 'Tick at each step', 'Home',
@@ -384,6 +392,87 @@ void main() {
       expect((await SharedPreferences.getInstance()).getBool('hapticsEnabled'), isTrue);
     });
 
+    testWidgets('nearly at the top: on from the start without the chime, both switches stored', (tester) async {
+      final app = await open(tester);
+      await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      await reveal(tester, switchOf('Chime as well'));
+      expect(tester.widget<Switch>(switchOf('Nearly at the top')).value, isTrue);
+      expect(tester.widget<Switch>(switchOf('Chime as well')).value, isFalse);
+      expect(find.textContaining('Two long buzzes'), findsOneWidget);
+
+      await tester.tap(switchOf('Chime as well'));
+      await settle(tester);
+      expect(app.settings.liftAlertChime, isTrue);
+      expect((await SharedPreferences.getInstance()).getBool('lift.alertChime'), isTrue);
+      expect(tester.widget<Switch>(switchOf('Chime as well')).value, isTrue);
+
+      // Off: the chime shows off and cannot be switched, and there is
+      // nothing to try.
+      await reveal(tester, switchOf('Nearly at the top'), up: true);
+      await tester.tap(switchOf('Nearly at the top'));
+      await settle(tester);
+      expect(app.settings.liftAlerts, isFalse);
+      expect((await SharedPreferences.getInstance()).getBool('lift.alerts'), isFalse);
+      expect(tester.widget<Switch>(switchOf('Chime as well')).value, isFalse);
+      expect(tester.widget<Switch>(switchOf('Chime as well')).onChanged, isNull);
+      expect(find.text('Try it'), findsNothing);
+      expect(app.liftNotifier.asked, 0);
+
+      // On again asks the phone, and the chime is as it was left.
+      await reveal(tester, switchOf('Nearly at the top'), up: true);
+      await tester.tap(switchOf('Nearly at the top'));
+      await settle(tester);
+      expect(app.settings.liftAlerts, isTrue);
+      expect(app.liftNotifier.asked, 1);
+      expect(tester.widget<Switch>(switchOf('Chime as well')).value, isTrue);
+      expect(find.text('Try it'), findsOneWidget);
+
+      // A fresh start reads both back.
+      final again = AppSettings();
+      await tester.runAsync(again.load);
+      expect(again.liftAlerts, isTrue);
+      expect(again.liftAlertChime, isTrue);
+    });
+
+    testWidgets('nearly at the top: try it gives both warnings, the second a few seconds on', (tester) async {
+      final app = await open(tester, prefs: {'lift.alertChime': true});
+      await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      await reveal(tester, find.text('Try it'));
+      await tester.tap(find.text('Try it'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(app.liftNotifier.asked, 1);
+      expect([for (final s in app.liftNotifier.shown) s.alert], [LiftAlert.minute]);
+      expect(app.liftNotifier.shown.single.title, '1 minute to the top');
+      expect(app.liftNotifier.shown.single.chime, isTrue);
+      // A second tap meanwhile does not start it over.
+      await tester.tap(find.text('Try it'));
+      await tester.pump(LiftAlertsGroup.tryGap);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect([for (final s in app.liftNotifier.shown) s.alert], [LiftAlert.minute, LiftAlert.halfMinute]);
+      expect(app.liftNotifier.shown.last.title, '30 seconds to the top');
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('nearly at the top: with notifications off for the app the row says so, and nothing is shown',
+        (tester) async {
+      final app = await open(tester, notificationsAllowed: false);
+      await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      await reveal(tester, find.text('Try it'));
+      expect(find.text("Notifications are off for Fall Line: allow them in the phone's settings"), findsOneWidget);
+      await tester.tap(find.text('Try it'));
+      await settle(tester);
+      expect(app.liftNotifier.shown, isEmpty);
+      expect(find.text('Notifications are off for Fall Line, so this cannot reach you.'), findsOneWidget);
+      // Allowed in the system's settings meanwhile: seen on coming back.
+      app.liftNotifier.permitted = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(find.textContaining('Two long buzzes'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('about: the introduction can be read again, credits and licences open', (tester) async {
       final app = await open(tester, prefs: {'displayName': 'Max', 'onboardingSeen': true});
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
@@ -521,7 +610,7 @@ void main() {
         usePhone(fakePhone(manufacturer: 'OnePlus', battery: false, notifications: false));
         await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
         expect(tester.takeException(), isNull);
-        for (int i = 0; i < 22; i++) {
+        for (int i = 0; i < 26; i++) {
           await tester.drag(find.byType(Scrollable).first, const Offset(0, -350));
           await tester.pump(const Duration(milliseconds: 100));
           expect(tester.takeException(), isNull, reason: 'after scroll $i');

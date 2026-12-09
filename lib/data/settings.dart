@@ -94,6 +94,13 @@ class AppSettings extends ChangeNotifier {
   /// A tick at each new step while guided (`route.stepHaptics`).
   bool routeStepHaptics = true;
 
+  /// A notification with its own buzz when the lift being ridden is a
+  /// minute, and half a minute, from its top (`lift.alerts`).
+  bool liftAlerts = true;
+
+  /// The same out loud as well (`lift.alertChime`).
+  bool liftAlertChime = false;
+
   /// The skier's home or chalet, for one-tap directions (`route.home`).
   SavedPlace? home;
 
@@ -167,6 +174,8 @@ class AppSettings extends ChangeNotifier {
     routeEasy = _prefs.getBool('route.easy') ?? false;
     routeAvoidBlack = _prefs.getBool('route.avoidBlack') ?? false;
     routeStepHaptics = _prefs.getBool('route.stepHaptics') ?? true;
+    liftAlerts = _prefs.getBool('lift.alerts') ?? true;
+    liftAlertChime = _prefs.getBool('lift.alertChime') ?? false;
     home = SavedPlace.decode(_prefs.getString('route.home'));
     routeRecents = SavedPlace.decodeList(_prefs.getString('route.recents'));
     routeResume = _prefs.getString('route.resume');
@@ -330,6 +339,18 @@ class AppSettings extends ChangeNotifier {
   Future<void> setRouteStepHaptics(bool v) async {
     routeStepHaptics = v;
     await _prefs.setBool('route.stepHaptics', v);
+    notifyListeners();
+  }
+
+  Future<void> setLiftAlerts(bool v) async {
+    liftAlerts = v;
+    await _prefs.setBool('lift.alerts', v);
+    notifyListeners();
+  }
+
+  Future<void> setLiftAlertChime(bool v) async {
+    liftAlertChime = v;
+    await _prefs.setBool('lift.alertChime', v);
     notifyListeners();
   }
 

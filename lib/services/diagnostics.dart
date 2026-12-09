@@ -27,6 +27,7 @@ abstract class DiagKind {
   static const barometer = 'barometer';
   static const battery = 'battery';
   static const altitude = 'altitude';
+  static const liftAlert = 'lift-alert';
   static const error = 'error';
 }
 

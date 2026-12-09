@@ -8,6 +8,7 @@ import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
 import 'package:skitracker/core/geoid.dart';
+import 'package:skitracker/core/lift_alert.dart';
 import 'package:skitracker/core/lift_lines.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/pistes.dart';
@@ -168,6 +169,7 @@ void main() {
   PressureSource? pressureSource;
   GeoidModel? geoid;
   Future<LiftLines?> Function()? liftLines;
+  void Function(LiftAlertDue due)? onLiftAlert;
   late CountingApi api;
   late int t0;
 
@@ -192,6 +194,7 @@ void main() {
         diagnostics: Diagnostics(db, source: 'service'),
         geoid: geoid,
         liftLines: liftLines,
+        onLiftAlert: onLiftAlert,
       );
 
   Future<void> feed(Iterable<RawFix> fixes) async {
@@ -212,6 +215,7 @@ void main() {
     pressureSource = null;
     geoid = null;
     liftLines = null;
+    onLiftAlert = null;
     api = CountingApi();
     // Recent timestamps: the recorder refuses fixes replayed from long ago.
     t0 = DateTime.now().millisecondsSinceEpoch - 100000;
@@ -804,6 +808,98 @@ void main() {
       expectWithout(ui.todayAnalysis.stats);
       expectWithout((await ui.analyseDay(today)).stats);
       ui.dispose();
+    });
+  });
+
+  group('Nearly at the top of the lift', () {
+    // A chair of 1200 m at 5 m/s. The recording is picked up 55 s from its
+    // top by the clock, as a recording service that was restarted would.
+    late List<TrackPoint> ride;
+    late List<MapWay> ways;
+    late int topMs;
+    late List<LiftAlert> given;
+
+    RawFix raw(TrackPoint p) =>
+        RawFix(t: p.t, lat: p.lat, lon: p.lon, alt: p.alt, speed: p.speed, heading: -1, accuracy: p.accuracy);
+
+    setUp(() {
+      final now = DateTime.now();
+      final k = TrackSketch(seed: 3, start: now.subtract(const Duration(seconds: 130 + 240 - 55)));
+      k.stand(60);
+      k.walk(40);
+      k.stand(30);
+      final bottom = k.here;
+      k.straight(alongM: 1200, gainM: 400, speed: 5, bearing: 200);
+      topMs = k.timeMs;
+      ways = [liftLine('Plan des Mains', 'chair_lift', [bottom, k.here])];
+      ride = k.points;
+      liftLines = () async => LiftLines(ways);
+      // Sea level already: the recorded altitude is the sketch's.
+      settings.geoidOffsetM = 0;
+      given = [];
+      onLiftAlert = (due) => given.add(due.alert);
+    });
+
+    /// A recorder that has the ride up to [untilBeforeTopS] before the top.
+    Future<Recorder> riding(int untilBeforeTopS) async {
+      final sid = await db.createSession(ride.first.t);
+      await db.setSessionAltOffset(sid, 0);
+      final until = topMs - untilBeforeTopS * 1000;
+      for (final p in ride.where((p) => p.t <= until - 5000)) {
+        await db.insertPoint(sid, p);
+      }
+      final r = recorder((_) {});
+      await r.start();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await feed(ride.where((p) => p.t > until - 5000 && p.t <= until).map(raw));
+      return r;
+    }
+
+    test('a minute out, then half a minute, each once, and written to the log', () async {
+      final r = await riding(55);
+      await r.tick();
+      expect(given, [LiftAlert.minute]);
+      await r.tick();
+      expect(given, [LiftAlert.minute]);
+
+      await feed(ride.where((p) => p.t > topMs - 55000 && p.t <= topMs - 27000).map(raw));
+      await r.tick();
+      await r.tick();
+      expect(given, [LiftAlert.minute, LiftAlert.halfMinute]);
+      final logged = db.logged(DiagKind.liftAlert).toList();
+      expect(logged, hasLength(2));
+      expect(logged.first, startsWith('1 minute to the top of Plan des Mains: '));
+      expect(logged.last, startsWith('30 seconds to the top of Plan des Mains: '));
+      await r.stop();
+    });
+
+    test('switched off in Settings: none', () async {
+      await settings.setLiftAlerts(false);
+      final r = await riding(55);
+      await r.tick();
+      await feed(ride.where((p) => p.t > topMs - 55000 && p.t <= topMs - 27000).map(raw));
+      await r.tick();
+      expect(given, isEmpty);
+      expect(db.logged(DiagKind.liftAlert), isEmpty);
+      await r.stop();
+    });
+
+    test('without the piste map there is no telling: none', () async {
+      liftLines = () async => null;
+      final r = await riding(55);
+      await r.tick();
+      expect(given, isEmpty);
+      await r.stop();
+    });
+
+    test('a listener that throws never disturbs the recording', () async {
+      onLiftAlert = (_) => throw StateError('no notifications here');
+      final r = await riding(55);
+      await r.tick();
+      expect(r.isRunning, isTrue);
+      await feed(ride.where((p) => p.t > topMs - 55000 && p.t <= topMs - 50000).map(raw));
+      expect(db.points.values.single.last.t, topMs - 50000);
+      await r.stop();
     });
   });
 

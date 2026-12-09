@@ -11,6 +11,7 @@ import 'settings/advanced_screen.dart';
 import 'settings/altitude.dart';
 import 'settings/haptics_setting.dart';
 import 'settings/heart_max.dart';
+import 'settings/lift_alerts.dart';
 import 'settings/offline_maps_row.dart';
 import 'settings/setting_rows.dart';
 import 'settings/strava_row.dart';
@@ -133,6 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   ),
                 ],
               ),
+              const LiftAlertsGroup(),
               SettingsGroup(
                 title: 'FRIENDS',
                 children: [

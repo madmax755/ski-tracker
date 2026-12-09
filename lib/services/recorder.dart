@@ -11,6 +11,7 @@ import '../core/friends/position_queue.dart';
 import '../core/geo.dart';
 import '../core/geoid.dart';
 import '../core/incremental_analyzer.dart';
+import '../core/lift_alert.dart';
 import '../core/lift_progress.dart';
 import '../core/recording_notice.dart';
 import '../core/lift_lines.dart';
@@ -137,6 +138,11 @@ class Recorder {
   /// read the piste data downloaded to [supportDir].
   final Future<LiftLines?> Function()? liftLines;
 
+  /// Told when the lift being ridden is a minute, and half a minute, from
+  /// its top (see [LiftAlertWatch]); null to give no such warnings. Only
+  /// called while the "nearly at the top" setting is on.
+  final void Function(LiftAlertDue due)? onLiftAlert;
+
   Recorder({
     required this.db,
     required this.settings,
@@ -147,6 +153,7 @@ class Recorder {
     this.diagnostics,
     this.geoid,
     this.liftLines,
+    this.onLiftAlert,
     FriendsApi Function()? apiFactory,
   }) : apiFactory = apiFactory ?? (() => HttpFriendsApi(userAgent: 'SkiTracker/1.0 (com.maxkendall.skitracker)'));
 
@@ -182,6 +189,11 @@ class Recorder {
   // the last stored fix (to explain a gap when the next one is stored).
   BarometerSampler? _barometer;
   TrackPoint? _lastStored;
+
+  /// When the newest stored fix came in, by this phone's clock.
+  DateTime? _lastStoredAt;
+  final LiftAlertWatch _liftWatch = LiftAlertWatch();
+  bool _ridingLift = false;
   int _storedHere = 0;
   int _withPressure = 0;
   final _Rejects _rejected = _Rejects();
@@ -466,6 +478,7 @@ class Recorder {
       });
     }
     _stored++;
+    _lastStoredAt = DateTime.now();
     try {
       _noteStored(pt);
     } catch (_) {
@@ -605,7 +618,10 @@ class Recorder {
       _lastStatusAt = now;
       _log(DiagKind.recStatus, _statusText(batteryPercent: batteryPercent));
     }
-    _analyseIfStale(const Duration(seconds: 30));
+    // On a lift whose top is watched for, the classification follows the
+    // ride tick by tick; otherwise a look now and then is enough.
+    _analyseIfStale(Duration(seconds: !_watchesLifts ? 30 : (_ridingLift ? 0 : 15)));
+    _watchLift();
     final engine = _sharer;
     if (engine != null && engine.inGroup) {
       if (batteryPercent != null) engine.batteryPercent = batteryPercent;
@@ -615,6 +631,35 @@ class Recorder {
         // Sharing trouble must never disturb the recording.
       }
       _reportShareStatus();
+    }
+  }
+
+  bool get _watchesLifts => onLiftAlert != null && settings.liftAlerts && analyzer.lines != null;
+
+  /// Gives the warnings that the lift being ridden is nearly at its top.
+  /// Called at every tick, so they come on time between fixes too.
+  void _watchLift() {
+    final last = _lastStored, lastAt = _lastStoredAt;
+    final lines = analyzer.lines;
+    if (!_watchesLifts || lines == null || last == null || lastAt == null) {
+      _ridingLift = false;
+      return;
+    }
+    try {
+      final a = analyzer.analysis;
+      // The fixes' own clock, carried on by how long ago the newest came in.
+      final since = DateTime.now().difference(lastAt).inMilliseconds;
+      final due = _liftWatch.check(a, lines, last.t + (since < 0 ? 0 : since));
+      _ridingLift = LiftAlertWatch.ridden(a) != null;
+      if (due == null) return;
+      final p = due.progress;
+      _log(
+          DiagKind.liftAlert,
+          '${liftAlertTitle(due.alert, descends: p.descends)}${p.name == null ? '' : ' of ${p.name}'}: '
+          '${p.remainingM.round()} m of ${p.lengthM.round()} m to go at ${p.speed?.toStringAsFixed(1)} m/s');
+      onLiftAlert?.call(due);
+    } catch (_) {
+      // A warning is a nicety: never worth a recording.
     }
   }
 

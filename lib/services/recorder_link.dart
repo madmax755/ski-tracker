@@ -9,6 +9,7 @@ import '../data/settings.dart';
 import 'android_recorder_task.dart';
 import 'barometer.dart';
 import 'diagnostics.dart';
+import 'lift_alert_notifier.dart';
 import 'location_sources.dart';
 import 'recorder.dart';
 
@@ -28,7 +29,8 @@ abstract class RecorderLink {
   /// End the recording for good.
   Future<void> stop();
 
-  /// Group, name or sharing switch changed: the recorder must re-read them.
+  /// Group, name, the sharing switch or the lift warnings changed: the
+  /// recorder must re-read them.
   Future<void> settingsChanged();
 }
 
@@ -141,6 +143,9 @@ class LocalRecorderLink extends RecorderLink {
   final LocationSource source;
   final PressureSource? pressureSource;
   final Diagnostics? diagnostics;
+
+  /// Shows the "nearly at the top" warnings; null to give none.
+  final LiftAlertNotifier? liftAlerts;
   final Battery _battery = Battery();
 
   Recorder? _recorder;
@@ -155,6 +160,7 @@ class LocalRecorderLink extends RecorderLink {
     LocationSource? source,
     this.pressureSource = platformPressureSource,
     this.diagnostics,
+    this.liftAlerts,
   }) : source = source ?? appleLocationSource;
 
   @override
@@ -171,6 +177,7 @@ class LocalRecorderLink extends RecorderLink {
       supportDir: supportDir,
       pressureSource: pressureSource,
       diagnostics: diagnostics,
+      onLiftAlert: liftAlerts == null ? null : (due) => liftAlerts?.present(due, chime: settings.liftAlertChime),
     );
     _recorder = recorder;
     try {

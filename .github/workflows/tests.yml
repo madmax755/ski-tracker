@@ -5,12 +5,23 @@ name: Tests
 # releases are the "Build" workflow (ios.yml), started by hand or by publishing
 # a GitHub Release.
 #
-# Docs-only changes (docs/, any *.md) skip this workflow.
+# Pushes of docs-only changes (docs/, any *.md) skip this workflow. Pull requests
+# always run it, because main requires the "Flutter (analyze + tests)" and
+# "Server tests" checks and a workflow skipped by a path filter never reports them.
 #
-# A green push to a claude/** branch is merged into main here (fast-forward when
-# it can, otherwise a merge commit; never a force), as the Build workflow used to
-# do. If that merge changed server/, this run also deploys the server, because a
-# GITHUB_TOKEN push to main does not start the Deploy server workflow.
+# Since 9 Dec 2026 the repo is public and main is protected by a ruleset: changes
+# must come through a pull request, and "Flutter (analyze + tests)" and "Server
+# tests" must pass. Only repo admins can bypass it; the default GITHUB_TOKEN
+# cannot be a bypass actor. So a green push to a claude/** branch is no longer
+# pushed straight to main. Instead this workflow opens (or reuses) a pull request
+# from that branch to main and merges it through the pull request (a merge
+# commit, as before; never a force). If that merge changed server/, this run
+# also deploys the server, because a merge made with GITHUB_TOKEN does not
+# start the Deploy server workflow.
+#
+# The repo is public, so pull requests from forks must never run on the
+# self-hosted runners: the test jobs skip them (see the job-level if), and fork
+# pull request workflows need a maintainer's approval before they run at all.
 #
 # Flutter and server tests run on the repo-scoped self-hosted runners on
 # action-runner (label ski-tracker-linux), which do not use GitHub-hosted
@@ -22,9 +33,6 @@ on:
       - "docs/**"
       - "**/*.md"
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
   workflow_dispatch:
 
 permissions:
@@ -38,6 +46,8 @@ concurrency:
 jobs:
   flutter:
     name: Flutter (analyze + tests)
+    # Never run fork pull requests on the self-hosted runners (public repo).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, ski-tracker-linux]
     timeout-minutes: 30
     steps:
@@ -54,6 +64,8 @@ jobs:
 
   server:
     name: Server tests
+    # Never run fork pull requests on the self-hosted runners (public repo).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, ski-tracker-linux]
     timeout-minutes: 10
     steps:
@@ -65,9 +77,11 @@ jobs:
     needs: [flutter, server]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/claude/')
     runs-on: [self-hosted, ski-tracker-linux]
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
+      pull-requests: write
+      actions: write
     outputs:
       merged: ${{ steps.merge.outputs.merged }}
       conflict: ${{ steps.merge.outputs.conflict }}
@@ -79,9 +93,10 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Merge into main
+      - name: Merge into main through a pull request
         id: merge
         env:
+          GH_TOKEN: ${{ github.token }}
           BRANCH_SHA: ${{ github.sha }}
           BRANCH_REF: ${{ github.ref_name }}
           NTFY_URL: ${{ secrets.NTFY_URL }}
@@ -93,34 +108,87 @@ jobs:
           echo "conflict=false" >>"$GITHUB_OUTPUT"
           echo "server_changed=false" >>"$GITHUB_OUTPUT"
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
-          git checkout -B main origin/main
-          before_sha="$(git rev-parse HEAD)"
-
+          before_sha="$(git rev-parse origin/main)"
           run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
-          if git merge --ff-only "$BRANCH_SHA"; then
-            echo "Fast-forwarded main to $BRANCH_SHA"
-          elif git merge --no-ff --no-edit -m "Merge branch '$BRANCH_REF' into main" "$BRANCH_SHA"; then
-            echo "Merged $BRANCH_REF into main"
-          else
+          if git merge-base --is-ancestor "$BRANCH_SHA" "$before_sha"; then
+            echo "$BRANCH_REF ($BRANCH_SHA) is already in main; nothing to merge."
+            exit 0
+          fi
+
+          # Does the branch merge cleanly into main? (main is protected, so the
+          # merge itself is done by GitHub through a pull request.)
+          if ! git merge-tree --write-tree "$before_sha" "$BRANCH_SHA" >/dev/null; then
             echo "conflict=true" >>"$GITHUB_OUTPUT"
-            git merge --abort 2>/dev/null || true
             tool/ci_alert.sh "ski-tracker: could not merge $BRANCH_REF into main" \
               "The tests passed on $BRANCH_REF but it conflicts with main, so the merge was skipped and not forced. Resolve the conflict and push the branch again, or merge it by hand. $run_url"
             exit 0
           fi
 
-          if ! git push origin main; then
-            echo "conflict=true" >>"$GITHUB_OUTPUT"
-            tool/ci_alert.sh "ski-tracker: could not push $BRANCH_REF into main" \
-              "The merge of $BRANCH_REF was not pushed because main had moved. It was not forced. $run_url"
-            exit 0
+          pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH_REF" --state open --json number --jq '.[0].number // empty')"
+          if [[ -z "$pr" ]]; then
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH_REF" \
+              --title "Merge $BRANCH_REF into main" \
+              --body "Opened by the Tests workflow after \"Flutter (analyze + tests)\" and \"Server tests\" passed on $BRANCH_REF ($BRANCH_SHA). $run_url"
+            pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH_REF" --state open --json number --jq '.[0].number // empty')"
+          fi
+          if [[ -z "$pr" ]]; then
+            echo "::error::Could not open a pull request from $BRANCH_REF to main."
+            tool/ci_alert.sh "ski-tracker: could not open a pull request for $BRANCH_REF" \
+              "The tests passed on $BRANCH_REF but no pull request to main could be opened. $run_url"
+            exit 1
+          fi
+          echo "Pull request #$pr: $BRANCH_REF -> main"
+          pr_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/pull/${pr}"
+
+          # The checks that passed in this run come from the push event. GitHub
+          # may also queue a pull_request run for a pull request opened with
+          # GITHUB_TOKEN, held for approval; approve it so it runs and reports.
+          approve_held_runs() {
+            local ids id
+            ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?event=pull_request&head_sha=${BRANCH_SHA}" \
+              --jq '.workflow_runs[] | select(.conclusion == "action_required") | .id' || true)"
+            for id in $ids; do
+              if gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/approve" >/dev/null 2>&1; then
+                echo "Approved held pull_request run $id"
+              else
+                echo "Could not approve held pull_request run $id (it may not need approval)"
+              fi
+            done
+          }
+
+          merged=false
+          for attempt in $(seq 1 40); do
+            approve_held_runs
+            state="$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json state,mergeable,mergeStateStatus --jq '"\(.state) \(.mergeable) \(.mergeStateStatus)"')"
+            echo "Attempt $attempt: PR #$pr state/mergeable/mergeStateStatus = $state"
+            case "$state" in
+              MERGED*) merged=true; break ;;
+            esac
+            if [[ "$state" == *"CONFLICTING"* || "$state" == *" DIRTY" ]]; then
+              echo "conflict=true" >>"$GITHUB_OUTPUT"
+              tool/ci_alert.sh "ski-tracker: could not merge $BRANCH_REF into main" \
+                "The tests passed on $BRANCH_REF but pull request #$pr conflicts with main, so it was not merged. $pr_url"
+              exit 0
+            fi
+            if gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --merge 2>merge_err.txt; then
+              merged=true
+              break
+            fi
+            cat merge_err.txt
+            sleep 15
+          done
+
+          if [[ "$merged" != "true" ]]; then
+            echo "::error::Pull request #$pr was not merged."
+            tool/ci_alert.sh "ski-tracker: could not merge $BRANCH_REF into main" \
+              "The tests passed on $BRANCH_REF but pull request #$pr could not be merged. Merge it by hand once its checks are green. $pr_url"
+            exit 1
           fi
 
-          main_sha="$(git rev-parse HEAD)"
+          git fetch origin main
+          main_sha="$(git rev-parse origin/main)"
           echo "merged=true" >>"$GITHUB_OUTPUT"
           echo "main_sha=${main_sha}" >>"$GITHUB_OUTPUT"
 

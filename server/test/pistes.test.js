@@ -85,7 +85,12 @@ function putTile(dataDir, x, y, body, mtimeMs) {
   if (mtimeMs !== undefined) fs.utimesSync(file, mtimeMs / 1000, mtimeMs / 1000);
 }
 
-const pistesApp = (overrides = {}) => startApp({ pisteSpacingMs: 0, ...overrides });
+// The look at the disk made at start is over before a test puts tiles there.
+const pistesApp = async (overrides = {}) => {
+  const ctx = await startApp({ pisteSpacingMs: 0, ...overrides });
+  await ctx.app.pistes.ready;
+  return ctx;
+};
 
 test('Overpass elements become the app\'s own piste format', () => {
   const bounds = pisteTileBounds(X, Y);
@@ -322,6 +327,7 @@ test('old tiles found on disk at start are refreshed after everything else', asy
   await ctx.app.stop();
   const again = await pistesApp({ pisteFetch: overpass, dataDir: ctx.dataDir });
   t.after(() => again.app.stop());
+  await again.app.pistes.idle();
   await again.app.pistes.rescan();
   await again.app.pistes.idle();
   assert.deepEqual(overpass.calls.map((c) => c.bbox), [pisteTileBounds(7, 7)]);
