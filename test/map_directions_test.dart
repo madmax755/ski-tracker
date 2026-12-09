@@ -148,7 +148,7 @@ void main() {
       ]);
       expect(bowl.isArea, isTrue);
       expect(destinationOf(bowl), isNull);
-      final piste = s.app.pistes.index!.ways.firstWhere((w) => w.kind == MapWayKind.piste && !w.isArea && w.name.isNotEmpty);
+      final piste = s.app.pistes.index!.ways.firstWhere((w) => w is Piste && !w.isArea && w.name.isNotEmpty);
       final d = destinationOf(piste)!;
       expect(d.name, 'the top of ${piste.name}');
     });

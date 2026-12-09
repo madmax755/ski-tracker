@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/geo.dart';
 import '../../core/route_guide.dart';
 import '../../core/tile_math.dart';
 import '../design/tokens.dart';
@@ -64,7 +65,7 @@ class _Projected {
       line[2 * i + 1] = mercatorY(p.lat);
       if (i > 0) {
         final a = r.pointAt(i - 1);
-        final dy = (p.lat - a.lat) * 111320, dx = (p.lon - a.lon) * 111320 * math.cos(a.lat * math.pi / 180);
+        final dy = (p.lat - a.lat) * metresPerDegree, dx = (p.lon - a.lon) * metresPerDegree * math.cos(a.lat * math.pi / 180);
         cum[i] = cum[i - 1] + math.sqrt(dx * dx + dy * dy);
       }
     }

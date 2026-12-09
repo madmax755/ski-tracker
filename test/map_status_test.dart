@@ -157,13 +157,13 @@ void main() {
       addTearDown(controller.dispose);
       await show(tester, Scaffold(body: SkiMap(controller: controller, initialCenter: _menuires, initialZoom: 14.4)));
       final ways = s.app.pistes.index!.ways;
-      await tapWay(tester, controller, ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.lift));
+      await tapWay(tester, controller, ways.firstWhere((w) => w.name == 'Bettex' && w is Lift));
       final card = tester.widget<MapInfoCard>(find.byType(MapInfoCard));
       expect(card.badge, 'OPEN');
       expect(card.status, 'until 16:30');
       expect(card.closingIn, 40);
       expect(find.text('Closes in 40 min'), findsOneWidget);
-      await tapWay(tester, controller, ways.firstWhere((w) => w.name == 'Stade' && w.kind == MapWayKind.lift));
+      await tapWay(tester, controller, ways.firstWhere((w) => w.name == 'Stade' && w is Lift));
       final closed = tester.widget<MapInfoCard>(find.byType(MapInfoCard));
       expect(closed.badge, 'CLOSED');
       expect(closed.closingIn, isNull);
@@ -223,7 +223,7 @@ void main() {
       expect(find.byType(ValleySheetBody), findsNothing);
       expect(controller.camera.center, isNot(before));
       final lift = App.instance.pistes.index!.ways
-          .firstWhere((w) => w.name == 'Pointe de la Masse' && w.kind == MapWayKind.lift);
+          .firstWhere((w) => w.name == 'Pointe de la Masse' && w is Lift);
       final mid = (lift.pointCount ~/ 2) * 2;
       final p = controller.camera.latLngToScreenOffset(LatLng(lift.coords[mid], lift.coords[mid + 1]));
       expect((Offset.zero & controller.camera.size).contains(p), isTrue);

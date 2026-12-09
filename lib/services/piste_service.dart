@@ -80,8 +80,8 @@ class PisteService extends ChangeNotifier {
   Directory get _regionDir => Directory(p.join(dir.path, 'piste_regions'));
   File _regionFile(String id) => File(p.join(_regionDir.path, '$id.json'));
 
-  int get pisteCount => index?.ways.where((w) => w.kind == MapWayKind.piste).length ?? 0;
-  int get liftCount => index?.ways.where((w) => w.kind == MapWayKind.lift).length ?? 0;
+  int get pisteCount => index?.ways.whereType<Piste>().length ?? 0;
+  int get liftCount => index?.ways.whereType<Lift>().length ?? 0;
 
   /// Ids of the regions with piste data ([legacyRegionId] for the old file).
   Iterable<String> get regionIds => _regions.keys;
@@ -92,7 +92,7 @@ class PisteService extends ChangeNotifier {
   ({int pistes, int lifts}) countsOf(String id) {
     int pistes = 0, lifts = 0;
     for (final w in _regions[id] ?? const <MapWay>[]) {
-      w.kind == MapWayKind.piste ? pistes++ : lifts++;
+      w is Piste ? pistes++ : lifts++;
     }
     return (pistes: pistes, lifts: lifts);
   }

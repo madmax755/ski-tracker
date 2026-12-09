@@ -705,7 +705,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     if (ratings.isEmpty) return _stars = const {};
     final out = <int, int>{};
     for (final w in index.ways) {
-      if (w.kind != MapWayKind.piste || w.name.isEmpty) continue;
+      if (w is! Piste || w.name.isEmpty) continue;
       final mid = (w.pointCount ~/ 2) * 2;
       final s = ratings.starsFor(w.name, w.coords[mid], w.coords[mid + 1]);
       if (s != null) out[w.id] = s;

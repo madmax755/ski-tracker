@@ -272,7 +272,7 @@ void main() {
 
       // A named piste can be: four stars, kept by name and place.
       MapWay? piste;
-      for (final w in s.app.pistes.index!.ways.where((w) => w.kind == MapWayKind.piste && w.name.isNotEmpty && !w.isArea)) {
+      for (final w in s.app.pistes.index!.ways.where((w) => w is Piste && w.name.isNotEmpty && !w.isArea)) {
         final mid = (w.pointCount ~/ 2) * 2;
         final lat = (w.coords[mid] + w.coords[mid - 2]) / 2, lon = (w.coords[mid + 1] + w.coords[mid - 1]) / 2;
         final p = camera.latLngToScreenOffset(LatLng(lat, lon));

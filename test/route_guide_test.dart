@@ -303,7 +303,7 @@ void main() {
     final ways = fixtureWays();
     final g = SkiGraph(ways);
     // From the foot of the Croisette to the top of the Mont de la Chambre.
-    final top = ways.firstWhere((w) => w.kind == MapWayKind.lift && w.name == 'Mont de la Chambre');
+    final top = ways.firstWhere((w) => w is Lift && w.name == 'Mont de la Chambre');
     final to = (top.coords[top.coords.length - 2], top.coords.last);
     final r = g.route(fromLat: 45.3215, fromLon: 6.5375, toLat: to.$1, toLon: to.$2)!;
     final planned = PlannedRoute(r, toLat: to.$1, toLon: to.$2);

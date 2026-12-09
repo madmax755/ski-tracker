@@ -88,7 +88,7 @@ void main() {
     final index = s.app.pistes.index!;
     // A short piece of Bettex, alone under the finger.
     final piece = index.ways.firstWhere((w) {
-      if (w.kind != MapWayKind.piste || w.name != 'Bettex' || w.isArea || w.pointCount < 4) return false;
+      if (w is! Piste || w.name != 'Bettex' || w.isArea || w.pointCount < 4) return false;
       final length = polylineLengthM(w.coords);
       if (length > 600) return false;
       final mid = (w.pointCount ~/ 2) * 2;
@@ -122,7 +122,7 @@ void main() {
     expect(tiles.missing.where((m) => m.contains('/$terrainLayerName/')), isEmpty);
 
     // A lift: its own length and climb.
-    final lift = index.ways.firstWhere((w) => w.kind == MapWayKind.lift && w.name == 'Bettex');
+    final lift = index.ways.firstWhere((w) => w is Lift && w.name == 'Bettex');
     storeTerrain(PisteChains.of(index).chainFor(lift));
     // The card, with its profile now, covers the lift.
     await tester.tap(find.byTooltip('Close'));

@@ -81,7 +81,7 @@ class RatingsService extends ChangeNotifier {
     final list = _byKey[slopeNameKey(name)];
     if (list == null) return null;
     for (final r in list) {
-      if (flatDistanceM(lat, lon, r.lat, r.lon) <= sameResortM) return r;
+      if (groundDistanceM(lat, lon, r.lat, r.lon) <= sameResortM) return r;
     }
     return null;
   }

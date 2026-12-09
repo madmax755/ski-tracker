@@ -448,7 +448,7 @@ class SlopeBoard {
     final mid = (way.pointCount ~/ 2) * 2;
     final lat = way.coords[mid], lon = way.coords[mid + 1];
     if (!slopeStatusCovers(lat, lon)) return null;
-    final lift = way.kind == MapWayKind.lift;
+    final lift = way is Lift;
     final kind = lift ? 'l' : 'p';
     final key = slopeNameKey(way.name);
     if (key.isEmpty) return null;
@@ -466,7 +466,7 @@ class SlopeBoard {
     double best = 14000;
     for (final a in slopeAreas) {
       if (!found.any((e) => e.area == a.id)) continue;
-      final d = flatDistanceM(lat, lon, a.lat, a.lon);
+      final d = groundDistanceM(lat, lon, a.lat, a.lon);
       if (d < best) {
         best = d;
         area = a.id;

@@ -3,8 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart' show formatAgo;
+import '../../core/geo.dart';
 import '../../core/map_way.dart';
-import '../../core/piste_chain.dart' show groundDistanceM;
 import '../../core/route_guide.dart';
 import '../../services/app.dart';
 import '../friends/distance.dart';

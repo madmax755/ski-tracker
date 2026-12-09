@@ -602,7 +602,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
       lon = m.lon;
       name = m.label ?? 'the meet-up point';
     }
-    final moved = flatDistanceM(lat, lon, d.lat, d.lon);
+    final moved = groundDistanceM(lat, lon, d.lat, d.lon);
     if (moved < 1) {
       notifyListeners(); // how old their position is
       return;
@@ -693,7 +693,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     if (from == null) return RouteProblem.noPosition;
     final index = App.instance.pistes.index;
     if (index == null || index.isEmpty) return RouteProblem.noMap;
-    if (flatDistanceM(from.lat, from.lon, to.lat, to.lon) <= arrivedM) return RouteProblem.here;
+    if (groundDistanceM(from.lat, from.lon, to.lat, to.lon) <= arrivedM) return RouteProblem.here;
     if (SkiRoutes.instance.unreadable(index)) return RouteProblem.unreadable;
     if (SkiRoutes.instance.graphFor(index) == null) {
       return SkiRoutes.instance.unreadable(index) ? RouteProblem.unreadable : RouteProblem.building;
@@ -782,7 +782,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     final f = myFix();
     final from = _plannedFrom;
     if (f == null && from == null) return;
-    final moved = f == null || from == null ? double.infinity : flatDistanceM(f.lat, f.lon, from.lat, from.lon);
+    final moved = f == null || from == null ? double.infinity : groundDistanceM(f.lat, f.lon, from.lat, from.lon);
     if (moved < 150 && !(problem == RouteProblem.noPosition && f != null)) return;
     if (_lastPlan != null && clock().difference(_lastPlan!) < replanEvery && problem != RouteProblem.noPosition) return;
     _plan();
@@ -888,14 +888,14 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     if (f == null) return null;
     final key = (home.lat, home.lon, identityHashCode(board), avoidBlack, choice);
     final from = _homeFrom;
-    final moved = from == null ? double.infinity : flatDistanceM(f.lat, f.lon, from.lat, from.lon);
+    final moved = from == null ? double.infinity : groundDistanceM(f.lat, f.lon, from.lat, from.lon);
     if (key == _homeKey && _homeAt != null && clock().difference(_homeAt!) < const Duration(minutes: 1) && moved < 200) {
       return _homeLeave;
     }
     _homeKey = key;
     _homeAt = clock();
     _homeFrom = f;
-    if (flatDistanceM(f.lat, f.lon, home.lat, home.lon) <= arrivedM) return _homeLeave = null;
+    if (groundDistanceM(f.lat, f.lon, home.lat, home.lon) <= arrivedM) return _homeLeave = null;
     final r = _ways(Destination.fromSaved(home, kind: DestinationKind.home), f).chosen(easy: choice == RouteChoice.easiest);
     return _homeLeave = r == null ? null : leaveByOf(r);
   }
@@ -947,7 +947,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   /// [estimateTo] for a point: the way directions would take.
   SkiRoute? estimateToPoint(double lat, double lon) {
     final f = myFix();
-    if (f == null || flatDistanceM(f.lat, f.lon, lat, lon) <= arrivedM) return null;
+    if (f == null || groundDistanceM(f.lat, f.lon, lat, lon) <= arrivedM) return null;
     return _ways(Destination(lat, lon, ''), f).chosen(easy: choice == RouteChoice.easiest)?.route;
   }
 
@@ -967,7 +967,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   }
 }
 
-String _wayName(MapWay w) => w.name.isEmpty ? 'A ${w.kind == MapWayKind.lift ? 'lift' : 'piste'} on the way' : w.name;
+String _wayName(MapWay w) => w.name.isEmpty ? 'A ${w is Lift ? 'lift' : 'piste'} on the way' : w.name;
 
 /// Where a way is gone to: a lift's bottom station (or its top, with
 /// [top]), a piste's top. Null for a piste drawn as an area (the router does

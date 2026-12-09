@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/piste_chain.dart' show groundDistanceM;
+import '../../core/geo.dart';
 import '../../core/pistes.dart';
 import '../../core/route_places.dart';
 import '../../services/app.dart';
