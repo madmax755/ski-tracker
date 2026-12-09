@@ -7,4 +7,5 @@
 ///
 /// 4: altitude fused with the barometer where fixes carry a pressure.
 /// 5: positions believed over a reported speed stuck at nothing.
-const int analysisVersion = 5;
+/// 6: speed smoothed over three fixes, not five: short bursts keep their top speed.
+const int analysisVersion = 6;
