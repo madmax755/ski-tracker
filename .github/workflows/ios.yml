@@ -38,8 +38,8 @@ name: Build
 #   publish    true (default): publish as described above.
 #              false: build-only test. No GitHub Release or tag is created or
 #                changed, nothing goes to Google Play and the iOS release
-#                workflow is not started. Android (unless platforms=ios) and
-#                server tests still run.
+#                workflow is not started. The Android build (unless
+#                platforms=ios) still runs.
 #
 # Commands:
 #   Patch release (default): gh workflow run ios.yml -R madmax755/ski-tracker --ref main
@@ -164,8 +164,10 @@ jobs:
           RELEASE_EVENT_TAG: ${{ github.event.release.tag_name }}
         run: tool/ci_prepare.sh
 
+  # Tests are not run here: main requires the "Tests" workflow (tests.yml) to
+  # pass before anything is merged into it (since 9 Dec 2026).
   android:
-    name: Android (tests + APK)
+    name: Android (APK + AAB)
     needs: prepare
     # Skipped for platforms=ios.
     if: needs.prepare.outputs.build_android == 'true'
@@ -194,8 +196,6 @@ jobs:
           test -x "${ANDROID_HOME:?}/platform-tools/adb"
 
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test --concurrency=4
 
       # Secrets reach this step only as masked env vars. Nothing here echoes them, and the
       # keystore and key.properties are deleted by the last step whatever happens.
@@ -279,17 +279,9 @@ jobs:
         if: always()
         run: rm -f android/upload-keystore.jks android/key.properties
 
-  server:
-    name: Server tests
-    runs-on: [self-hosted, ski-tracker-linux]
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: /usr/bin/node --test server/test/*.test.js
-
   release:
     name: GitHub Release
-    needs: [prepare, android, server]
+    needs: [prepare, android]
     # Runs for every publishing run (publish=true: a manual run by default, or a
     # published GitHub Release). Never runs for publish=false. With
     # platforms=ios the android job is skipped on purpose and the Release is
@@ -298,7 +290,6 @@ jobs:
       always() &&
       !cancelled() &&
       needs.prepare.result == 'success' &&
-      needs.server.result == 'success' &&
       needs.prepare.outputs.should_release == 'true' &&
       needs.prepare.outputs.publish == 'true' &&
       (
@@ -391,13 +382,12 @@ jobs:
   # The first AAB for the app has to be uploaded by hand in Play Console.
   play-internal:
     name: Google Play internal track
-    needs: [prepare, android, server]
+    needs: [prepare, android]
     if: >-
       always() &&
       !cancelled() &&
       needs.prepare.result == 'success' &&
       needs.android.result == 'success' &&
-      needs.server.result == 'success' &&
       needs.prepare.outputs.should_release == 'true' &&
       needs.prepare.outputs.publish == 'true' &&
       needs.prepare.outputs.build_android == 'true'
