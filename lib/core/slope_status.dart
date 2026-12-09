@@ -8,6 +8,7 @@ library;
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'geo.dart';
 import 'pistes.dart';
 
 enum SlopeState {
@@ -465,7 +466,7 @@ class SlopeBoard {
     double best = 14000;
     for (final a in slopeAreas) {
       if (!found.any((e) => e.area == a.id)) continue;
-      final d = _metres(lat, lon, a.lat, a.lon);
+      final d = flatDistanceM(lat, lon, a.lat, a.lon);
       if (d < best) {
         best = d;
         area = a.id;
@@ -487,12 +488,6 @@ class SlopeBoard {
     if (same.isEmpty && untyped.length == 1) return untyped.first;
     final pool = same.isEmpty ? here : same;
     return pool.map((e) => e.state).toSet().length == 1 ? pool.first : null;
-  }
-
-  static double _metres(double lat1, double lon1, double lat2, double lon2) {
-    final dy = (lat2 - lat1) * 111320;
-    final dx = (lon2 - lon1) * 111320 * math.cos(lat1 * math.pi / 180);
-    return math.sqrt(dx * dx + dy * dy);
   }
 }
 

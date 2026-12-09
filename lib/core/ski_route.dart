@@ -11,6 +11,7 @@ library;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'geo.dart';
 import 'pistes.dart';
 import 'slope_status.dart';
 
@@ -303,7 +304,7 @@ class SkiGraph {
     // within 3 m of it.
     double snap(int w, int i, double t) {
       final c = ways[w].coords;
-      final segLen = _metres(c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
+      final segLen = flatDistanceM(c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
       if (t * segLen < 3) return i.toDouble();
       if ((1 - t) * segLen < 3) return i + 1.0;
       return i + t;
@@ -408,7 +409,7 @@ class SkiGraph {
       if (way is Lift) {
         double m = 0;
         for (var i = 0; i + 1 < n; i++) {
-          m += _metres(c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
+          m += flatDistanceM(c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
         }
         edge(ids.first, ids.last, _lift, w, m);
         if (rideableDown(way.type)) edge(ids.last, ids.first, _liftDown, w, m);
@@ -421,7 +422,7 @@ class SkiGraph {
         continue;
       }
       for (var j = 0; j + 1 < ids.length; j++) {
-        edge(ids[j], ids[j + 1], _piste, w, _metres(lat[ids[j]], lon[ids[j]], lat[ids[j + 1]], lon[ids[j + 1]]));
+        edge(ids[j], ids[j + 1], _piste, w, flatDistanceM(lat[ids[j]], lon[ids[j]], lat[ids[j + 1]], lon[ids[j + 1]]));
       }
       ends
         ..add(ids.first)
@@ -464,7 +465,7 @@ class SkiGraph {
         if (w == endWay[e] || b == a) continue;
         // Mid-span points of a lift cannot be boarded: only its ends.
         if (ways[w].kind == MapWayKind.lift && !liftEnd.contains(b)) continue;
-        final d = _metres(_lat[a], _lon[a], _lat[b], _lon[b]);
+        final d = flatDistanceM(_lat[a], _lon[a], _lat[b], _lon[b]);
         if (d <= joinRadiusM || d > walkRadiusM) continue;
         final old = best[w];
         if (old == null || d < old.$2) best[w] = (b, d);
@@ -503,7 +504,7 @@ class SkiGraph {
     var best = -1;
     var bestD = radiusM;
     for (final n in _nodeGrid.near(lat, lon, radiusM)) {
-      final d = _metres(lat, lon, _lat[n], _lon[n]);
+      final d = flatDistanceM(lat, lon, _lat[n], _lon[n]);
       if (d <= bestD) {
         bestD = d;
         best = n;
@@ -594,7 +595,7 @@ class SkiGraph {
         final c = way.coords;
         double acc = 0;
         for (var i = 0; i + 1 < way.pointCount; i++) {
-          final seg = _metres(c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
+          final seg = flatDistanceM(c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
           final p = _project(fromLat, fromLon, c[2 * i], c[2 * i + 1], c[2 * i + 2], c[2 * i + 3]);
           if (p.d < bestD) {
             bestD = p.d;
@@ -619,7 +620,7 @@ class SkiGraph {
     }
     if (!started) {
       for (final i in _nodeGrid.near(fromLat, fromLon, reachRadiusM)) {
-        final d = _metres(fromLat, fromLon, _lat[i], _lon[i]);
+        final d = flatDistanceM(fromLat, fromLon, _lat[i], _lon[i]);
         if (d > reachRadiusM) continue;
         final s = d / (d < joinRadiusM ? _joinSpeed : _reachSpeed);
         if (s < dist[i]) {
@@ -631,14 +632,14 @@ class SkiGraph {
 
     final endCost = <int, double>{};
     for (final i in _nodeGrid.near(toLat, toLon, reachRadiusM)) {
-      final d = _metres(toLat, toLon, _lat[i], _lon[i]);
+      final d = flatDistanceM(toLat, toLon, _lat[i], _lon[i]);
       if (d <= reachRadiusM) endCost[i] = d / (d < joinRadiusM ? _joinSpeed : _reachSpeed);
     }
     if (endCost.isEmpty) return null;
 
     var best = double.infinity, bestTime = double.infinity;
     var bestNode = -1;
-    final direct = _metres(fromLat, fromLon, toLat, toLon);
+    final direct = flatDistanceM(fromLat, fromLon, toLat, toLon);
     if (!onLift && direct <= reachRadiusM) best = bestTime = direct / _reachSpeed;
 
     while (heap.isNotEmpty) {
@@ -711,14 +712,14 @@ class SkiGraph {
       double m = 0;
       final path = [fromLat, fromLon];
       for (var i = rideFrom; i < riding.pointCount; i++) {
-        m += _metres(path[path.length - 2], path.last, c[2 * i], c[2 * i + 1]);
+        m += flatDistanceM(path[path.length - 2], path.last, c[2 * i], c[2 * i + 1]);
         path..add(c[2 * i])..add(c[2 * i + 1]);
       }
       legs.add(RouteLeg(LegKind.lift, riding, time[u], m, path: path));
     }
     var t = time[u];
     if (riding == null && t > 0) {
-      legs.add(RouteLeg(LegKind.walk, null, t, _metres(fromLat, fromLon, _lat[u], _lon[u]),
+      legs.add(RouteLeg(LegKind.walk, null, t, flatDistanceM(fromLat, fromLon, _lat[u], _lon[u]),
           path: [fromLat, fromLon, _lat[u], _lon[u]]));
     }
     for (final e in edges.reversed) {
@@ -747,7 +748,7 @@ class SkiGraph {
     }
     final tail = bestTime - t;
     if (tail > 0) {
-      legs.add(RouteLeg(LegKind.walk, null, tail, _metres(_lat[bestNode], _lon[bestNode], toLat, toLon),
+      legs.add(RouteLeg(LegKind.walk, null, tail, flatDistanceM(_lat[bestNode], _lon[bestNode], toLat, toLon),
           path: [_lat[bestNode], _lon[bestNode], toLat, toLon]));
     }
     return SkiRoute(bestTime, legs);
@@ -790,12 +791,6 @@ List<MapWay> closedOn(SkiRoute route, StatusOf statusOf) {
     if (s != null && (s.state == SlopeState.closed || s.state == SlopeState.offSeason)) out.add(w);
   }
   return out;
-}
-
-double _metres(double lat1, double lon1, double lat2, double lon2) {
-  final dy = (lat2 - lat1) * 111320;
-  final dx = (lon2 - lon1) * 111320 * math.cos(lat1 * math.pi / 180);
-  return math.sqrt(dx * dx + dy * dy);
 }
 
 /// Nearest point of segment A-B to P: its distance and place along (0..1).

@@ -12,6 +12,14 @@ double haversine(double lat1, double lon1, double lat2, double lon2) {
   return 2 * earthRadiusM * math.asin(math.min(1.0, math.sqrt(a)));
 }
 
+/// Distance in metres between two nearby points, the earth taken as flat
+/// around the first: cheap, and right to within a metre across a ski area.
+double flatDistanceM(double lat1, double lon1, double lat2, double lon2) {
+  final dy = (lat2 - lat1) * 111320;
+  final dx = (lon2 - lon1) * 111320 * math.cos(lat1 * math.pi / 180);
+  return math.sqrt(dx * dx + dy * dy);
+}
+
 /// Initial bearing from point 1 to point 2 in degrees [0, 360).
 double bearing(double lat1, double lon1, double lat2, double lon2) {
   final p1 = lat1 * _deg2rad;
