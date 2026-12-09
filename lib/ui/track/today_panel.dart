@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../data/database.dart';
 import '../../services/tracking_service.dart';
+import '../day/time_split.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'today_chart.dart';
@@ -68,11 +69,7 @@ class TodayPanel extends StatelessWidget {
                   // Close under the ribbon: the bar totals what it shows.
                   const SizedBox(height: Space.sm),
                 ],
-                SplitBar(parts: [
-                  SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
-                  SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
-                  SplitPart(label: 'Stopped', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
-                ]),
+                TimeSplit(stats: s),
               ],
             ),
           ),

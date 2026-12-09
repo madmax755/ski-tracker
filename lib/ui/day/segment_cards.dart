@@ -248,7 +248,9 @@ class RunDetail extends StatelessWidget {
       (label: 'From', value: '${formatMetres(run.startAlt)} m to ${formatMetres(run.endAlt)} m'),
       if (showAverage) (label: 'Avg speed', value: '${formatSpeed(run.avgSpeed)} $speedUnit'),
       (label: 'Avg slope', value: '${(p.gradient * 100).round()}%'),
-      if (stopped >= 60000) (label: 'Stopped', value: formatDuration(stopped)),
+      // Short stops on the way down are pauses; a long one is a break.
+      if (run.pauseMs >= 60000) (label: 'Paused', value: formatDuration(run.pauseMs)),
+      if (stopped - run.pauseMs >= 60000) (label: run.pauseMs >= 60000 ? 'Break' : 'Stopped', value: formatDuration(stopped - run.pauseMs)),
       // The peak is named in the chart's heart lane.
       if (heart != null) (label: 'Heart avg', value: '${heart.avg} bpm'),
       if (_topZone(app, run) case final z?) (label: 'Top zone', value: z.label),
@@ -324,7 +326,8 @@ class LiftRow extends StatelessWidget {
         button: true,
         selected: selected,
         label: '${lift.name ?? 'Lift'}, ${_clock(lift.startTime)}, ${down ? 'down' : 'up'} ${formatMetres(lift.verticalGainM.abs())} metres '
-            'in ${formatRunTimeSpoken(lift.durationMs)}',
+            'in ${formatRunTimeSpoken(lift.durationMs)}'
+            '${lift.queueMs >= 45000 ? ', queued ${formatDuration(lift.queueMs)}' : ''}',
         hint: 'Double tap to show on the map',
         onTap: onTap,
         excludeSemantics: true,
@@ -350,10 +353,25 @@ class LiftRow extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, box) {
                   final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
-                  final name = Text(lift.name ?? 'Lift',
+                  final title = Text(lift.name ?? 'Lift',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppType.body.copyWith(height: 1.2, fontWeight: FontWeight.w600, color: AppColors.textDim));
+                  // How long the queue for it was, when there was one.
+                  final Widget name = lift.queueMs < 45000
+                      ? title
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            title,
+                            const SizedBox(height: Space.xxs),
+                            Text('Queued ${formatDuration(lift.queueMs)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppType.caption.copyWith(color: AppColors.queue, fontWeight: FontWeight.w600)),
+                          ],
+                        );
                   final climb = [
                     Icon(down ? Icons.south_east : Icons.north_east, size: Sizes.iconSm, color: AppColors.textDim),
                     const SizedBox(width: Space.xs),

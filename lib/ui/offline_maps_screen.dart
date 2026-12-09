@@ -242,7 +242,8 @@ class _OfflineMapsScreenState extends State<OfflineMapsScreen> with SingleTicker
               Text(
                 'Map tiles are also kept as you browse; the total above counts those too. '
                 'Base map © OpenStreetMap contributors (ODbL), served by ${_host(app.settings.baseTileUrl)}. '
-                'Pistes and lifts: OpenStreetMap via ${PisteService.overpassHost}. '
+                'Pistes and lifts: OpenStreetMap, from ${_host(app.settings.serverUrl)} where it has them, '
+                'else via ${PisteService.overpassHost}. '
                 'Relief: Mapzen Terrain Tiles on AWS Open Data (SRTM, EU-DEM and others).',
                 style: AppType.caption.copyWith(fontSize: 13),
               ),

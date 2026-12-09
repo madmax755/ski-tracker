@@ -356,16 +356,11 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver, 
                     const SizedBox(height: Space.sm + 2),
                   ],
                   // All in order and not the first day ever: nothing to say,
-                  // so nothing is said. What is shared with friends still is.
+                  // so nothing is said; the screen starts with the weather.
+                  // (Sharing with the group is on the Friends tab and in the
+                  // panel when something needs doing.)
                   if (!recording && readiness.clear && !(day.stats.isEmpty && _lastDay == null))
-                    for (final c in readiness.checks)
-                      if (c.level == CheckLevel.note)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: Space.xs),
-                          child: CheckRow(check: c, onTap: null),
-                        )
-                      else
-                        const SizedBox.shrink()
+                    const SizedBox.shrink()
                   else
                   GlassPanel(
                     tint: recording

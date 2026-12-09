@@ -11,6 +11,7 @@ import '../core/motion_classifier.dart';
 import '../core/piste_chain.dart';
 import '../core/pistes.dart';
 import '../core/slope_status.dart';
+import '../core/tile_math.dart';
 import '../data/settings.dart';
 import '../services/terrain_heights.dart';
 import '../services/tile_cache.dart';
@@ -54,6 +55,12 @@ class SkiMap extends StatefulWidget {
   final LatLng? initialCenter;
   final double? initialZoom;
   final bool showLegend;
+
+  /// The host already says "Offline" on the map (the friends' bar): the
+  /// map's own "Map offline" would only say it twice. "Saved maps only",
+  /// which is not about the signal, is still shown.
+  final bool offlineShownByHost;
+
   /// Map layers of the host screen (friends, a meet-up pin), drawn above the
   /// track and under my own position.
   final List<Widget> layers;
@@ -132,6 +139,7 @@ class SkiMap extends StatefulWidget {
     this.initialCenter,
     this.initialZoom,
     this.showLegend = false,
+    this.offlineShownByHost = false,
     this.layers = const [],
     this.onUserGesture,
     this.highlight,
@@ -211,7 +219,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _recovered = _store.networkRecovered.listen((_) {
       _reloadDue = true;
       _sync();
+      _askForPistes();
     });
+    app.pistes.addListener(_onPistes);
   }
 
   @override
@@ -221,6 +231,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     if (visible == _visible) return;
     _visible = visible;
     scheduleMicrotask(_sync);
+    _askForPistes();
   }
 
   @override
@@ -230,6 +241,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _foreground = foreground;
     if (!foreground && widget.rememberCamera) MapPrefs.instance.persist();
     _sync();
+    _askForPistes();
   }
 
   /// "Use saved maps only" lives in the map's preferences; the tile store
@@ -318,7 +330,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     final pad = widget.overlayPadding;
     // Clear of what floats over the map: an info card at the top, the legend
     // (taller when open) at the bottom.
-    final legend = !widget.showLegend ? 44.0 : (MapPrefs.instance.legendOpen ? 200.0 : 104.0);
+    final legend = !widget.showLegend ? 44.0 : (MapPrefs.instance.legendOpen ? 200.0 : 76.0);
     _animator.fit(CameraFit.bounds(
       bounds: g.bounds,
       padding: EdgeInsets.fromLTRB(36 + pad.left, 84 + pad.top, 36 + pad.right, legend + pad.bottom),
@@ -334,6 +346,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _store.status.removeListener(_onStore);
     widget.showWay?.removeListener(_onShowWay);
     _recovered?.cancel();
+    app.pistes.removeListener(_onPistes);
+    _pistesTimer?.cancel();
     _probeTimer?.cancel();
     _statusTimer?.cancel();
     _reload.close();
@@ -390,6 +404,31 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     }, onError: (Object _) {
       // Without heights the card keeps to the length.
     });
+  }
+
+  Timer? _pistesTimer;
+
+  /// Once the camera has settled, ask the friend server for the piste tiles
+  /// of what the map shows (it fetches only what is missing or old, and only
+  /// zoomed in far enough for pistes to be drawn).
+  void _askForPistes() {
+    if (widget.preview) return;
+    _pistesTimer?.cancel();
+    _pistesTimer = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted || !_ready || !_visible || !_foreground) return;
+      final settings = app.settings;
+      if (!settings.showPisteOverlay || !settings.autoPisteMaps || MapPrefs.instance.savedMapsOnly) return;
+      final camera = widget.controller.camera;
+      final b = camera.visibleBounds;
+      unawaited(app.pistes
+          .coverView(GeoBounds(south: b.south, west: b.west, north: b.north, east: b.east), zoom: camera.zoom));
+    });
+  }
+
+  /// New piste data may cover the middle of the view now.
+  void _onPistes() {
+    if (!mounted || !_ready) return;
+    _reportCoverage(widget.controller.camera);
   }
 
   void _reportCoverage(MapCamera camera) {
@@ -504,6 +543,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 onMapReady: () {
                   _ready = true;
                   _reportCoverage(widget.controller.camera);
+                  _askForPistes();
                   _refreshStatus();
                   widget.onMapReady?.call();
                 },
@@ -517,6 +557,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 onPositionChanged: (camera, hasGesture) {
                   if (widget.rememberCamera) prefs.rememberCamera(camera.center, camera.zoom);
                   _reportCoverage(camera);
+                  _askForPistes();
                   _forgetHoles(camera);
                   if (hasGesture) {
                     _animator.stop();
@@ -620,7 +661,10 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                     children: [
                       ValueListenableBuilder<_MapNotice?>(
                         valueListenable: _notice,
-                        builder: (context, notice, _) => notice == null ? const SizedBox.shrink() : _noticePill(notice),
+                        builder: (context, notice, _) =>
+                            notice == null || (notice == _MapNotice.offline && widget.offlineShownByHost)
+                                ? const SizedBox.shrink()
+                                : _noticePill(notice),
                       ),
                       MapLegend(
                         palette: palette,

@@ -1,7 +1,9 @@
 # Fall Line: Ski Tracker friend server
 
 Tiny location-sharing backend for the Fall Line: Ski Tracker app. One file (`server.js`), **zero npm
-dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`), Node 20+.
+dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`, `node:zlib`), Node 20+. It also
+serves OpenStreetMap piste and lift data on a fixed grid, so the app's map does not have to ask
+Overpass itself (see [Piste tiles](#piste-tiles-feature-pistes)).
 
 - No accounts. A group is identified by a join code; anyone with the code can join.
 - State lives in memory with an atomic JSON snapshot (`DATA_DIR/state.json`, written every 30 s when
@@ -26,6 +28,9 @@ dependencies** (`node:http`, `node:crypto`, `node:fs`, `node:path`), Node 20+.
 | `APP_URL` | *(none)* | Optional `https://` link shown on the invite page as "Get the app" |
 | `STRAVA_CLIENT_ID` | *(none)* | Optional: the Strava API application's Client ID. With `STRAVA_CLIENT_SECRET`, switches on `/strava/*` (see "Strava" below) |
 | `STRAVA_CLIENT_SECRET` | *(none)* | Optional: that application's Client Secret. Keep it in `/etc/ski-tracker.env` only |
+| `PISTES` | `1` | `0` switches piste tiles off: `/api/pistes/...` is a 404 and `pistes` leaves `features` |
+| `PISTE_SEED` | `1` | `0`: do not fill Europe's ski areas by itself; tiles are then only fetched when an app asks for them |
+| `PISTE_SPACING_S` | `10` | Seconds between two Overpass requests (at least 10) |
 
 Rate limits per client IP: 10 group creations / hour, 30 joins / 10 min, 60 invite page views /
 10 min, 60 failed auth attempts / 10 min (then all group requests from that IP get 429 until the
@@ -296,7 +301,8 @@ node --test server/test/*.test.js
 
 `server.test.js` covers the original API, `features.test.js` trails-since, stats, meet-up, status,
 renaming the group and the invite page, `compat.test.js` old and new versions against each other, `strava.test.js` the
-optional Strava connection against a fake Strava.
+optional Strava connection against a fake Strava, `pistes.test.js` piste tiles against a fake Overpass
+(no test reaches the network).
 
 ## Simulator
 
@@ -332,7 +338,9 @@ journalctl -u ski-tracker -n 20 --no-pager
 restart the server gets SIGTERM, writes a final snapshot and reloads it on start, so groups survive.
 
 Nothing else is needed for an update: no new dependency, no data migration, and the nginx `location /`
-below already passes the invite page (`/j/...`) through. Optional: add `APP_URL=https://...` to
+below already passes the invite page (`/j/...`) and piste tiles (`/api/pistes/...`) through. Piste
+tiles live in `DATA_DIR/pistes/`, which the service creates itself (`StateDirectory=` makes
+`/var/lib/ski-tracker` writable by the service user even under `ProtectSystem=strict`). Optional: add `APP_URL=https://...` to
 `/etc/ski-tracker.env` for a "Get the app" link on the invite page.
 
 First-time setup, for reference:
@@ -407,6 +415,86 @@ and retry. Several phones behind one NAT (chalet Wi-Fi) share the per-IP budget:
 only about 2 requests/s.
 
 `X-Real-IP` must be set by nginx (it overwrites any client-supplied value), since rate limiting keys on it.
+
+## Piste tiles (feature `pistes`)
+
+OpenStreetMap pistes, lifts and the places beside them (villages, restaurants, huts), cut into
+slippy-map tiles at zoom 9: 512 × 512 tiles over the world, about 50 km square in the Alps (less
+further north). The app fetches the tiles its Map tab is looking at; it no longer has to ask the
+public Overpass servers itself, which are slow and rate limited.
+
+### `GET /api/pistes/9/{x}/{y}`
+No group, no token. `x` and `y` are 0–511; any other zoom or coordinate is `404 not_found`, any
+method but `GET`/`HEAD` `405`.
+
+- **200**: the tile, as JSON in the format the app stores a downloaded piste map in:
+
+  ```json
+  {"v": 1, "bounds": [45.089036, 6.328125, 45.58329, 7.03125],
+   "ways": [{"id": 22461970, "k": "l", "n": "Cascades", "d": "chair_lift", "c": [45.29, 6.58, 45.3, 6.59]},
+            {"id": 31234567, "k": "p", "n": "Jérusalem", "d": "intermediate", "c": [45.325, 6.54, 45.322, 6.539]}],
+   "places": [{"n": "Chalet 2000", "t": "food", "la": 45.3215, "lo": 6.5395}]}
+  ```
+
+  `k` is `p` (downhill piste) or `l` (lift, funicular included); `n` the name (for a piste
+  `piste:name`, `name`, `piste:ref`, `ref`; for a lift `name`, `ref`); `d` the `piste:difficulty`
+  or the `aerialway` type; `c` the line as lat, lon, lat, lon, ... rounded to 6 decimals. A way that
+  crosses a tile edge is in both tiles, whole, with the same id. `t` of a place is `village`, `food`
+  or `hut`; only places within about 2 km of a piste or lift are kept. A tile with nothing to ski is
+  a valid 200 with empty `ways`.
+  Sent gzipped (`Content-Encoding: gzip`) to clients that accept it, with `ETag` (`If-None-Match`
+  → `304`, weak or strong), `Cache-Control: public, max-age=604800` and `Vary: Accept-Encoding`.
+- **202** `{"status":"queued","retryAfter":12}` with `Retry-After` (seconds): the tile is not held
+  yet; it has been queued. Ask again after that long. A tile whose fetch just failed answers 202 too,
+  with the time until it is tried again (30 min).
+- **503** `{"status":"busy"}` with `Retry-After`: 300 tiles are already waiting.
+  **429** `{"status":"rate_limited"}` with `Retry-After`: this IP has queued 120 new tiles in the
+  last 10 minutes. Tiles already held are served regardless (within the general 600/min limit).
+
+Older servers answer `404 not_found` for the whole path, which the app takes as "ask Overpass
+yourself", as it did before.
+
+### How tiles get filled
+
+- **One worker, one Overpass request at a time**, at least 10 s between requests (`PISTE_SPACING_S`),
+  trying `overpass-api.de`, `overpass.private.coffee`, `overpass.openstreetmap.fr` in turn (the
+  same list as the app). After a `429` or `504` (or a query Overpass gave up on) it waits 1 min,
+  doubling to at most 30 min, before the next request. A tile that failed is not retried for 30
+  min; nothing is stored for it, so a failure never shows up as an empty tile. A failure is logged,
+  never thrown.
+- **Order**: tiles an app asked for (first come, first served), then seeding, then refreshing.
+- **Seeding** (`PISTE_SEED`, on unless `0`; off in tests): the tiles touching a hardcoded list of
+  boxes around Europe's ski areas (`EUROPE_SKI_AREAS` in `server.js`: the Alps, Jura, Vosges, Black
+  Forest, Massif Central, Pyrenees, the Spanish and Portuguese ranges, Apennines, Etna, Norway,
+  Sweden, Finnish Lapland, Scotland, German and Czech uplands, Tatras and Beskids, the Carpathians,
+  Bulgaria, the Dinaric Alps, Greece, the Caucasus, Turkey's resorts, Iceland): 643 tiles. Tiles
+  already on disk are skipped, so a restart carries on where it stopped: progress is the files.
+  The rest of the world is fetched the first time an app looks at it.
+- **Refreshing**: at start and every 6 h the worker restarts the seeding pass (fetching only what
+  is missing) and queues every tile older than 30 days, at the lowest priority. A tile asked for
+  that is older than that is served as it is and queued for a refresh.
+- Logging is sparse: start, every 100 seeded tiles, the end of a pass, the first 20 tiles asked
+  for and the first 5 failures (then every 50th).
+
+### Storage and disk use
+
+`DATA_DIR/pistes/9/<x>/<y>.json.gz`, one gzipped file per tile, written atomically (temporary file,
+rename). Nothing of it is in `state.json` or kept in memory: every request reads the file.
+Deleting the directory (or a tile) is safe; it is fetched again.
+
+Measured on a real extract of Les Menuires, Val Thorens and part of Méribel (921 ways, about
+230 km² of dense skiing): 577 kB of JSON, 178 kB gzipped. A z9 tile over the Tarentaise holds
+several such areas, so expect up to about 1 MB for the densest Alpine tiles, tens of kB for a
+small resort and about 100 bytes for a tile with nothing. Europe in all is in the order of 20 to
+50 MB; the whole world, if apps ask for all of it, perhaps two to three times that.
+The 643 seed tiles take a few hours on a quiet Overpass (10 s apart plus the query), up to a day
+or two when Overpass is busy.
+
+### Attribution
+
+The data is © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0,
+https://www.openstreetmap.org/copyright). The tiles are a derived database: anyone who gets them
+may use them under the same licence, and whatever shows them (the app's map) credits OpenStreetMap.
 
 ## Infrastructure and deploys
 

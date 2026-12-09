@@ -41,9 +41,12 @@ class HeartSeries {
     return lo;
   }
 
-  /// The heart rate at [time]: between the two samples around it, or the
-  /// nearest one. Null when the watch said nothing within [reachMs].
-  int? at(int time, {int reachMs = 3 * 60 * 1000}) {
+  /// The heart rate at [time]: between the two samples around it when both
+  /// are within [reachMs]. Before the first, after the last, or beside a
+  /// longer silence, a single sample speaks only for [edgeMs] around itself:
+  /// held any longer it drew a flat line over minutes the watch had not
+  /// reported yet. Null otherwise.
+  int? at(int time, {int reachMs = 3 * 60 * 1000, int edgeMs = 30 * 1000}) {
     if (t.isEmpty) return null;
     final i = _lowerBound(time);
     final after = i < t.length ? i : null, before = i > 0 ? i - 1 : null;
@@ -52,10 +55,14 @@ class HeartSeries {
       final span = da + db;
       return span == 0 ? bpm[after!] : (bpm[before!] + (bpm[after!] - bpm[before]) * db / span).round();
     }
-    if (da != null && da <= reachMs) return bpm[after!];
-    if (db != null && db <= reachMs) return bpm[before!];
+    final edge = edgeMs < reachMs ? edgeMs : reachMs;
+    if (da != null && da <= edge) return bpm[after!];
+    if (db != null && db <= edge) return bpm[before!];
     return null;
   }
+
+  /// When the watch last said anything; null with nothing.
+  int? get lastTime => t.isEmpty ? null : t.last;
 
   /// Average and highest heart rate from [from] to [to]; null with no sample.
   ({int avg, int max, int samples})? between(int from, int to) {

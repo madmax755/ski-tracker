@@ -93,16 +93,17 @@ void main() {
     // speed stuck at nothing gives way to the positions), still without pressure.
     // All taken again at analysis version 6: the speeds are smoothed over three
     // fixes instead of five; runs, lifts and altitudes are as they were.
+    // And at version 7: a run ends where the queue for the next lift begins.
     const before = {
-      'day 1': '2677:-1cf89c993fd4f4ec',
-      'day 2': '2692:-7aa12edce068935a',
-      'day 3': '2685:38e96cc277a5dbd4',
-      'day 7': '2670:101a5b3f1468dba6',
-      'day 42': '2699:536587e94f7aaff3',
-      'resort 1': '10047:-67679e3f17a3df1e',
-      'resort-inc 1': '10047:166dae83306e6fe8',
-      'resort 2': '10047:4847cece40b08e7f',
-      'resort-inc 2': '10047:-fb157d9be836ddf',
+      'day 1': '2677:7e2b8cf3f3b23931',
+      'day 2': '2692:-f8b75e2bfe74709',
+      'day 3': '2685:9a250681d742153',
+      'day 7': '2670:-5ead4115c7b732f9',
+      'day 42': '2699:-7fdd4b0572c05ced',
+      'resort 1': '10047:-f09765878a9a210',
+      'resort-inc 1': '10047:1b47e9fdfcd7d6d2',
+      'resort 2': '10047:29ef237a209c731c',
+      'resort-inc 2': '10047:-5e05b6f6338ddfc3',
     };
 
     test('is classified exactly as before, altitude to the last bit', () {

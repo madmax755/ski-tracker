@@ -86,7 +86,8 @@ class App {
     unawaited(db.purgeDeleted().then((_) {}, onError: (_) {}));
     final support = await getApplicationSupportDirectory();
     final tiles = TileStore(Directory(p.join(support.path, 'tiles')));
-    final pistes = PisteService(support);
+    // Piste tiles come from the friend server set in Settings.
+    final pistes = PisteService(support, serverUrl: () => settings.serverUrl);
     final liftNotifier = LiftAlertNotifier();
     final RecorderLink link = Platform.isAndroid
         ? AndroidServiceLink()

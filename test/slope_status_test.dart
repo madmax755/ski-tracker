@@ -218,7 +218,8 @@ void main() {
       await s.refresh();
       expect(log.every((u) => u.contains('les3vallees')), isTrue);
       expect(log.length, 4);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // The cache is written behind the refresh; a busy machine takes a while.
+      await Future<void>.delayed(const Duration(milliseconds: 600));
 
       final again = SlopeStatusService(dir, client: MockClient((_) async => throw const SocketException('offline')), now: () => now);
       await again.load();

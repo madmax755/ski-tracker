@@ -127,6 +127,28 @@ class LiftCourse {
     return LiftCourse._([for (final (w, _) in chain) w], coords, cum, mids, starts);
   }
 
+  /// The course from the station at [fromM] on (a mid-station of this one):
+  /// what is ridden by somebody who got on there.
+  LiftCourse startingAt(double fromM) {
+    int k = 0;
+    while (k + 1 < sections.length && _sectionStartM[k + 1] <= fromM + 1e-6) {
+      k++;
+    }
+    if (k == 0) return this;
+    final at = _sectionStartM[k];
+    int i = 0;
+    while (i + 1 < _cum.length && _cum[i] < at - 1e-6) {
+      i++;
+    }
+    return LiftCourse._(
+      sections.sublist(k),
+      _coords.sublist(2 * i),
+      [for (int j = i; j < _cum.length; j++) _cum[j] - at],
+      [for (final m in midStationsM) if (m > at + 1e-6) m - at],
+      [for (int j = k; j < sections.length; j++) _sectionStartM[j] - at],
+    );
+  }
+
   /// "Olympe 2" and "Olympe" are of one family; "Plan des Mains" of its own.
   static String _family(String name) =>
       name.toLowerCase().replaceAll(RegExp(r'[\s\-–]*(\d+|[ivx]+)$'), '').trim();
@@ -201,6 +223,10 @@ class LiftProgress {
   /// Clearly going down (a gondola ridden back to the valley).
   bool get descends => climbedM <= -15 || (verticalToGoM ?? 0) <= -15;
 
+  /// The first fix on the line this close before a mid-station (or beyond
+  /// it): the rider got on there.
+  static const double boardedNearM = 80;
+
   /// Fixes can be missing for a while (a cabin without sky): the position
   /// is carried on at [speed] for up to this long, never past a station.
   static const int maxCarryMs = 120000;
@@ -263,7 +289,18 @@ class LiftProgress {
       }
     }
     if (pick == null) return null;
-    final course = LiftCourse.build(pick.way, pick.toM > pick.fromM ? 1 : -1, lines.ways);
+    var course = LiftCourse.build(pick.way, pick.toM > pick.fromM ? 1 : -1, lines.ways);
+    // Got on at a mid-station: the ride is from there to the top, not the
+    // whole lift from the valley.
+    if (course.midStationsM.isNotEmpty) {
+      for (int i = board; i <= last; i++) {
+        final at = course.locate(pts[i].lat, pts[i].lon);
+        if (at.off > LiftLines.corridorM) continue;
+        final joined = course.midStationsM.where((m) => m <= at.m + boardedNearM);
+        if (joined.isNotEmpty) course = course.startingAt(joined.last);
+        break;
+      }
+    }
 
     // The ride laid along the course: fixes from boarding on that lie on it.
     final ts = <int>[], ms = <double>[];

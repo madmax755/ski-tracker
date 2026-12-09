@@ -98,8 +98,10 @@ class MotionClassifier {
 
     int cursor = start;
     for (final l in lifts) {
-      _classifyRegion(pts, alt, cum, speed, cursor, l.start, segments);
-      segments.add(_liftSegment(pts, alt, cum, speed, l.start, l.end, name: l.name));
+      final q = _queueStart(pts, cum, cursor, l.start);
+      _classifyRegion(pts, alt, cum, speed, cursor, q, segments);
+      _addQueue(pts, alt, q, l.start, segments);
+      segments.add(_liftSegment(pts, alt, cum, speed, l.start, l.end, name: l.name, queueMs: pts[l.start].t - pts[q].t));
       cursor = l.end;
     }
     _classifyRegion(pts, alt, cum, speed, cursor, n - 1, segments);
@@ -584,7 +586,7 @@ class MotionClassifier {
   }
 
   Segment _liftSegment(List<TrackPoint> pts, List<double> alt, List<double> cum, List<double> speed,
-      int s, int e, {String? name}) {
+      int s, int e, {String? name, int queueMs = 0}) {
     double maxV = 0;
     for (int k = s; k <= e; k++) {
       if (speed[k] > maxV) maxV = speed[k];
@@ -599,10 +601,54 @@ class MotionClassifier {
       verticalGainM: alt[e] - alt[s],
       maxSpeed: maxV,
       movingMs: pts[e].t - pts[s].t,
+      queueMs: queueMs,
       startAlt: alt[s],
       endAlt: alt[e],
       name: name,
     );
+  }
+
+  /// The fix at which the rider joined the queue for the lift boarded at
+  /// fix [s], looking back no further than fix [from]; [s] itself when there
+  /// was no queue. Queueing is the time just before boarding spent near
+  /// where one got on, shuffling forward: never faster than
+  /// [ClassifierConfig.queueMaxSpeed] (skiing in is not queueing yet) and
+  /// never standing for [ClassifierConfig.queueMaxStandMs].
+  int _queueStart(List<TrackPoint> pts, List<double> cum, int from, int s) {
+    int q = s;
+    for (int k = s - 1; k >= from; k--) {
+      final dt = pts[k + 1].t - pts[k].t;
+      if (dt <= 0) continue;
+      if (dt > config.queueMaxStandMs) break;
+      if (pts[s].t - pts[k].t > config.queueMaxMs) break;
+      if ((cum[k + 1] - cum[k]) / (dt / 1000.0) > config.queueMaxSpeed) break;
+      if (haversine(pts[k].lat, pts[k].lon, pts[s].lat, pts[s].lon) > config.queueRadiusM) break;
+      q = k;
+    }
+    // A queue takes a while and moves: a few seconds, or no way made towards
+    // the lift, is merely standing where one got on.
+    if (pts[s].t - pts[q].t < config.queueMinMs) return s;
+    if (haversine(pts[q].lat, pts[q].lon, pts[s].lat, pts[s].lon) < config.queueMinMoveM) return s;
+    return q;
+  }
+
+  /// The queue from fix [q] to boarding at fix [s] as stopped time, joined to
+  /// a stop that led straight into it.
+  void _addQueue(List<TrackPoint> pts, List<double> alt, int q, int s, List<Segment> out) {
+    if (q >= s) return;
+    int from = q;
+    if (out.isNotEmpty && out.last.type == SegmentType.idle && out.last.endIndex == q) {
+      from = out.removeLast().startIndex;
+    }
+    out.add(Segment(
+      type: SegmentType.idle,
+      startIndex: from,
+      endIndex: s,
+      startTime: pts[from].t,
+      endTime: pts[s].t,
+      startAlt: alt[from],
+      endAlt: alt[s],
+    ));
   }
 
   // ---- runs and idle ---------------------------------------------------
@@ -614,8 +660,10 @@ class MotionClassifier {
     int cursor = a;
     if (config.detectDownLifts) {
       for (final d in _findDownLifts(pts, alt, cum, a, b)) {
-        _classifyBetweenLifts(pts, alt, cum, speed, cursor, d.start, out);
-        out.add(_liftSegment(pts, alt, cum, speed, d.start, d.end));
+        final q = _queueStart(pts, cum, cursor, d.start);
+        _classifyBetweenLifts(pts, alt, cum, speed, cursor, q, out);
+        _addQueue(pts, alt, q, d.start, out);
+        out.add(_liftSegment(pts, alt, cum, speed, d.start, d.end, queueMs: pts[d.start].t - pts[q].t));
         cursor = d.end;
       }
     }
@@ -749,12 +797,25 @@ class MotionClassifier {
     final s = firstMoving;
     final e = lastMoving + 1;
     double dist = 0, drop = 0, maxV = 0;
-    int movingMs = 0;
+    int movingMs = 0, pauseMs = 0, stood = 0;
+    // Way made since last standing: a few steps between two stands (round a
+    // terrace, to the next table) do not make two pauses of one break.
+    double since = 0;
     double ref = alt[s];
     bool wasMoving = true;
     for (int k = s; k < e; k++) {
       final moving = _moving(pts, cum, k);
+      if (!moving) {
+        stood += pts[k + 1].t - pts[k].t;
+        since = 0;
+      }
       if (moving) {
+        since += cum[k + 1] - cum[k];
+        // Properly off again: what was stood through was a pause if short.
+        if (stood > 0 && since >= config.pauseEndsAfterM) {
+          if (stood < config.pauseMaxMs) pauseMs += stood;
+          stood = 0;
+        }
         // After a stop the altitude estimate may have wandered: start afresh so
         // GPS drift during lunch is not counted as descent.
         if (!wasMoving) ref = alt[k];
@@ -774,6 +835,7 @@ class MotionClassifier {
       }
       wasMoving = moving;
     }
+    if (stood > 0 && stood < config.pauseMaxMs) pauseMs += stood;
     if (drop < config.minRunVerticalM || dist < config.minRunDistanceM) {
       out.add(idle(a, b));
       return;
@@ -789,6 +851,7 @@ class MotionClassifier {
       verticalDropM: drop,
       maxSpeed: maxV,
       movingMs: movingMs,
+      pauseMs: pauseMs,
       startAlt: alt[s],
       endAlt: alt[e],
     ));
@@ -819,11 +882,12 @@ class MotionClassifier {
   /// Totals for [segments], which must lie within fixes [from]..[to] of [pts].
   DayStats statsFor(List<TrackPoint> pts, List<double> alt, Iterable<Segment> segments, int from, int to) {
     double top = 0, vert = 0, dist = 0, liftVert = 0, liftDist = 0;
-    int runs = 0, lifts = 0, skiMs = 0, liftMs = 0;
+    int runs = 0, lifts = 0, skiMs = 0, liftMs = 0, queueMs = 0, pauseMs = 0;
     for (final s in segments) {
       switch (s.type) {
         case SegmentType.run:
           runs++;
+          pauseMs += s.pauseMs;
           vert += s.verticalDropM;
           dist += s.distanceM;
           skiMs += s.movingMs;
@@ -831,6 +895,7 @@ class MotionClassifier {
         case SegmentType.lift:
           lifts++;
           liftMs += s.durationMs;
+          queueMs += s.queueMs;
           if (s.verticalGainM > 0) liftVert += s.verticalGainM;
           liftDist += s.distanceM;
         case SegmentType.idle:
@@ -853,6 +918,8 @@ class MotionClassifier {
       skiMs: skiMs,
       liftMs: liftMs,
       idleMs: math.max(0, total - skiMs - liftMs),
+      queueMs: queueMs,
+      pauseMs: pauseMs,
       maxAltitudeM: maxAlt,
       minAltitudeM: minAlt,
       liftVerticalM: liftVert,

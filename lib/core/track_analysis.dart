@@ -64,6 +64,27 @@ class ClassifierConfig {
   /// Movement is judged on net displacement over this long either side.
   final int idleWindowMs;
 
+  /// A stop inside a run shorter than this is a pause (regrouping, waiting
+  /// for somebody, a photo); longer, a break.
+  final int pauseMaxMs;
+
+  /// Stands less than this much way apart are one stop.
+  final double pauseEndsAfterM;
+
+  /// Queueing for a lift: the time before boarding spent within
+  /// [queueRadiusM] of where one got on, shuffling forward. A stand of
+  /// [queueMaxStandMs] without the 5 m that bring a new fix is not a queue
+  /// moving, and nothing before it counts; nor more than [queueMaxMs] in all.
+  final double queueRadiusM;
+  final int queueMaxStandMs;
+  final int queueMaxMs;
+
+  /// Faster than this between two fixes is arriving, not queueing; a queue
+  /// is at least [queueMinMs] long and [queueMinMoveM] of way to the gate.
+  final double queueMaxSpeed;
+  final int queueMinMs;
+  final double queueMinMoveM;
+
   /// A longer pause in a climb still counts as one lift as long as the rider
   /// did not move more than [liftStoppageMaxMoveM] meanwhile (the lift
   /// stopped), or stayed on the straight line of the lift without dropping
@@ -137,6 +158,14 @@ class ClassifierConfig {
     this.minLiftStraightness = 0.7,
     this.idleSpeed = 1.0,
     this.idleWindowMs = 15000,
+    this.pauseMaxMs = 5 * 60 * 1000,
+    this.pauseEndsAfterM = 60,
+    this.queueRadiusM = 90,
+    this.queueMaxStandMs = 150 * 1000,
+    this.queueMaxMs = 40 * 60 * 1000,
+    this.queueMaxSpeed = 2.5,
+    this.queueMinMs = 30000,
+    this.queueMinMoveM = 8,
     this.liftStoppageMergeGapMs = 300000,
     this.liftStoppageMaxMoveM = 30,
     this.minRunVerticalM = 30,
@@ -181,6 +210,13 @@ class Segment {
 
   /// Time actually moving inside the segment.
   final int movingMs;
+
+  /// Runs: time stood still on the way down in stops short enough to be
+  /// pauses, not breaks ([ClassifierConfig.pauseMaxMs]).
+  final int pauseMs;
+
+  /// Lifts: time queued for it before boarding.
+  final int queueMs;
   final double startAlt;
   final double endAlt;
 
@@ -202,6 +238,8 @@ class Segment {
     this.verticalGainM = 0,
     this.maxSpeed = 0,
     this.movingMs = 0,
+    this.pauseMs = 0,
+    this.queueMs = 0,
     this.startAlt = 0,
     this.endAlt = 0,
     this.name,
@@ -224,6 +262,11 @@ class DayStats {
   final int skiMs;
   final int liftMs;
   final int idleMs;
+
+  /// Of [idleMs]: queueing for lifts, and short pauses on runs. The rest of
+  /// it is breaks and everything else off the skis.
+  final int queueMs;
+  final int pauseMs;
   final double maxAltitudeM;
   final double minAltitudeM;
   final double liftVerticalM;
@@ -241,6 +284,8 @@ class DayStats {
     this.skiMs = 0,
     this.liftMs = 0,
     this.idleMs = 0,
+    this.queueMs = 0,
+    this.pauseMs = 0,
     this.maxAltitudeM = 0,
     this.minAltitudeM = 0,
     this.liftVerticalM = 0,
@@ -251,6 +296,9 @@ class DayStats {
   });
 
   static const empty = DayStats();
+
+  /// Stopped for longer, or off the skis: [idleMs] less queues and pauses.
+  int get breakMs => math.max(0, idleMs - queueMs - pauseMs);
 
   int get totalMs => skiMs + liftMs + idleMs;
   bool get isEmpty => pointCount == 0;
@@ -270,6 +318,8 @@ class DayStats {
       skiMs: sumI((s) => s.skiMs),
       liftMs: sumI((s) => s.liftMs),
       idleMs: sumI((s) => s.idleMs),
+      queueMs: sumI((s) => s.queueMs),
+      pauseMs: sumI((s) => s.pauseMs),
       maxAltitudeM: list.map((s) => s.maxAltitudeM).reduce(math.max),
       minAltitudeM: list.map((s) => s.minAltitudeM).reduce(math.min),
       liftVerticalM: sum((s) => s.liftVerticalM),
@@ -289,6 +339,8 @@ class DayStats {
         'skiMs': skiMs,
         'liftMs': liftMs,
         'idleMs': idleMs,
+        'queueMs': queueMs,
+        'pauseMs': pauseMs,
         'maxAltitudeM': maxAltitudeM,
         'minAltitudeM': minAltitudeM,
         'liftVerticalM': liftVerticalM,
@@ -310,6 +362,8 @@ class DayStats {
       skiMs: i('skiMs'),
       liftMs: i('liftMs'),
       idleMs: i('idleMs'),
+      queueMs: i('queueMs'),
+      pauseMs: i('pauseMs'),
       maxAltitudeM: d('maxAltitudeM'),
       minAltitudeM: d('minAltitudeM'),
       liftVerticalM: d('liftVerticalM'),

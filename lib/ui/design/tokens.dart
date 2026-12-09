@@ -66,6 +66,12 @@ abstract final class AppColors {
   static const lift = Color(0xFFFFC53D);
   static const idle = Color(0xFFA9B4C0);
 
+  /// Stopped time by kind, three shades of the one grey so they read as
+  /// parts of it: queueing for a lift, pausing on a run, and breaks.
+  static const queue = Color(0xFFDDE3EA);
+  static const pause = Color(0xFF98A4B1);
+  static const breakTime = Color(0xFF56616E);
+
   /// Lift lines on the map.
   static const liftLine = Color(0xFF8E99A6);
 

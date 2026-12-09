@@ -13,6 +13,7 @@ Public URL: `https://ski-tracker.maxkendall.com` (Cloudflare-proxied HTTPS).
 | Service user | `ski-tracker` (group `ski-tracker`; `max-kendall` is a member) |
 | Environment / secrets | `/etc/ski-tracker.env` (root-only, mode 600; systemd `EnvironmentFile`) |
 | Data directory | `/var/lib/ski-tracker` (writable by the service; `state.json` holds groups) |
+| Piste tiles | `/var/lib/ski-tracker/pistes/9/<x>/<y>.json.gz`, created by the service itself (systemd `StateDirectory=ski-tracker` keeps the data directory writable under `ProtectSystem=strict`). Rebuilt from Overpass if lost, so not backed up. Deploys never write to the data directory, so they keep the tiles. `PISTE_SEED=0` / `PISTES=0` in `/etc/ski-tracker.env` stop seeding / switch tiles off (see `server/README.md`) |
 | Listen address | `127.0.0.1:3077` |
 | Node | `/usr/bin/node` (v20 on server1) |
 | nginx site | `/etc/nginx/sites-available/ski-tracker.maxkendall.com` |

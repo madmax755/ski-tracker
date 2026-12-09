@@ -149,7 +149,9 @@ void main() {
       expect(find.byType(MeLayer), findsOneWidget);
       expect(find.byType(MapAttribution), findsOneWidget);
       expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
-      expect(find.text('SPEED'), findsOneWidget);
+      // The legend starts folded: the speed scale on one line.
+      expect(find.text('SPEED'), findsNothing);
+      expect(find.text('80+'), findsOneWidget);
 
       // A tap on a run, away from the legend.
       final camera = controller.camera;
