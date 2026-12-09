@@ -19,6 +19,7 @@ import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/core/day_import.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
+import 'package:skitracker/services/account_service.dart';
 import 'package:skitracker/services/app.dart';
 import 'package:skitracker/services/friends_service.dart';
 import 'package:skitracker/services/piste_service.dart';
@@ -117,6 +118,18 @@ class FakeDb extends AppDatabase {
 
   @override
   Future<int> deletedCount() async => _bin.length + deletedRows.length;
+
+  // What the backup of an account asks.
+  @override
+  Future<Set<int>> openRecordingDays() async => const {};
+  @override
+  Future<Set<int>> recentlyDeletedDays() async => {for (final r in deletedRows) r.day};
+  @override
+  Future<ImportWrite> importBackedUpDay(int day, List<List<TrackPoint>> recordings) async {
+    final pts = [for (final r in recordings) ...r];
+    days = [DayRow(day, pts.length, pts.first.t, pts.last.t, null), ...days.where((d) => d.day != day)];
+    return ImportWrite({day: ImportDayStatus.ok}, sessions: recordings.length, points: pts.length);
+  }
 }
 
 /// Tiles come from disk only; anything missing is recorded, never downloaded.
@@ -175,8 +188,10 @@ class ShotApp {
   ShotApp(this.app, this.tracking, this.db, this.tiles);
 }
 
-/// Build the app's services with no plugins behind them.
-Future<ShotApp> makeShotApp(WidgetTester tester, {GroupCredentials? group}) async {
+/// Build the app's services with no plugins behind them. [account]: the
+/// account service to use instead of one that never asks a server.
+Future<ShotApp> makeShotApp(WidgetTester tester,
+    {GroupCredentials? group, AccountService Function(AppSettings, AppDatabase)? account}) async {
   SharedPreferences.setMockInitialValues({});
   final dir = Directory.systemTemp.createTempSync('ski-shots-');
   late ShotApp out;
@@ -191,12 +206,13 @@ Future<ShotApp> makeShotApp(WidgetTester tester, {GroupCredentials? group}) asyn
     final friends = FriendsService(settings, tracking);
     final tiles = OfflineTiles(Directory(tileDir ?? '${dir.path}/tiles'));
     final app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
-        liftNotifier: FakeLiftNotifier());
+        liftNotifier: FakeLiftNotifier(), account: account?.call(settings, db));
     await friends.init(dir);
     out = ShotApp(app, tracking, db, tiles);
   });
   addTearDown(() {
     out.app.friends.dispose();
+    out.app.account.dispose();
     dir.deleteSync(recursive: true);
   });
   return out;

@@ -269,6 +269,7 @@ class _DayScreenState extends State<DayScreen> {
     // The snack bar outlives this screen: it is shown on History.
     final messenger = ScaffoldMessenger.of(context);
     final deletion = await app.db.deleteDay(widget.day);
+    unawaited(app.account.daysChanged());
     await app.tracking.reloadToday();
     if (mounted) Navigator.of(context).pop();
     if (deletion == null) return;
@@ -282,6 +283,7 @@ class _DayScreenState extends State<DayScreen> {
         label: 'Undo',
         onPressed: () async {
           await app.db.restoreDeleted(deletion);
+          unawaited(app.account.daysChanged());
           await app.tracking.reloadToday();
           app.historyChanged.value++;
         },

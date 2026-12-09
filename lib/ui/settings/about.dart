@@ -121,7 +121,10 @@ class DataFlow {
 /// Every server the app talks to, with what each one learns, and last the
 /// phone's health store, which nothing is sent on from. Nothing else leaves
 /// the phone: this list is checked against the code in the tests.
-List<DataFlow> dataFlows(AppSettings s) => [
+///
+/// [accounts]: the app's server offers accounts (or one is signed in to);
+/// without them there is no backup to list.
+List<DataFlow> dataFlows(AppSettings s, {bool accounts = true}) => [
       DataFlow(
         icon: Icons.map_outlined,
         purpose: 'The map',
@@ -179,6 +182,22 @@ List<DataFlow> dataFlows(AppSettings s) => [
                 ? 'Switch off "Share my position" in Settings, or leave the group.'
                 : 'Sharing is switched off: your position is not sent.',
       ),
+      if (accounts || s.account != null)
+        DataFlow(
+          icon: Icons.cloud_upload_outlined,
+          purpose: 'Account and backup',
+          hosts: [_host(s.account?.serverUrl ?? s.serverUrl)],
+          tells: 'Only if you sign in to an account. Your email address, to send you the sign-in code and to know '
+              'the account by, and whether the phone is an Android or an iPhone. Then the full track of every '
+              'recorded day, the days recorded before you signed in included: each position with its time, height, '
+              'speed, GPS accuracy and air pressure. A day goes up when you stop recording and when you open the '
+              'app, and stays on the server until you delete the day or the account. A day you delete here is '
+              'deleted there the next time the app reaches the server. Heart rate is not part of it.',
+          off: s.account == null
+              ? 'You are not signed in: nothing is sent.'
+              : 'Sign out under Account in Settings and nothing more is sent; what is on the server stays. '
+                  'Delete account, in the same place, removes it from the server.',
+        ),
       const DataFlow(
         icon: Icons.directions_outlined,
         purpose: 'Directions',
@@ -204,8 +223,8 @@ List<DataFlow> dataFlows(AppSettings s) => [
         purpose: healthStoreName,
         hosts: const [],
         tells: 'Heart rate is read from it for your days and runs, and each ski day is written to it as a workout '
-            '(start, end and distance). It stays on this phone: the app sends none of it anywhere, friends included, '
-            'except the heart rate of a day you upload to Strava yourself.',
+            '(start, end and distance). It stays on this phone: the app sends none of it anywhere, friends and the backup of '
+            'an account included, except the heart rate of a day you upload to Strava yourself.',
         off: s.healthEnabled
             ? 'Switch off "$healthStoreName" in Settings.'
             : 'Switched off in Settings: nothing is read or written.',
@@ -215,15 +234,19 @@ List<DataFlow> dataFlows(AppSettings s) => [
 /// Strava's website and API (see `services/strava.dart`).
 const stravaHost = 'www.strava.com';
 
-/// What leaves the phone, as a sheet.
-Future<void> showDataFlowsSheet(BuildContext context, AppSettings settings) {
+/// What leaves the phone, as a sheet. [accounts]: see [dataFlows].
+Future<void> showDataFlowsSheet(BuildContext context, AppSettings settings, {bool accounts = false}) {
+  final withAccounts = accounts || settings.account != null;
   return showAppSheet<void>(
     context,
     title: 'What leaves this phone',
-    subtitle: 'No account, no adverts, no analytics. Recorded days stay on this phone until you export them.',
+    subtitle: withAccounts
+        ? 'No adverts, no analytics, and no account needed. Recorded days stay on this phone unless you export '
+            'them, or sign in to an account to back them up.'
+        : 'No account, no adverts, no analytics. Recorded days stay on this phone until you export them.',
     builder: (sheet) {
       final base = DefaultTextStyle.of(sheet).style;
-      final flows = dataFlows(settings);
+      final flows = dataFlows(settings, accounts: withAccounts);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,

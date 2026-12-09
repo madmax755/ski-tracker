@@ -16,8 +16,9 @@ const locationDisclosureLead = 'Fall Line collects location data to record your 
 
 /// Where it goes, and where it does not.
 const locationDisclosureRest = [
-  'Recorded days are stored on this phone. Your position is shared only if you join a friend group and leave '
-      'sharing on: then the group sees where you are while you record.',
+  'Recorded days are stored on this phone. They go to the app\'s server only if you sign in to an account to '
+      'back them up. Your position is shared only if you join a friend group and leave sharing on: then the group '
+      'sees where you are while you record.',
   'Nothing is used for advertising.',
 ];
 

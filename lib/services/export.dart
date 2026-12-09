@@ -71,13 +71,18 @@ String gpxFileName(int day) => 'ski-${DateFormat('yyyy-MM-dd').format(dayFromKey
 /// The GPX of one stored day: the raw stored points (not the cleaned ones),
 /// one track per recording, so nothing is lost.
 Future<({String gpx, int points})> buildDayGpx(AppDatabase db, int day) async {
-  final title = DateFormat('EEE d MMM yyyy').format(dayFromKey(day));
   final tracks = await db.tracksForDay(day);
-  final gpx = buildGpx(
+  return (gpx: dayGpx(day, tracks), points: tracks.fold<int>(0, (n, t) => n + t.points.length));
+}
+
+/// [buildDayGpx] of recordings already read. No database, so it can run on a
+/// helper isolate.
+String dayGpx(int day, List<SessionTrack> tracks) {
+  final title = DateFormat('EEE d MMM yyyy').format(dayFromKey(day));
+  return buildGpx(
     [for (int i = 0; i < tracks.length; i++) GpxTrack('$title – recording ${i + 1}', tracks[i].points)],
     name: 'Ski day $title',
   );
-  return (gpx: gpx, points: tracks.fold<int>(0, (n, t) => n + t.points.length));
 }
 
 /// Write every stored day into one zip in [dir]: a GPX file per day plus

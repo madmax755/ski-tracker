@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/account/models.dart';
 import '../core/friends/models.dart';
 import '../core/heart_zones.dart';
 import '../core/pace.dart';
@@ -135,6 +136,12 @@ class AppSettings extends ChangeNotifier {
   Map<int, int> stravaSent = const {};
   String? stravaSport;
 
+  /// The account signed in to, if any (`account`), and what this phone
+  /// remembers of its backup there (`account.sync`): the days it uploaded.
+  // The token is kept like the group's credentials; a secure-storage plugin cannot be build-tested here.
+  AccountCredentials? account;
+  AccountSyncState accountSync = const AccountSyncState();
+
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     hadStoredValues = _prefs.getKeys().any((k) => k != 'onboardingSeen');
@@ -188,6 +195,8 @@ class AppSettings extends ChangeNotifier {
     stravaAccount = _prefs.getString('strava.account');
     stravaSent = _decodeSent(_prefs.getString('strava.sent'));
     stravaSport = _prefs.getString('strava.sport');
+    account = _decoded('account', AccountCredentials.fromJson);
+    accountSync = _decoded('account.sync', AccountSyncState.fromJson) ?? const AccountSyncState();
     final g = _prefs.getString('group');
     if (g != null) {
       try {
@@ -195,6 +204,18 @@ class AppSettings extends ChangeNotifier {
       } catch (_) {
         group = null;
       }
+    }
+  }
+
+  /// What is stored as JSON under [key], read with [read]; null when there
+  /// is nothing or it cannot be read.
+  T? _decoded<T>(String key, T? Function(Object? json) read) {
+    final s = _prefs.getString(key);
+    if (s == null) return null;
+    try {
+      return read(jsonDecode(s));
+    } catch (_) {
+      return null;
     }
   }
 
@@ -275,6 +296,23 @@ class AppSettings extends ChangeNotifier {
       await _prefs.setString('group', jsonEncode(g.toJson()));
     }
     notifyListeners();
+  }
+
+  /// The account signed in to, or null to forget it.
+  Future<void> setAccount(AccountCredentials? a) async {
+    account = a;
+    if (a == null) {
+      await _prefs.remove('account');
+    } else {
+      await _prefs.setString('account', jsonEncode(a.toJson()));
+    }
+    notifyListeners();
+  }
+
+  /// What the backup remembers; written after every day sent or restored.
+  Future<void> setAccountSync(AccountSyncState state) async {
+    accountSync = state;
+    await _prefs.setString('account.sync', jsonEncode(state.toJson()));
   }
 
   /// A fixed altitude correction, or null to go back to the automatic one.

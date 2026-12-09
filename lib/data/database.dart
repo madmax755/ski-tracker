@@ -604,10 +604,24 @@ class AppDatabase {
   /// would land on top of a stored recording or on a day being recorded, so
   /// importing the same file again adds nothing. Fixes without a finite
   /// altitude are not stored: the column cannot hold them.
-  Future<ImportWrite> importRecordings(List<List<TrackPoint>> recordings) {
+  Future<ImportWrite> importRecordings(List<List<TrackPoint>> recordings) => _import(recordings);
+
+  /// [importRecordings] for a day brought back from the account's backup:
+  /// every fix is stored under [day], the day it was recorded on, as it was
+  /// before. (Its time may fall on another day in the time zone this phone is
+  /// in now.) The same rule holds: a day that has a recording in the way, or
+  /// is being recorded, is left as it is.
+  Future<ImportWrite> importBackedUpDay(int day, List<List<TrackPoint>> recordings) => _import(recordings, as: day);
+
+  Future<ImportWrite> _import(List<List<TrackPoint>> recordings, {int? as}) {
+    int dayOf(TrackPoint pt) => as ?? dayKey(DateTime.fromMillisecondsSinceEpoch(pt.t));
     return db.transaction((txn) async {
+      final sorted = [
+        for (final r in recordings) r.where(isStorable).toList()..sort((a, b) => a.t.compareTo(b.t)),
+      ];
       final byRecording = [
-        for (final r in recordings) splitByDay(r.where(isStorable).toList()..sort((a, b) => a.t.compareTo(b.t))),
+        for (final r in sorted)
+          if (as == null) splitByDay(r) else <int, List<TrackPoint>>{if (r.isNotEmpty) as: r},
       ];
       final days = <int>{for (final r in byRecording) ...r.keys}.toList()..sort();
       final active = await _activeStarts(txn);
@@ -633,7 +647,7 @@ class AppDatabase {
         for (final pt in keep) {
           batch.insert('points', {
             'session_id': id,
-            'day': dayKey(DateTime.fromMillisecondsSinceEpoch(pt.t)),
+            'day': dayOf(pt),
             't': pt.t,
             'lat': pt.lat,
             'lon': pt.lon,
@@ -649,6 +663,23 @@ class AppDatabase {
       }
       return ImportWrite(status, sessions: sessions, points: points);
     });
+  }
+
+  /// Days that have something in the recently deleted tables.
+  Future<Set<int>> recentlyDeletedDays() async {
+    final rows = await db.rawQuery('SELECT DISTINCT day FROM deleted_points');
+    return {for (final r in rows) r['day'] as int};
+  }
+
+  /// Days a recording that is still running has fixes on, and the days such
+  /// recordings began (normally none, or today).
+  Future<Set<int>> openRecordingDays() async {
+    final rows = await db.rawQuery(
+        'SELECT DISTINCT p.day AS day FROM points p JOIN sessions s ON s.id = p.session_id WHERE s.ended_at IS NULL');
+    return {
+      for (final r in rows) r['day'] as int,
+      for (final start in await activeSessionStarts()) dayKey(DateTime.fromMillisecondsSinceEpoch(start)),
+    };
   }
 
   /// Days that have data, oldest first.

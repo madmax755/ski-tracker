@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -110,6 +112,7 @@ class _RecordingsState extends State<_Recordings> {
         return;
       }
       _deleted[span.sessionId] = (span: span, deletion: deletion);
+      unawaited(App.instance.account.daysChanged());
       widget.onChanged();
       await _load();
     } finally {
@@ -125,6 +128,7 @@ class _RecordingsState extends State<_Recordings> {
       await App.instance.db.restoreDeleted(d.deletion);
       if (!mounted) return;
       _deleted.remove(sessionId);
+      unawaited(App.instance.account.daysChanged());
       widget.onChanged();
       await _load();
     } finally {
