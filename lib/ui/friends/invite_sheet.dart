@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -75,8 +75,8 @@ class _QrPainter extends CustomPainter {
 /// Invite people without anyone typing: a share sheet with the invitation,
 /// a QR code for the friend standing next to you, and copy buttons.
 Future<void> showInviteSheet(BuildContext context) {
-  final group = App.instance.friends.group;
-  final name = (App.instance.friends.engine.groupName ?? group?.groupName ?? '').trim();
+  final group = AppScope.of(context).friends.group;
+  final name = (AppScope.of(context).friends.engine.groupName ?? group?.groupName ?? '').trim();
   return showAppSheet<void>(
     context,
     title: name.isEmpty ? 'Invite friends' : 'Invite to $name',
@@ -92,7 +92,7 @@ class _InviteBody extends StatefulWidget {
   State<_InviteBody> createState() => _InviteBodyState();
 }
 
-class _InviteBodyState extends State<_InviteBody> {
+class _InviteBodyState extends State<_InviteBody> with AppState<_InviteBody> {
   /// What was just copied ("Link copied"), shown in the sheet itself: a
   /// snack bar would be hidden behind it.
   String? _note;
@@ -120,7 +120,7 @@ class _InviteBodyState extends State<_InviteBody> {
 
   @override
   Widget build(BuildContext context) {
-    final friends = App.instance.friends;
+    final friends = app.friends;
     return ListenableBuilder(
       listenable: friends,
       builder: (context, _) {

@@ -18,6 +18,7 @@ import 'package:skitracker/ui/settings_screen.dart';
 import 'package:skitracker/ui/setup_screen.dart';
 import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/track_screen.dart';
+import 'support/app_host.dart';
 
 /// Builds the app's services with no plugins behind them (plugin calls fail
 /// with MissingPluginException, which the app must tolerate) and checks that
@@ -37,7 +38,7 @@ void main() {
       final tracking = TrackingService(db, settings);
       final friends = FriendsService(settings, tracking);
       final tiles = TileStore(Directory('${dir.path}/tiles'));
-      app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir));
+      app = useApp(App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir)));
       await friends.init(dir);
     });
     addTearDown(() => app.friends.dispose());
@@ -48,7 +49,7 @@ void main() {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: Scaffold(body: child)));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: Scaffold(body: child))));
     await tester.pump(const Duration(milliseconds: 200));
   }
 
@@ -129,7 +130,7 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       for (final scale in [1.0, 1.3]) {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
-        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(inApp(const SizedBox()));
         await pump(tester, const SettingsScreen(), size);
         expect(tester.takeException(), isNull);
         for (final row in [
@@ -154,7 +155,7 @@ void main() {
         await tester.scrollUntilVisible(find.text('Altitude correction'), 100);
         expect(tester.takeException(), isNull, reason: 'advanced, text scale $scale');
 
-        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(inApp(const SizedBox()));
         await pump(tester, const SetupScreen(), size);
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
         await tester.pump();
@@ -172,7 +173,7 @@ void main() {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const HomeShell()));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: const HomeShell())));
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.takeException(), isNull);
     for (final tab in ['Map', 'Friends', 'Settings', 'Track']) {

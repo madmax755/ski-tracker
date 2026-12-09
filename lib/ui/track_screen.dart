@@ -16,6 +16,7 @@ import '../services/app.dart';
 import '../services/permissions.dart';
 import '../services/recorder.dart';
 import '../services/tracking_service.dart';
+import 'app_scope.dart';
 import 'conditions_card.dart';
 import 'map/directions.dart';
 import 'map/map_style.dart';
@@ -50,7 +51,7 @@ class TrackScreen extends StatefulWidget {
 /// The last thing the skier was doing that was not standing still.
 enum _Leg { none, lift, run }
 
-class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
+class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver, AppState<TrackScreen> {
   ReliabilityStatus? _status;
   DeviceIdentity? _device;
   bool _busy = false;
@@ -69,12 +70,12 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    App.instance.tracking.addListener(_onTracking);
+    app.tracking.addListener(_onTracking);
     _onTracking();
     _refreshStatus();
     _loadLastDay();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final t = App.instance.tracking;
+      final t = app.tracking;
       if (t.resumedAfterRestart && mounted) {
         showSnack(context, 'Recording resumed after the app was restarted');
       }
@@ -83,7 +84,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    App.instance.tracking.removeListener(_onTracking);
+    app.tracking.removeListener(_onTracking);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -102,7 +103,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
   /// A double beat when a lift is boarded or a run begins, so the change is
   /// felt without looking. Standing still in between does not count.
   void _onTracking() {
-    final t = App.instance.tracking;
+    final t = app.tracking;
     if (!t.isRecording) {
       // Ended (here or from the notification): history has a new day.
       if (_wasRecording) _loadLastDay();
@@ -142,13 +143,13 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
   RecordingChecklist? get _checklist {
     final status = _status, device = _device;
     if (status == null || device == null) return null;
-    return RecordingChecklist.build(status: status, device: device, confirmed: App.instance.settings.setupConfirmed);
+    return RecordingChecklist.build(status: status, device: device, confirmed: app.settings.setupConfirmed);
   }
 
   Future<void> _loadLastDay() async {
     try {
       final today = dayKey(DateTime.now());
-      final days = await App.instance.db.listDays(); // newest first
+      final days = await app.db.listDays(); // newest first
       DayRow? last;
       for (final d in days) {
         if (d.day < today && d.stats != null && d.stats!.runCount > 0) {
@@ -175,7 +176,6 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
   Future<void> _start() async {
     if (_busy) return;
     setState(() => _busy = true);
-    final app = App.instance;
     try {
       // What location is for is said before the system asks for it.
       if (await Permissions.locationNotYetAsked() && !await Permissions.mayAskForLocation()) return;
@@ -221,7 +221,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final tracking = App.instance.tracking;
+      final tracking = app.tracking;
       await tracking.stop();
       if (!mounted) return;
       // The end of a day with runs in it: offer its picture, once, where the
@@ -239,7 +239,7 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _shareDay(int day) async {
-    final a = await App.instance.tracking.analyseDay(day);
+    final a = await app.tracking.analyseDay(day);
     if (!mounted || a.isEmpty) return;
     await showDayRecapSheet(context, day: day, profile: DayProfile.of(a.sessions), stats: a.stats);
   }
@@ -298,7 +298,6 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
     final tracking = app.tracking;
     return ListenableBuilder(
       listenable: Listenable.merge([tracking, app.friends, app.settings, ?widget.directions]),
@@ -925,7 +924,7 @@ class _LastRunCard extends StatefulWidget {
   State<_LastRunCard> createState() => _LastRunCardState();
 }
 
-class _LastRunCardState extends State<_LastRunCard> {
+class _LastRunCardState extends State<_LastRunCard> with AppState<_LastRunCard> {
   final ValueNotifier<int?> _scrub = ValueNotifier(null);
   SegmentProfile? _profile;
   int _profileStart = -1, _profileEnd = -1;
@@ -954,7 +953,7 @@ class _LastRunCardState extends State<_LastRunCard> {
     final name = run.name;
     final named = name != null && name.isNotEmpty;
     final mid = widget.analysis.points[(run.startIndex + run.endIndex) ~/ 2];
-    final ratings = App.instance.ratings;
+    final ratings = app.ratings;
     return SurfaceCard(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       child: Column(

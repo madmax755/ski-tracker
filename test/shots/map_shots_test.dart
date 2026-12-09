@@ -26,6 +26,7 @@ import 'package:skitracker/ui/widgets.dart';
 
 import '../support/piste_fixture.dart';
 import 'support.dart';
+import '../support/app_host.dart';
 
 /// Les Menuires, where the synthetic day and the tile fixtures are.
 const _menuires = LatLng(45.3215, 6.5375);
@@ -65,7 +66,7 @@ class _TerrainTiles extends OfflineTiles {
 /// [s] with its tiles read through [_TerrainTiles].
 void _withTerrain(ShotApp s) {
   final a = s.app;
-  App.forTesting(
+  useApp(App.forTesting(
     a.settings,
     a.db,
     a.tracking,
@@ -77,7 +78,7 @@ void _withTerrain(ShotApp s) {
     ratings: a.ratings,
     weather: a.weather,
     health: a.health,
-  );
+  ));
 }
 
 /// The map read as if it were 15:50 at the resort: late in the ski day, when
@@ -420,7 +421,7 @@ void main() {
       opens: opens,
       closes: closes,
       groomed: groomed,
-      checkedAt: SlopeClock.now().millisecondsSinceEpoch - ageMin * 60000,
+      checkedAt: DateTime.now().millisecondsSinceEpoch - ageMin * 60000,
       source: SlopeSource.resortPage,
     );
     SlopeStatus lift(String closes) => SlopeStatus(
@@ -430,7 +431,7 @@ void main() {
       area: area,
       opens: '09:00',
       closes: closes,
-      checkedAt: SlopeClock.now().millisecondsSinceEpoch - 5 * 60000,
+      checkedAt: DateTime.now().millisecondsSinceEpoch - 5 * 60000,
       source: SlopeSource.resortPage,
     );
 

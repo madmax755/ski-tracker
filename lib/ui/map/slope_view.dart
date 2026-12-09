@@ -7,6 +7,7 @@ import '../../core/geo.dart';
 import '../../core/pistes.dart';
 import '../../core/slope_status.dart';
 import '../../services/ski_router.dart' show resortClockOverride, resortNow;
+import '../../services/slope_status_service.dart';
 import '../theme.dart';
 
 /// How the map words and counts the open/closed board: per lift or piste at
@@ -20,10 +21,10 @@ class SlopeClock {
   @visibleForTesting
   static set override(DateTime Function()? f) => resortClockOverride = f;
 
-  static DateTime now() => resortNow();
+  static DateTime now(SlopeStatusService status) => resortNow(status);
 
   /// Minutes past midnight at the resort.
-  static int minutes() => resortMinutesNow(now());
+  static int minutes(SlopeStatusService status) => resortMinutesNow(now(status));
 }
 
 int? clockMinutes(String? t) => t == null || t.length < 5 ? null : int.parse(t.substring(0, 2)) * 60 + int.parse(t.substring(3, 5));

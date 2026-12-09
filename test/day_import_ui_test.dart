@@ -12,6 +12,7 @@ import 'package:skitracker/ui/theme.dart';
 import 'shots/support.dart' show ShotApp;
 import 'support/import_fakes.dart';
 import 'support/track_scenarios.dart';
+import 'support/app_host.dart';
 
 /// Importing GPX files from History: the explanation, the preview and what
 /// ends up stored (the database is a list in memory; the real one is tested
@@ -42,7 +43,7 @@ void main() {
   Future<void> pumpHistory(WidgetTester tester, List<PickedImport> Function() files, {bool pickerBroken = false}) async {
     final reload = ValueNotifier(0);
     addTearDown(reload.dispose);
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(inApp(MaterialApp(
       theme: buildTheme(),
       home: Scaffold(
         body: HistoryScreen(
@@ -50,7 +51,7 @@ void main() {
           pickImports: () async => pickerBroken ? throw StateError('no picker') : files(),
         ),
       ),
-    ));
+    )));
     await settle(tester);
   }
 

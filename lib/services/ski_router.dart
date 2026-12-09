@@ -8,6 +8,7 @@ import '../core/route_guide.dart';
 import '../core/ski_route.dart';
 import '../core/slope_status.dart';
 import 'app.dart';
+import 'slope_status_service.dart';
 
 /// The one router of the app: directions on the map, the meet-up's "leave
 /// by" and the way home all ask here, with the same piste map, the same
@@ -171,14 +172,14 @@ class SkiRoutes extends ChangeNotifier {
   /// [ways] as this skier would take them: their pace when it is [me], the
   /// preference set in directions, and today's lift status.
   RouteWays waysFor(SkiGraph graph,
-      {required double fromLat,
+      {required App app,
+      required double fromLat,
       required double fromLon,
       required double toLat,
       required double toLon,
       bool onLift = false,
       bool me = true,
       DateTime? at}) {
-    final app = App.instance;
     return ways(graph,
         fromLat: fromLat,
         fromLon: fromLon,
@@ -186,9 +187,9 @@ class SkiRoutes extends ChangeNotifier {
         toLon: toLon,
         avoidBlack: app.settings.routeAvoidBlack,
         onLift: onLift,
-        pace: me ? myPace() : Pace.ordinary,
+        pace: me ? myPace(app) : Pace.ordinary,
         board: app.slopeStatus.board,
-        nowMinutes: resortMinutesNow(at ?? resortNow()));
+        nowMinutes: resortMinutesNow(at ?? resortNow(app.slopeStatus)));
   }
 }
 
@@ -211,7 +212,7 @@ class RouteWays {
 DateTime Function()? resortClockOverride;
 
 /// The time lift hours are judged by (the map's and the router's alike).
-DateTime resortNow() => resortClockOverride?.call() ?? App.instance.slopeStatus.now;
+DateTime resortNow(SlopeStatusService status) => resortClockOverride?.call() ?? status.now;
 
 /// The day the pace was last worked out for, and the answer.
 Pace? _pace;
@@ -219,8 +220,7 @@ Object? _paceFor;
 
 /// This phone's skier's pace: their earlier days kept in the settings and
 /// today's runs so far; an ordinary skier's with too little to go by.
-Pace myPace() {
-  final app = App.instance;
+Pace myPace(App app) {
   final day = app.tracking.todayAnalysis;
   final log = app.settings.paceLog;
   final key = (identityHashCode(log), day.day, day.stats.runCount, day.stats.skiMs);
@@ -231,8 +231,7 @@ Pace myPace() {
 
 /// Keep today's runs for the pace of later days (called when a recording
 /// stops; a day is replaced, never counted twice).
-Future<void> rememberPace() async {
-  final app = App.instance;
+Future<void> rememberPace(App app) async {
   final day = app.tracking.todayAnalysis;
   if (day.isEmpty) return;
   await app.settings.setPaceLog(app.settings.paceLog.withDay(day.day, tallyRuns(day.runs)));

@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/lift_alert.dart';
-import '../../services/app.dart';
 import '../../services/permissions.dart';
+import '../app_scope.dart';
 import '../widgets.dart';
 import 'setting_rows.dart';
 
@@ -21,7 +21,7 @@ class LiftAlertsGroup extends StatefulWidget {
   State<LiftAlertsGroup> createState() => _LiftAlertsGroupState();
 }
 
-class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingObserver {
+class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingObserver, AppState<LiftAlertsGroup> {
   /// Whether the phone lets the app notify; null until it has answered.
   bool? _allowed;
   bool _trying = false;
@@ -54,14 +54,14 @@ class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingOb
   }
 
   Future<void> _check() async {
-    final allowed = await App.instance.liftNotifier.allowed();
+    final allowed = await app.liftNotifier.allowed();
     if (mounted) setState(() => _allowed = allowed);
   }
 
   /// Ask the phone (it only asks the first time). A no is said, with the
   /// way to change it.
   Future<bool> _ask() async {
-    final allowed = await App.instance.liftNotifier.ask();
+    final allowed = await app.liftNotifier.ask();
     if (!mounted) return allowed;
     setState(() => _allowed = allowed);
     if (!allowed) {
@@ -72,7 +72,6 @@ class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingOb
   }
 
   Future<void> _setOn(bool on) async {
-    final app = App.instance;
     await app.settings.setLiftAlerts(on);
     // On Android the recorder is in another isolate: it reads them again.
     await app.tracking.recorderSettingsChanged();
@@ -80,7 +79,6 @@ class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingOb
   }
 
   Future<void> _setChime(bool on) async {
-    final app = App.instance;
     await app.settings.setLiftAlertChime(on);
     await app.tracking.recorderSettingsChanged();
   }
@@ -88,7 +86,6 @@ class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingOb
   /// Both warnings as they come on the lift, a few seconds apart.
   Future<void> _try() async {
     if (_trying || !await _ask()) return;
-    final app = App.instance;
     setState(() => _trying = true);
     try {
       for (final alert in LiftAlert.values) {
@@ -107,7 +104,7 @@ class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingOb
 
   @override
   Widget build(BuildContext context) {
-    final s = App.instance.settings;
+    final s = app.settings;
     // iOS chooses the buzz of a notification itself.
     final ios = defaultTargetPlatform == TargetPlatform.iOS;
     return ListenableBuilder(

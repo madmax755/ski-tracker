@@ -28,6 +28,7 @@ import 'package:skitracker/ui/theme.dart';
 
 import 'shots/support.dart';
 import 'support/piste_fixture.dart';
+import 'support/app_host.dart';
 
 // Directions beyond a tapped lift: to friends, the meet-up point and home;
 // picked up again after a restart; and the warning to head home in time.
@@ -65,7 +66,7 @@ void main() {
   }
 
   DirectionsController controller() {
-    final c = DirectionsController(clock: () => now);
+    final c = DirectionsController(testApp, clock: () => now);
     addTearDown(c.dispose);
     return c;
   }
@@ -148,12 +149,12 @@ void main() {
       expect(c.directionsToMeetup(), isTrue);
       expect(c.destination!.kind, DestinationKind.meetup);
       expect(c.destination!.name, 'Plein Sud');
-      final eta = meetupEta(s.app.friends.engine.meetup!, lat: _menuires.latitude, lon: _menuires.longitude, now: now)!;
+      final eta = meetupEta(s.app, s.app.friends.engine.meetup!, lat: _menuires.latitude, lon: _menuires.longitude, now: now)!;
       expect(c.route!.seconds, closeTo(eta.route.seconds, 1));
 
       // Prefer the easiest way: both agree again.
       await s.app.settings.setRouteEasy(true);
-      final easy = meetupEta(s.app.friends.engine.meetup!, lat: _menuires.latitude, lon: _menuires.longitude, now: now)!;
+      final easy = meetupEta(s.app, s.app.friends.engine.meetup!, lat: _menuires.latitude, lon: _menuires.longitude, now: now)!;
       expect(c.route!.seconds, closeTo(easy.route.seconds, 1));
 
       final q = bottomOf('Mont de la Chambre');
@@ -202,10 +203,10 @@ void main() {
     testWidgets('a lift\'s top station is a place of its own', (tester) async {
       await makeApp(tester);
       final w = way('Plein Sud', MapWayKind.lift);
-      final top = destinationOf(w, top: true)!;
+      final top = destinationOf(w, index: testApp.pistes.index, top: true)!;
       expect(top.kind, DestinationKind.liftTop);
       expect(top.lat, w.coords[w.coords.length - 2]);
-      expect(destinationOf(w)!.lat, w.coords[0]);
+      expect(destinationOf(w, index: testApp.pistes.index)!.lat, w.coords[0]);
     });
 
     testWidgets('Avoid blacks changed in Settings reaches an open overview', (tester) async {
@@ -276,7 +277,7 @@ void main() {
       }));
       final c = controller();
       var shown = false;
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(inApp(MaterialApp(
         theme: buildTheme(),
         home: Scaffold(
           body: ListenableBuilder(
@@ -284,7 +285,7 @@ void main() {
             builder: (_, _) => ResumeDirections(controller: c, onResumed: () => shown = true),
           ),
         ),
-      ));
+      )));
       expect(find.text('Resume directions to Home?'), findsOneWidget);
       await tester.tap(find.text('Resume'));
       await tester.pump();
@@ -304,10 +305,10 @@ void main() {
       return controller();
     }
 
-    Future<void> pumpBanner(WidgetTester tester, DirectionsController c) => tester.pumpWidget(MaterialApp(
+    Future<void> pumpBanner(WidgetTester tester, DirectionsController c) => tester.pumpWidget(inApp(MaterialApp(
           theme: buildTheme(),
           home: Scaffold(body: HomeLeaveByBanner(controller: c, onTap: () {})),
-        ));
+        )));
 
     testWidgets('quiet within half an hour, firmer within ten minutes', (tester) async {
       final c = await recordingWithHome(tester);
@@ -362,7 +363,7 @@ void main() {
       c.directionsToWay(way('Plein Sud', MapWayKind.lift));
       c.start();
       var opened = false;
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(inApp(MaterialApp(
         theme: buildTheme(),
         home: Scaffold(
           body: ListenableBuilder(
@@ -370,7 +371,7 @@ void main() {
             builder: (_, _) => GuidanceStrip(controller: c, onTap: () => opened = true),
           ),
         ),
-      ));
+      )));
       expect(find.textContaining(RegExp(r'arrive.\d\d:\d\d')), findsOneWidget);
       await tester.tap(find.byType(GuidanceStrip));
       expect(opened, isTrue);
@@ -484,17 +485,17 @@ void main() {
       s.tracking.lastFixAt = null;
       final ctl = StreamController<RawFix>.broadcast();
       addTearDown(ctl.close);
-      final c = DirectionsController(clock: () => now, positions: () => ctl.stream);
+      final c = DirectionsController(testApp, clock: () => now, positions: () => ctl.stream);
       addTearDown(c.dispose);
       c.directionsToWay(way('Plein Sud', MapWayKind.lift));
       expect(c.problem, RouteProblem.noPosition);
       expect(c.findingPosition, isTrue);
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(inApp(MaterialApp(
         theme: buildTheme(),
         home: Scaffold(
           body: ListenableBuilder(listenable: c, builder: (_, _) => DirectionsPanel(controller: c, onStep: (_) {})),
         ),
-      ));
+      )));
       expect(find.text('Finding where you are…'), findsOneWidget);
       await tester.pump(const Duration(seconds: 46));
       expect(c.findingPosition, isFalse);
@@ -563,13 +564,13 @@ void main() {
       final p = bottomOf('Plein Sud');
       await s.app.settings.setHome(SavedPlace(p.latitude, p.longitude, 'Home'));
       await s.app.settings.addRouteRecent(const SavedPlace(45.31, 6.53, 'Chalet du Bois', kind: 'food'));
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(inApp(MaterialApp(
         theme: buildTheme(),
         home: WhereToScreen(
           index: s.app.pistes.index!,
           me: MyPosition(_menuires.latitude, _menuires.longitude),
         ),
-      ));
+      )));
       await tester.pump();
       expect(find.text('Home'), findsWidgets);
       expect(find.text('Chalet du Bois'), findsOneWidget);

@@ -23,6 +23,7 @@ import 'package:skitracker/ui/ski_map.dart';
 
 import '../support/piste_fixture.dart';
 import 'support.dart';
+import '../support/app_host.dart';
 
 // Directions beyond a tapped lift: friends, the meet-up point, home, places,
 // the Track tab while guided, and picking up after a restart. Les Menuires
@@ -63,8 +64,8 @@ Future<ShotApp> _app(WidgetTester tester, {MapStyle style = MapStyle.night, Size
   ]);
   SkiGraph.of(s.app.pistes.index!);
   final a = s.app;
-  App.forTesting(a.settings, a.db, a.tracking, a.friends, _TerrainTiles(s.tiles.root), a.downloader, a.pistes,
-      slopeStatus: a.slopeStatus, ratings: a.ratings, weather: a.weather, health: a.health);
+  useApp(App.forTesting(a.settings, a.db, a.tracking, a.friends, _TerrainTiles(s.tiles.root), a.downloader, a.pistes,
+      slopeStatus: a.slopeStatus, ratings: a.ratings, weather: a.weather, health: a.health));
   final t = DateTime.now().millisecondsSinceEpoch;
   s.app.slopeStatus.setForTesting([
     ...parseOpenPiste(File('test/fixtures/open_piste_les_menuires.json').readAsStringSync(), 'les-menuires', t),

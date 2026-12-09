@@ -6,7 +6,7 @@ import '../../core/format.dart' show formatAgo;
 import '../../core/geo.dart';
 import '../../core/map_way.dart';
 import '../../core/route_guide.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../friends/distance.dart';
 import '../friends/meetup_eta.dart' show etaText;
 import '../theme.dart';
@@ -81,7 +81,7 @@ class _PinPanel extends StatelessWidget {
     final estimate = c.estimateToPoint(d.lat, d.lon);
     final away = me == null ? null : groundDistanceM(me.lat, me.lon, d.lat, d.lon);
     const color = routeInk;
-    final home = App.instance.settings.home;
+    final home = AppScope.of(context).settings.home;
     final isHome = home != null && groundDistanceM(home.lat, home.lon, d.lat, d.lon) < 30;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -160,7 +160,7 @@ class _OverviewPanel extends StatefulWidget {
   State<_OverviewPanel> createState() => _OverviewPanelState();
 }
 
-class _OverviewPanelState extends State<_OverviewPanel> {
+class _OverviewPanelState extends State<_OverviewPanel> with AppState<_OverviewPanel> {
   bool _steps = false;
 
   @override
@@ -191,7 +191,7 @@ class _OverviewPanelState extends State<_OverviewPanel> {
     final notes = <(IconData, String, Color)>[
       if (leave != null) leaveNote(leave, c.clock(), unofficial: short),
       if (friendAge != null) friendNote(d.name, friendAge, stale: c.destinationStale),
-      if (unknownHours > 0 && !App.instance.slopeStatus.board.isEmpty && !short)
+      if (unknownHours > 0 && !app.slopeStatus.board.isEmpty && !short)
         (
           Icons.help_outline_rounded,
           unknownHours == 1
@@ -818,7 +818,7 @@ class _ProblemPanel extends StatelessWidget {
         Icons.do_not_disturb_on_outlined,
         AppColors.warning,
         'No way there by piste and lift',
-        'Not from where you are${App.instance.slopeStatus.board.isEmpty ? '' : ', with the lifts open today'}. '
+        'Not from where you are${AppScope.of(context).slopeStatus.board.isEmpty ? '' : ', with the lifts open today'}. '
             'Pistes drawn only as an area are left out.',
       ),
     };
@@ -1016,7 +1016,7 @@ String? guidanceStatus(DirectionsController c) {
   final at = c.fixAt;
   final stale = at == null || c.clock().difference(at) > const Duration(seconds: 60);
   if (!stale) return null;
-  if (App.instance.tracking.isRecording || c.findingPosition) return 'Waiting for your position…';
+  if (c.app.tracking.isRecording || c.findingPosition) return 'Waiting for your position…';
   if (c.watchingPosition) return 'No position from the phone: check that location is on';
   return 'Location is off for the app: allow it, or start recording';
 }

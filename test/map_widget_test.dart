@@ -24,6 +24,7 @@ import 'package:skitracker/ui/theme.dart';
 
 import 'shots/support.dart';
 import 'support/piste_fixture.dart';
+import 'support/app_host.dart';
 
 const _menuires = LatLng(45.3215, 6.5375);
 
@@ -114,7 +115,7 @@ void main() {
   }
 
   Future<void> show(WidgetTester tester, Widget home) async {
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: home));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: home)));
     await tester.pump(const Duration(milliseconds: 300));
   }
 
@@ -325,7 +326,7 @@ void main() {
       await show(tester, map(null));
       final before = controller.camera.center;
       final run = analysis.runs.elementAt(1);
-      await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: map(run)));
+      await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: map(run))));
       for (int i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -343,7 +344,7 @@ void main() {
 
       // The same highlight again does not move a map the user has since panned.
       controller.move(const LatLng(45.40, 6.70), 12);
-      await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: map(run)));
+      await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: map(run))));
       await tester.pump(const Duration(milliseconds: 600));
       expect(controller.camera.center.latitude, closeTo(45.40, 1e-6));
       expect(tester.takeException(), isNull);

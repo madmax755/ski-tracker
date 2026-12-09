@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/widgets.dart';
+import 'support/app_host.dart';
 
 /// One of everything in the design system, with awkward content.
 Widget gallery({VoidCallback? onTap}) {
@@ -200,7 +201,7 @@ void main() {
     addTearDown(tester.view.reset);
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: Scaffold(body: body)));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: Scaffold(body: body))));
     await tester.pump(const Duration(milliseconds: 300));
   }
 
@@ -219,12 +220,12 @@ void main() {
             ),
           ),
         );
-    await tester.pumpWidget(host(false));
-    await tester.pumpWidget(host(true));
+    await tester.pumpWidget(inApp(host(false)));
+    await tester.pumpWidget(inApp(host(true)));
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(find.text('big'), findsOneWidget);
-    await tester.pumpWidget(host(false));
+    await tester.pumpWidget(inApp(host(false)));
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
@@ -429,7 +430,7 @@ void main() {
     Widget at(double v) => Center(child: AnimatedNumber(value: v, format: (x) => x.toStringAsFixed(1)));
     await pump(tester, at(10));
     expect(find.text('10.0'), findsOneWidget);
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: Scaffold(body: at(20))));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: Scaffold(body: at(20)))));
     await tester.pump(Motion.number ~/ 3);
     final mid = double.parse(tester.widget<Text>(find.byType(Text)).data!);
     expect(mid, allOf(greaterThan(10.0), lessThan(20.0)));
@@ -443,7 +444,7 @@ void main() {
           child: Center(child: AnimatedNumber(value: v, format: (x) => x.toStringAsFixed(1))),
         );
     await pump(tester, at(10));
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: Scaffold(body: at(20))));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: Scaffold(body: at(20)))));
     await tester.pump();
     await tester.pump();
     expect(find.text('20.0'), findsOneWidget);

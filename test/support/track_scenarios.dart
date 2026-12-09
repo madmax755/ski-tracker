@@ -21,6 +21,7 @@ import '../shots/support.dart';
 import 'fake_phone.dart';
 import 'synthetic_day.dart';
 import 'weather_fakes.dart';
+import 'app_host.dart';
 
 /// [FakeTracking] with a settable live recording.
 class LiveTracking extends FakeTracking {
@@ -69,8 +70,8 @@ Future<ShotApp> makeTrackApp(WidgetTester tester,
     final weather = forecast == null
         ? null
         : await weatherServiceWith(forecast, dir: dir, now: forecastNow ?? DateTime.now());
-    final app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
-        weather: weather);
+    final app = useApp(App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
+        weather: weather));
     await friends.init(dir);
     out = ShotApp(app, tracking, db, tiles);
   });

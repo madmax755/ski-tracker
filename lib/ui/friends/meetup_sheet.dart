@@ -4,7 +4,8 @@ import '../../core/format.dart';
 import '../../core/friends/models.dart';
 import '../../core/friends/whereabouts.dart';
 import '../../core/motion_classifier.dart' show Activity;
-import '../../services/app.dart';
+import '../../services/friends_service.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'distance.dart';
@@ -18,13 +19,14 @@ import 'meetup_eta.dart';
 /// one starting [at] a place.
 Future<void> editMeetup(BuildContext context, {MeetupPlace? at}) async {
   final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(
-    builder: (_) => MeetupEditorScreen(current: at == null ? App.instance.friends.engine.meetup : null, initialPlace: at),
+    builder: (_) => MeetupEditorScreen(current: at == null ? AppScope.of(context).friends.engine.meetup : null, initialPlace: at),
   ));
   if (ok == true && context.mounted) showSnack(context, 'Meet-up point set. Everyone in the group can see it.');
 }
 
 /// Ask, then clear the meet-up point for the whole group. True when cleared.
 Future<bool> clearMeetup(BuildContext context) async {
+  final friends = AppScope.of(context).friends;
   final ok = await confirm(context,
       title: 'Clear the meet-up point?',
       message: 'It disappears for everyone in the group.',
@@ -32,7 +34,7 @@ Future<bool> clearMeetup(BuildContext context) async {
       destructive: true);
   if (!ok) return false;
   try {
-    await App.instance.friends.clearMeetup();
+    await friends.clearMeetup();
     Haptics.confirm();
     if (context.mounted) showSnack(context, 'Meet-up point cleared.');
     return true;
@@ -44,8 +46,8 @@ Future<bool> clearMeetup(BuildContext context) async {
 }
 
 /// Whether this phone may set or clear the meet-up point right now.
-bool canChangeMeetup() {
-  final engine = App.instance.friends.engine;
+bool canChangeMeetup(FriendsService friends) {
+  final engine = friends.engine;
   return engine.supports(ServerFeature.meetup) && !engine.membershipLost;
 }
 
@@ -53,11 +55,11 @@ bool canChangeMeetup() {
 /// way from here, who set it, and the two things to do about it. [me] is
 /// asked on every sync so the distance keeps up while the sheet is open.
 Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Function() me, VoidCallback? onDirections}) {
-  final app = App.instance;
+  final app = AppScope.of(context);
   final first = app.friends.engine.meetup;
   if (first == null) return Future.value();
   final navigator = Navigator.of(context);
-  final change = canChangeMeetup();
+  final change = canChangeMeetup(app.friends);
   return showAppSheet<void>(
     context,
     title: first.label ?? 'Meet-up point',
@@ -120,7 +122,7 @@ class _MeetupDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
+    final app = AppScope.of(context);
     final engine = app.friends.engine;
     final m = meetup;
     final index = app.pistes.index;
@@ -142,7 +144,7 @@ class _MeetupDetails extends StatelessWidget {
       myPosition: me,
       meOnLift: app.tracking.isRecording && app.tracking.activity == Activity.lift,
       etaOf: (lat, lon, {required isMe, required onLift}) =>
-          meetupEta(m, lat: lat, lon: lon, onLift: onLift, me: isMe),
+          meetupEta(app, m, lat: lat, lon: lon, onLift: onLift, me: isMe),
     );
     final eta = arrivals.where((a) => a.isMe).firstOrNull?.eta;
     return Column(

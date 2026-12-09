@@ -11,11 +11,11 @@ import '../core/friends/models.dart';
 import '../core/motion_classifier.dart';
 import '../core/pistes.dart';
 import '../core/slope_status.dart';
-import '../services/app.dart';
 import '../services/auto_region.dart';
 import '../services/offline_regions.dart';
 import '../services/permissions.dart';
 import '../services/ratings.dart';
+import 'app_scope.dart';
 import 'run_rating.dart';
 import 'friends/friend_map_layers.dart';
 import 'friends/friend_view.dart';
@@ -55,7 +55,7 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver, AppState<MapScreen> {
   final MapController _controller = MapController();
   late final MapAnimator _animator = MapAnimator(_controller, this);
   bool _ready = false;
@@ -86,7 +86,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   String? _valley;
   StreamSubscription<MapEvent>? _cameraMoves;
 
-  late final DirectionsController _directions = widget.directions ?? DirectionsController();
+  late final DirectionsController _directions = widget.directions ?? DirectionsController(app);
 
   /// A lift or piste whose card the map is to open.
   final ValueNotifier<MapWay?> _showWay = ValueNotifier(null);
@@ -107,7 +107,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   /// What the screen is rebuilt on, passed on only while it is showing.
   late final _WhileShown _changes =
       _WhileShown(Listenable.merge(
-          [App.instance.tracking, App.instance.friends, App.instance.settings, App.instance.pistes, App.instance.slopeStatus, _directions]));
+          [app.tracking, app.friends, app.settings, app.pistes, app.slopeStatus, _directions]));
 
   /// The opening view has been settled (see [_openOnRegion]).
   bool _opened = false;
@@ -123,12 +123,12 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.focusMember.addListener(_onFocus);
-    App.instance.tracking.addListener(_onTracking);
+    app.tracking.addListener(_onTracking);
     _directions.addListener(_onDirections);
     final prefs = MapPrefs.instance;
     void noteMemory() => _hadMemory = prefs.lastFix != null || prefs.lastCenter != null;
     prefs.loaded ? noteMemory() : prefs.load().then((_) => noteMemory());
-    OfflineRegions.of().load().then((_) => _openOnRegion());
+    OfflineRegions.of(app).load().then((_) => _openOnRegion());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _directions.mapShown = _shown;
     });
@@ -139,7 +139,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   /// whichever comes last (usually the map).
   void _openOnRegion() {
     if (_opened || !_ready || !mounted) return;
-    final regions = OfflineRegions.of().regions;
+    final regions = OfflineRegions.of(app).regions;
     if (regions.isEmpty) return;
     _opened = true;
     if (_touched || _me != null || _hadMemory) return;
@@ -154,7 +154,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.focusMember.removeListener(_onFocus);
-    App.instance.tracking.removeListener(_onTracking);
+    app.tracking.removeListener(_onTracking);
     _directions.removeListener(_onDirections);
     if (widget.directions == null) {
       _directions.dispose();
@@ -171,13 +171,13 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   }
 
   LatLng? get _me {
-    final fix = App.instance.tracking.lastFix;
+    final fix = app.tracking.lastFix;
     return fix == null ? null : LatLng(fix.lat, fix.lon);
   }
 
   /// Where I am now: the recorder's fix while it records, else the position
   /// the map listens for by itself while it is looked at.
-  LatLng? get _here => App.instance.tracking.isRecording ? _me : _directions.ownFix;
+  LatLng? get _here => app.tracking.isRecording ? _me : _directions.ownFix;
 
   /// "Centre on me" was tapped with nothing recording: the map goes to the
   /// position when it is found and stays on it.
@@ -186,7 +186,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   void _onTracking() {
     _directions.refreshOverview();
     final me = _me;
-    if (me == null || !App.instance.tracking.isRecording) return;
+    if (me == null || !app.tracking.isRecording) return;
     MapPrefs.instance.rememberFix(me, background: !_shown);
     if (!_ready || !_followMe || !mounted) return;
     // Nobody is looking (another tab, or the screen is off): the camera stays
@@ -251,7 +251,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       return;
     }
     final me = _me;
-    if (_catchUp && _ready && _followMe && me != null && App.instance.tracking.isRecording) {
+    if (_catchUp && _ready && _followMe && me != null && app.tracking.isRecording) {
       _follow(me, jump: true);
     }
     _catchUp = false;
@@ -277,7 +277,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     _autoArea();
   }
 
-  late final AutoRegion _auto = AutoRegion.of();
+  late final AutoRegion _auto = AutoRegion.of(app);
   DateTime? _autoAsked;
 
   void _onAuto() {
@@ -288,11 +288,11 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   /// Where I am when that is what is missing, else the middle of a map
   /// zoomed in far enough to mean a place rather than a country.
   void _autoArea() {
-    if (_covered || !_shown || !_ready || !App.instance.settings.autoPisteMaps) return;
+    if (_covered || !_shown || !_ready || !app.settings.autoPisteMaps) return;
     final now = DateTime.now();
     if (_autoAsked != null && now.difference(_autoAsked!) < const Duration(seconds: 5)) return;
-    final pistes = App.instance.pistes;
-    final fix = App.instance.tracking.lastFix;
+    final pistes = app.pistes;
+    final fix = app.tracking.lastFix;
     final camera = _controller.camera;
     final LatLng at;
     if (fix != null && !pistes.covers(fix.lat, fix.lon)) {
@@ -322,8 +322,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
 
   /// A lift or piste picked from the valley's list: brought into view.
   void _showStatus(SlopeStatus s) {
-    final index = App.instance.pistes.index;
-    final way = index == null ? null : wayFor(index, App.instance.slopeStatus.board, s);
+    final index = app.pistes.index;
+    final way = index == null ? null : wayFor(index, app.slopeStatus.board, s);
     if (way == null) {
       showSnack(context, '${slopeDisplayName(s.name)} is not on the piste map saved on this phone.');
       return;
@@ -351,7 +351,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     _lastPhase = phase;
     if (!_ready || !mounted) return;
     final own = d.ownFix;
-    if (own != null && !App.instance.tracking.isRecording) {
+    if (own != null && !app.tracking.isRecording) {
       MapPrefs.instance.rememberFix(own, background: !_shown);
       if (_followMe && _idleFollow && _shown && own != _idleAt) {
         final first = _idleAt == null;
@@ -416,7 +416,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
 
   /// Press and hold: a pin there, named after what it is on if anything.
   void _dropPin(LatLng at) {
-    final index = App.instance.pistes.index;
+    final index = app.pistes.index;
     final near = index == null
         ? null
         : index.nearest(at.latitude, at.longitude, MapWayKind.lift, maxDistanceM: 40) ??
@@ -432,7 +432,6 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
 
   /// "Where to?": a place by name, then the ways there.
   Future<void> _whereTo() async {
-    final app = App.instance;
     final index = app.pistes.index;
     if (index == null || index.isEmpty) {
       showSnack(context, 'Directions need a piste map saved for this area. Get one under Map style and layers.');
@@ -472,7 +471,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       _centreOnMeetup();
       return;
     }
-    for (final m in App.instance.friends.engine.members) {
+    for (final m in app.friends.engine.members) {
       if (m.id == id) {
         _centreOn(m);
         return;
@@ -505,7 +504,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   }
 
   void _centreOnMeetup() {
-    final m = App.instance.friends.engine.meetup;
+    final m = app.friends.engine.meetup;
     if (m == null) return;
     if (!_ready) {
       _pendingFocus = MapScreen.meetupFocus;
@@ -523,7 +522,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
 
   /// The pin itself was tapped: what there is to know and do about it.
   void _openMeetup() {
-    if (App.instance.friends.engine.meetup == null) return;
+    if (app.friends.engine.meetup == null) return;
     setState(() {
       _selectedFriend = null;
       _meetupSelected = true;
@@ -534,7 +533,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   /// Where I am for "how far and which way": the recorder's fix while it is
   /// current.
   MyPosition? get _myPosition {
-    final tracking = App.instance.tracking;
+    final tracking = app.tracking;
     final fix = tracking.lastFix;
     final at = tracking.lastFixAt;
     final own = _directions.ownFix;
@@ -546,7 +545,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
 
   /// What the group's connection has to say, when it is not simply live.
   MapGroupState? get _groupState {
-    final engine = App.instance.friends.engine;
+    final engine = app.friends.engine;
     if (!engine.inGroup) return null;
     if (engine.membershipLost) return MapGroupState.removed;
     if (engine.online) return null;
@@ -576,7 +575,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   LatLng? _idleAt;
 
   Future<void> _centreOnMe() async {
-    final recording = App.instance.tracking.isRecording;
+    final recording = app.tracking.isRecording;
     final me = _here;
     setState(() {
       _followMe = true;
@@ -620,9 +619,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   /// Everyone in view: me, every friend who has shared a position, and the
   /// place we are meeting.
   void _fitEveryone(List<FriendMarkerData> others) {
-    final meetup = App.instance.friends.engine.meetup;
+    final meetup = app.friends.engine.meetup;
     final points = <LatLng>[
-      if (App.instance.tracking.isRecording && _me != null) _me!,
+      if (app.tracking.isRecording && _me != null) _me!,
       for (final f in others)
         if (f.member.position != null) LatLng(f.member.position!.lat, f.member.position!.lon),
       if (meetup != null) LatLng(meetup.lat, meetup.lon),
@@ -649,7 +648,6 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
     return ListenableBuilder(
       listenable: _changes,
       builder: (context, _) {
@@ -685,7 +683,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
             // Nor over the card of a tapped piste or lift: it says its own.
             _wayCardH == 0 &&
             !guiding &&
-            !ValleyBoard.of(app.slopeStatus.board, valley, SlopeClock.minutes()).isEmpty;
+            !ValleyBoard.of(app.slopeStatus.board, valley, SlopeClock.minutes(app.slopeStatus)).isEmpty;
         // A friend picked on the map: the way to them is one tap.
         final picked = _selectedFriend == null || dir.active
             ? null
@@ -890,8 +888,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                       MapPill(
                         icon: Icons.download_for_offline_outlined,
                         iconColor: AppColors.accent,
-                        label: _auto.busy || OfflineRegions.of().isDownloading ? 'Getting piste map…' : 'Get piste map',
-                        busy: _auto.busy || OfflineRegions.of().isDownloading,
+                        label: _auto.busy || OfflineRegions.of(app).isDownloading ? 'Getting piste map…' : 'Get piste map',
+                        busy: _auto.busy || OfflineRegions.of(app).isDownloading,
                         maxLabelWidth: 200,
                         onTap: _openOfflineMaps,
                       ),

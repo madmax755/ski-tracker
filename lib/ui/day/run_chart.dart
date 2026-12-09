@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/heart_rate.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import 'chart_paint.dart';
 import 'day_style.dart';
@@ -32,7 +32,7 @@ class RunChart extends StatefulWidget {
   State<RunChart> createState() => _RunChartState();
 }
 
-class _RunChartState extends State<RunChart> {
+class _RunChartState extends State<RunChart> with AppState<RunChart> {
   SegmentProfile? _reducedFor;
   int _reducedWidth = -1;
   Float32List _alt = Float32List(0);
@@ -116,7 +116,7 @@ class _RunChartState extends State<RunChart> {
     final scale = scaler.scale(10) / 10;
     const plotHeight = 118.0;
     final axisHeight = 18.0 * scale.clamp(1.0, 1.4);
-    final health = App.instance.health;
+    final health = app.health;
     return ListenableBuilder(
       listenable: health,
       builder: (context, _) => _chart(context, p, scaler, plotHeight, axisHeight,

@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/day_import.dart';
 import '../../core/format.dart';
 import '../../data/database.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -107,7 +107,7 @@ class ImportSheet extends StatefulWidget {
   State<ImportSheet> createState() => _ImportSheetState();
 }
 
-class _ImportSheetState extends State<ImportSheet> {
+class _ImportSheetState extends State<ImportSheet> with AppState<ImportSheet> {
   _Stage _stage = _Stage.intro;
   String? _problem;
   String? _problemDetail;
@@ -146,7 +146,6 @@ class _ImportSheetState extends State<ImportSheet> {
       _steps = picked.length;
       _written.clear();
     });
-    final app = App.instance;
     final files = <ImportFile>[];
     for (final file in picked) {
       // Reading and classifying a day takes a moment: let the progress show.
@@ -183,7 +182,6 @@ class _ImportSheetState extends State<ImportSheet> {
   }
 
   Future<void> _import() async {
-    final app = App.instance;
     final todo = [
       for (final f in _files)
         if (f.importable.isNotEmpty) f,

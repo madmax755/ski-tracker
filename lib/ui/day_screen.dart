@@ -15,9 +15,9 @@ import '../core/day_profile.dart';
 import '../core/format.dart';
 import '../core/motion_classifier.dart';
 import '../data/database.dart';
-import '../services/app.dart';
 import '../services/export.dart';
 import '../services/tracking_service.dart';
+import 'app_scope.dart';
 import 'day/day_chart.dart';
 import 'day/day_hero.dart';
 import 'day/heart_card.dart';
@@ -45,7 +45,7 @@ class DayScreen extends StatefulWidget {
 
 enum _Menu { strava, shareGpx, saveGpx, recordings, delete }
 
-class _DayScreenState extends State<DayScreen> {
+class _DayScreenState extends State<DayScreen> with AppState<DayScreen> {
   final MapController _map = MapController();
   final ScrollController _scroll = ScrollController();
   final GlobalKey _mapKey = GlobalKey();
@@ -73,7 +73,7 @@ class _DayScreenState extends State<DayScreen> {
   bool _live = false;
   bool _exporting = false;
 
-  TrackingService get _tracking => App.instance.tracking;
+  TrackingService get _tracking => app.tracking;
 
   @override
   void initState() {
@@ -209,7 +209,7 @@ class _DayScreenState extends State<DayScreen> {
   String get _title => DateFormat('EEE d MMM yyyy').format(_date);
   String get _fileName => gpxFileName(widget.day);
 
-  Future<String> _buildGpx() async => (await buildDayGpx(App.instance.db, widget.day)).gpx;
+  Future<String> _buildGpx() async => (await buildDayGpx(app.db, widget.day)).gpx;
 
   Future<void> _shareGpx() async {
     if (_exporting) return;
@@ -254,7 +254,6 @@ class _DayScreenState extends State<DayScreen> {
   }
 
   Future<void> _delete() async {
-    final app = App.instance;
     if (_isLive) {
       showSnack(context, 'Stop recording before deleting today.');
       return;
@@ -295,9 +294,9 @@ class _DayScreenState extends State<DayScreen> {
     if (a == null) return;
     final changed = await showRecordingsSheet(context, day: widget.day, sessions: a.sessions, recordingNow: _isLive);
     if (!changed || !mounted) return;
-    await App.instance.tracking.reloadToday();
+    await app.tracking.reloadToday();
     if (!mounted) return;
-    if ((await App.instance.db.recordingSpans(widget.day)).isEmpty) {
+    if ((await app.db.recordingSpans(widget.day)).isEmpty) {
       if (mounted) Navigator.of(context).pop();
     } else {
       await _load();
@@ -621,7 +620,7 @@ class _DayScreenState extends State<DayScreen> {
 
   final Expando<List<PisteSkied>> _pistes = Expando();
 
-  List<PisteSkied> _pistesOf(DayProfile profile) => _pistes[profile] ??= pistesSkied(profile);
+  List<PisteSkied> _pistesOf(DayProfile profile) => _pistes[profile] ??= pistesSkied(profile, app.pistes.index);
 
   final Expando<SegmentProfile> _segmentProfiles = Expando();
 

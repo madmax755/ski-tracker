@@ -11,7 +11,7 @@ import '../../core/heart_zones.dart';
 import '../../core/motion_classifier.dart';
 import '../../core/pistes.dart';
 import '../../core/track_point.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'chart_paint.dart';
@@ -47,7 +47,7 @@ class _SpanCurve {
   const _SpanCurve(this.span, this.xy);
 }
 
-class _DayChartState extends State<DayChart> {
+class _DayChartState extends State<DayChart> with AppState<DayChart> {
   List<_SpanCurve> _curves = const [];
   DayProfile? _curvesFor;
   int _curvesWidth = -1;
@@ -134,7 +134,7 @@ class _DayChartState extends State<DayChart> {
   /// The watch's heart rate over the day; empty without one.
   HeartSeries _heart() {
     final p = widget.profile;
-    final health = App.instance.health;
+    final health = app.health;
     if (p.isEmpty || !health.enabled) return HeartSeries.empty;
     final s = health.dayOf(dayKey(DateTime.fromMillisecondsSinceEpoch(p.startTime)));
     return s.between(p.startTime, p.endTime) == null ? HeartSeries.empty : s;
@@ -142,7 +142,7 @@ class _DayChartState extends State<DayChart> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([App.instance.health, App.instance.settings]),
+        listenable: Listenable.merge([app.health, app.settings]),
         builder: (context, _) => _chart(context, _heart()),
       );
 
@@ -203,7 +203,7 @@ class _DayChartState extends State<DayChart> {
                               stripHeight: stripHeight,
                               heart: heart,
                               heartHeight: heartHeight,
-                              heartMax: App.instance.settings.heartMax,
+                              heartMax: app.settings.heartMax,
                               scaler: scaler,
                               base: DefaultTextStyle.of(context).style,
                             ),
@@ -256,8 +256,8 @@ class _Readout extends StatelessWidget {
 
   /// "Gaston · Run 3": the piste under the cursor, which changes along a run
   /// that links several; the run's own name where the map has nothing close.
-  static String _runLabel(int number, Segment run, TrackPoint at) {
-    final here = App.instance.pistes.index?.nearest(at.lat, at.lon, MapWayKind.piste, maxDistanceM: 60)?.name;
+  static String _runLabel(PisteIndex? index, int number, Segment run, TrackPoint at) {
+    final here = index?.nearest(at.lat, at.lon, MapWayKind.piste, maxDistanceM: 60)?.name;
     final name = here != null && here.isNotEmpty ? here : run.name;
     // The name first: on a narrow screen it is the run number that gives way.
     return name == null || name.isEmpty ? 'Run $number' : '$name · Run $number';
@@ -302,7 +302,8 @@ class _Readout extends StatelessWidget {
       final kind = span?.kind ?? SpanKind.stop;
       final seg = span?.segment;
       final what = switch (kind) {
-        SpanKind.run => _runLabel(profile.runNumber(seg!), seg, profile.points[i]),
+        SpanKind.run =>
+          _runLabel(AppScope.of(context).pistes.index, profile.runNumber(seg!), seg, profile.points[i]),
         SpanKind.lift => seg?.name ?? 'Lift',
         SpanKind.stop => 'Stopped',
         SpanKind.gap => 'Not recording',
@@ -316,7 +317,7 @@ class _Readout extends StatelessWidget {
           Text('${formatMetres(profile.altitude[i])} m', style: monoStyle(size: 14, color: AppColors.text)),
           const SizedBox(width: Space.md),
           Text('${formatSpeed(profile.speed[i])} $speedUnit', style: monoStyle(size: 14, color: AppColors.text)),
-          if (App.instance.health.at(profile.points[i].t) case final bpm?) ...[
+          if (AppScope.of(context).health.at(profile.points[i].t) case final bpm?) ...[
             const SizedBox(width: Space.md),
             const Icon(Icons.favorite, size: 12, color: heartColor),
             const SizedBox(width: 3),

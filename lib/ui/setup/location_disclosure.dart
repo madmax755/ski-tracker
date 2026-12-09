@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/app.dart';
 import '../../services/permissions.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -23,7 +23,7 @@ const locationDisclosureRest = [
 
 /// Shows the disclosure once; true when the person agreed (now or before).
 Future<bool> discloseLocation(BuildContext context) async {
-  final s = App.instance.settings;
+  final s = AppScope.of(context).settings;
   if (s.locationDisclosed) return true;
   final ok = await showDialog<bool>(
     context: context,

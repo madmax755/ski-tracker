@@ -14,7 +14,8 @@ import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/motion_classifier.dart';
 import '../../core/season.dart';
-import '../../services/app.dart';
+import '../../data/settings.dart';
+import '../app_scope.dart';
 import '../history/trip_panel.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -28,12 +29,15 @@ class RecapChoice extends ChangeNotifier {
   RecapHero hero;
   bool place;
 
-  RecapChoice({required this.format, required this.style, required this.hero, required this.place});
+  final AppSettings _settings;
+
+  RecapChoice._(this._settings,
+      {required this.format, required this.style, required this.hero, required this.place});
 
   /// The choices made last time.
-  factory RecapChoice.remembered() {
-    final s = App.instance.settings;
-    return RecapChoice(
+  factory RecapChoice.remembered(AppSettings s) {
+    return RecapChoice._(
+      s,
       format: RecapFormat.parse(s.recapFormat),
       style: RecapStyle.parse(s.recapStyle),
       hero: RecapHero.parse(s.recapHero),
@@ -47,7 +51,7 @@ class RecapChoice extends ChangeNotifier {
     this.hero = hero ?? this.hero;
     this.place = place ?? this.place;
     notifyListeners();
-    App.instance.settings.setRecapChoice(format: format?.name, style: style?.name, hero: hero?.name, place: place);
+    _settings.setRecapChoice(format: format?.name, style: style?.name, hero: hero?.name, place: place);
   }
 }
 
@@ -67,7 +71,7 @@ Future<Uint8List> renderRecap(GlobalKey boundaryKey, {double pixelRatio = RecapC
 /// Gather what the day's picture says, then show it with its choices and
 /// offer to send or save it.
 Future<void> showDayRecapSheet(BuildContext context, {required int day, required DayProfile profile, required DayStats stats}) async {
-  final recap = await DayRecap.gather(day: day, profile: profile, stats: stats);
+  final recap = await DayRecap.gather(AppScope.of(context), day: day, profile: profile, stats: stats);
   if (!context.mounted) return;
   final s = recap.stats;
   await _showRecapSheet(
@@ -89,7 +93,7 @@ Future<void> showDayRecapSheet(BuildContext context, {required int day, required
 
 /// The same for a trip: its days are read first, which takes a moment.
 Future<void> showTripRecapSheet(BuildContext context, {required Trip trip, required Iterable<DayEntry> history}) async {
-  final recap = await TripRecap.gather(trip, history);
+  final recap = await TripRecap.gather(AppScope.of(context), trip, history);
   if (!context.mounted) return;
   final t = recap.totals;
   await _showRecapSheet(
@@ -118,7 +122,7 @@ Future<void> _showRecapSheet(
 }) {
   // The buttons rasterise exactly what the preview shows.
   final cardKey = GlobalKey();
-  final choice = RecapChoice.remembered();
+  final choice = RecapChoice.remembered(AppScope.of(context).settings);
   return showAppSheet<void>(
     context,
     title: title,

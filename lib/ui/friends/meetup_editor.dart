@@ -5,7 +5,7 @@ import '../../core/friends/models.dart';
 import '../../core/friends/whereabouts.dart';
 import '../../core/motion_classifier.dart';
 import '../../core/map_way.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../ski_map.dart' show fallbackMapCenter;
 import '../theme.dart';
 import '../widgets.dart';
@@ -50,7 +50,7 @@ class MeetupEditorScreen extends StatefulWidget {
   State<MeetupEditorScreen> createState() => _MeetupEditorScreenState();
 }
 
-class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
+class _MeetupEditorScreenState extends State<MeetupEditorScreen> with AppState<MeetupEditorScreen> {
   MeetupPlace? _place;
   final _label = TextEditingController();
 
@@ -86,7 +86,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
   }
 
   MyPosition? get _me {
-    final fix = App.instance.tracking.lastFix;
+    final fix = app.tracking.lastFix;
     return fix == null ? null : MyPosition(fix.lat, fix.lon, fix.alt);
   }
 
@@ -97,7 +97,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
   }
 
   Whereabouts? _whereAt(double lat, double lon, {Activity activity = Activity.idle}) {
-    final index = App.instance.pistes.index;
+    final index = app.pistes.index;
     return index == null ? null : describeWhereabouts(index, lat: lat, lon: lon, activity: activity, pisteRangeM: 80);
   }
 
@@ -109,7 +109,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
   }
 
   Future<void> _search() async {
-    final index = App.instance.pistes.index;
+    final index = app.pistes.index;
     if (index == null) return;
     final picked = await Navigator.of(context)
         .push<NamedPlace>(MaterialPageRoute(builder: (_) => PlaceSearchScreen(index: index, me: _me)));
@@ -201,7 +201,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
     });
     try {
       final label = _label.text.trim();
-      await App.instance.friends.setMeetup(lat: p.lat, lon: p.lon, label: label.isEmpty ? null : label, time: time);
+      await app.friends.setMeetup(lat: p.lat, lon: p.lon, label: label.isEmpty ? null : label, time: time);
       Haptics.confirm();
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -214,7 +214,6 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
     final me = _me;
     final p = _place;
     final hereWhere = me == null

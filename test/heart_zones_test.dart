@@ -22,6 +22,7 @@ import 'support/day_fixtures.dart';
 import 'support/fake_phone.dart';
 import 'support/settings_app.dart' as s;
 import 'support/track_scenarios.dart';
+import 'support/app_host.dart';
 
 const _min = 60 * 1000;
 
@@ -263,15 +264,15 @@ void main() {
       }
       final dir = Directory.systemTemp.createTempSync('ski-zones-');
       addTearDown(() => dir.deleteSync(recursive: true));
-      App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
-          health: HealthService(dir, backend: _Watch(samples), enabled: true));
+      useApp(App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
+          health: HealthService(dir, backend: _Watch(samples), enabled: true)));
       await tester.runAsync(() async {
         await a.settings.setHealthEnabled(true);
         if (max != null) await a.settings.setHeartMaxBpm(max);
         if (age != null) await a.settings.setHeartAge(age);
       });
       app.tracking.day = day;
-      await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: DayScreen(key: UniqueKey(), day: day.day)));
+      await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: DayScreen(key: UniqueKey(), day: day.day))));
       await s.settle(tester);
       await tester.pump();
       return (app, day);
@@ -299,7 +300,7 @@ void main() {
       }
       // 190 max: lifts at 100 are Easy, the runs climb from Hard to Max.
       final a = day.sessions.first;
-      final h = App.instance.health.dayOf(day.day);
+      final h = testApp.health.dayOf(day.day);
       final z = zoneTimes(h, a.stats.firstTime, a.stats.lastTime, 190);
       expect(z.of(HeartZone.easy), greaterThan(0));
       expect(z.of(HeartZone.max), greaterThan(0));

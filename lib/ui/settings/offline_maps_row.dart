@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/offline_regions.dart';
+import '../app_scope.dart';
 import '../offline_maps_screen.dart';
 import '../widgets.dart';
 
@@ -22,8 +23,8 @@ class OfflineMapsRow extends StatefulWidget {
   State<OfflineMapsRow> createState() => _OfflineMapsRowState();
 }
 
-class _OfflineMapsRowState extends State<OfflineMapsRow> {
-  late final OfflineRegions _regions = OfflineRegions.of();
+class _OfflineMapsRowState extends State<OfflineMapsRow> with AppState<OfflineMapsRow> {
+  late final OfflineRegions _regions = OfflineRegions.of(app);
   int? _bytes;
 
   /// False until the list of saved areas has been read from the phone.

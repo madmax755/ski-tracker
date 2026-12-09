@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/geo.dart';
 import '../../core/pistes.dart';
 import '../../core/route_places.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../friends/distance.dart';
 import '../friends/friend_view.dart' show MyPosition;
 import '../friends/places.dart';
@@ -83,13 +83,13 @@ List<WhereToPlace> whereToPlaces(
       }
     }
     if (nearest == null) continue;
-    final dest = destinationOf(nearest);
+    final dest = destinationOf(nearest, index: index);
     if (dest == null) continue;
     switch (p.way) {
       case Lift(:final type):
         out.add(WhereToPlace(p.name, '${type.label} · bottom station', p.way, dest, from(dest)));
         if (tops || type.liftClass == LiftClass.cabin) {
-          final top = destinationOf(nearest, top: true)!;
+          final top = destinationOf(nearest, index: index, top: true)!;
           out.add(WhereToPlace(p.name, '${type.label} · top station', p.way, top, from(top)));
         }
       case Piste(:final difficulty):
@@ -185,12 +185,12 @@ class WhereToScreen extends StatefulWidget {
   State<WhereToScreen> createState() => _WhereToScreenState();
 }
 
-class _WhereToScreenState extends State<WhereToScreen> {
+class _WhereToScreenState extends State<WhereToScreen> with AppState<WhereToScreen> {
   late List<WhereToPlace> _all = _list();
   final _query = TextEditingController();
 
   List<WhereToPlace> _list() =>
-      whereToPlaces(widget.index, me: widget.me, covers: widget.covers, places: App.instance.pistes.places);
+      whereToPlaces(widget.index, me: widget.me, covers: widget.covers, places: app.pistes.places);
 
   @override
   void dispose() {
@@ -202,7 +202,7 @@ class _WhereToScreenState extends State<WhereToScreen> {
       widget.me == null ? null : groundDistanceM(widget.me!.lat, widget.me!.lon, lat, lon);
 
   Future<void> _fetchPlaces() async {
-    final ok = await App.instance.pistes.fetchMissingPlaces();
+    final ok = await app.pistes.fetchMissingPlaces();
     if (!mounted) return;
     setState(() => _all = _list());
     if (!ok) showSnack(context, 'Could not fetch the places just now. Try again with a connection.');
@@ -210,7 +210,6 @@ class _WhereToScreenState extends State<WhereToScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([app.settings, app.pistes]),
       builder: (context, _) => _build(context),
@@ -218,7 +217,6 @@ class _WhereToScreenState extends State<WhereToScreen> {
   }
 
   Widget _build(BuildContext context) {
-    final app = App.instance;
     final typed = _query.text.trim().isNotEmpty;
     final results = typed
         ? searchWhereTo(_all, _query.text)

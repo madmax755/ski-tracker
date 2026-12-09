@@ -12,8 +12,8 @@ import '../../core/day_profile.dart';
 import '../../core/heart_rate.dart';
 import '../../core/motion_classifier.dart';
 import '../../core/strava_file.dart';
-import '../../services/app.dart';
 import '../../services/strava.dart';
+import '../app_scope.dart';
 import '../settings/about.dart' show healthStoreName;
 import '../settings/strava_row.dart';
 import '../share/recap_model.dart' show placeOf;
@@ -52,9 +52,9 @@ class StravaSheet extends StatefulWidget {
   State<StravaSheet> createState() => _StravaSheetState();
 }
 
-class _StravaSheetState extends State<StravaSheet> {
+class _StravaSheetState extends State<StravaSheet> with AppState<StravaSheet> {
   final TextEditingController _name = TextEditingController();
-  late StravaSport _sport = StravaSport.parse(App.instance.settings.stravaSport);
+  late StravaSport _sport = StravaSport.parse(app.settings.stravaSport);
   String? _place;
   bool _nameEdited = false;
 
@@ -65,11 +65,11 @@ class _StravaSheetState extends State<StravaSheet> {
   int? _uploaded;
   bool _busy = false;
 
-  StravaService get _strava => App.instance.strava;
+  StravaService get _strava => app.strava;
 
   List<StravaTrack> get _tracks => [for (final s in widget.sessions) if (s.points.isNotEmpty) StravaTrack.of(s)];
 
-  HeartSeries get _heart => App.instance.health.dayOf(widget.day);
+  HeartSeries get _heart => app.health.dayOf(widget.day);
 
   String get _description => stravaDescription(widget.stats);
 
@@ -81,7 +81,7 @@ class _StravaSheetState extends State<StravaSheet> {
     _name.addListener(() => _nameEdited = _name.text != _defaultName);
     _strava.check();
     if (_place == null) {
-      placeOf(widget.profile).then((v) {
+      placeOf(app, widget.profile).then((v) {
         if (!mounted || v == null) return;
         setState(() {
           _place = v;
@@ -123,7 +123,7 @@ class _StravaSheetState extends State<StravaSheet> {
       _sport = s;
       if (!keep) _name.text = _defaultName;
     });
-    App.instance.settings.setStravaSport(s.name);
+    app.settings.setStravaSport(s.name);
   }
 
   Future<void> _upload() async {
@@ -221,12 +221,12 @@ class _StravaSheetState extends State<StravaSheet> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([_strava, App.instance.health, App.instance.settings]),
+      listenable: Listenable.merge([_strava, app.health, app.settings]),
       builder: (context, _) {
         final base = DefaultTextStyle.of(context).style;
         final facts = _facts();
         final link = _strava.link;
-        final sent = _uploaded ?? App.instance.settings.stravaSent[widget.day];
+        final sent = _uploaded ?? app.settings.stravaSent[widget.day];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

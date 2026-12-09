@@ -12,6 +12,7 @@ import 'package:skitracker/ui/theme.dart';
 
 import 'shots/friends_fixture.dart';
 import 'support/piste_fixture.dart';
+import 'support/app_host.dart';
 
 const _roc = Lift(id: 1, name: 'Roc 1', type: LiftType.gondola, coords: [0, 0, 0.01, 0.01]);
 const _biolley = Piste(id: 2, name: 'Biolley', difficulty: Difficulty.easy, coords: [0.01, 0.01, 0, 0.02]);
@@ -104,10 +105,10 @@ void main() {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(MaterialApp(
+      await tester.pumpWidget(inApp(MaterialApp(
         theme: buildTheme(),
         home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: child)),
-      ));
+      )));
     }
 
     Widget panel({MeetupEta? e, List<Arrival> arrivals = const [], RelativePosition? relative = rel}) => MeetupPanel(
@@ -192,7 +193,7 @@ void main() {
       tester.view.physicalSize = const Size(412, 1400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: Scaffold(body: FriendsScreen(onShowOnMap: (_) {}))));
+      await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: Scaffold(body: FriendsScreen(onShowOnMap: (_) {})))));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
     }

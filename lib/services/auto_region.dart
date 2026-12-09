@@ -25,8 +25,7 @@ class AutoRegion extends ChangeNotifier {
 
   static final Expando<AutoRegion> _instances = Expando();
 
-  static AutoRegion of([App? app]) {
-    final a = app ?? App.instance;
+  static AutoRegion of(App a) {
     return _instances[a] ??= AutoRegion(OfflineRegions.of(a), a.pistes.dir);
   }
 

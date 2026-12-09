@@ -128,14 +128,13 @@ String _capital(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring
 /// map's directions would take: the same router, preference (fastest or
 /// easiest, avoiding blacks) and lift status; at this skier's own pace when
 /// it is [me], an ordinary skier's for a friend.
-MeetupEta? meetupEta(MeetPoint meetup,
+MeetupEta? meetupEta(App app, MeetPoint meetup,
     {required double lat, required double lon, bool onLift = false, bool me = true, DateTime? now}) {
-  final app = App.instance;
   final graph = SkiRoutes.instance.graphFor(app.pistes.index);
   if (graph == null) return null;
   final at = now ?? DateTime.now();
   final ways = SkiRoutes.instance.waysFor(graph,
-      fromLat: lat, fromLon: lon, toLat: meetup.lat, toLon: meetup.lon, onLift: onLift, me: me, at: now);
+      app: app, fromLat: lat, fromLon: lon, toLat: meetup.lat, toLon: meetup.lon, onLift: onLift, me: me, at: now);
   final route = ways.chosen(easy: app.settings.routeEasy)?.route;
   if (route == null) return null;
   return MeetupEta(route, now: at, meetAt: meetup.timeLocal);

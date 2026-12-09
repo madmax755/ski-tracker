@@ -12,9 +12,9 @@ import '../core/piste_chain.dart';
 import '../core/pistes.dart';
 import '../core/slope_status.dart';
 import '../data/settings.dart';
-import '../services/app.dart';
 import '../services/terrain_heights.dart';
 import '../services/tile_cache.dart';
+import 'app_scope.dart';
 import 'map/camera.dart';
 import 'map/chrome.dart';
 import 'map/directions.dart';
@@ -159,9 +159,9 @@ class SkiMap extends StatefulWidget {
 /// What the map says about itself when parts of it cannot be fetched.
 enum _MapNotice { offline, savedOnly }
 
-class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, WidgetsBindingObserver, AppState<SkiMap> {
   late final MapAnimator _animator = MapAnimator(widget.controller, this);
-  late final TileStore _store = App.instance.tiles;
+  late final TileStore _store = app.tiles;
   late final CachedTileProvider _baseTiles = CachedTileProvider(_store, baseLayerName);
   // Lazy: a preview never asks for relief.
   late final CachedTileProvider _reliefTiles = CachedTileProvider(_store, terrainLayerName, hillshade: true);
@@ -356,8 +356,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     }
     // Not my track: maybe a piste or lift of the map.
     MapWay? way;
-    final index = App.instance.pistes.index;
-    if (index != null && App.instance.settings.showPisteOverlay && camera.zoom >= 12) {
+    final index = app.pistes.index;
+    if (index != null && app.settings.showPisteOverlay && camera.zoom >= 12) {
       final metresPerPixel = 40075016.686 * math.cos(at.latitude * math.pi / 180) / (256 * math.pow(2, camera.zoom));
       final reach = (22 * metresPerPixel).clamp(12.0, 150.0);
       // Unnamed ways too: what is under the finger is what the card is about.
@@ -371,7 +371,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
 
   /// The whole piste [way] is a piece of (a lift is one piece).
   PisteChain? _chainOf(MapWay way) {
-    final index = App.instance.pistes.index;
+    final index = app.pistes.index;
     return index == null || way.isArea ? null : PisteChains.of(index).chainFor(way);
   }
 
@@ -393,7 +393,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
   }
 
   void _reportCoverage(MapCamera camera) {
-    final covered = App.instance.pistes.covers(camera.center.latitude, camera.center.longitude);
+    final covered = app.pistes.covers(camera.center.latitude, camera.center.longitude);
     if (covered == _covered) return;
     _covered = covered;
     widget.onCoverageChanged?.call(covered);
@@ -423,7 +423,6 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([MapPrefs.instance, app.pistes, app.settings, app.slopeStatus, app.ratings]),
       builder: (context, _) {
@@ -698,7 +697,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
   Map<int, int> _stars = const {};
 
   Map<int, int> _starredWays(PisteIndex index) {
-    final ratings = App.instance.ratings;
+    final ratings = app.ratings;
     if (identical(index, _starIndex) && ratings.revision == _starRevision) return _stars;
     _starIndex = index;
     _starRevision = ratings.revision;
@@ -720,14 +719,14 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     if (!_visible || !_foreground) return;
     final c = widget.controller.camera.center;
     if (!slopeStatusCovers(c.latitude, c.longitude)) return;
-    unawaited(App.instance.slopeStatus.refresh());
+    unawaited(app.slopeStatus.refresh());
   }
 
   Widget _wayCard(MapWay way, MapPalette palette) {
     final lift = way is Lift;
-    final service = App.instance.slopeStatus;
+    final service = app.slopeStatus;
     final status = service.board.forWay(way);
-    final ratings = App.instance.ratings;
+    final ratings = app.ratings;
     final mid = (way.pointCount ~/ 2) * 2;
     final lat = way.coords[mid], lon = way.coords[mid + 1];
     // "Red piste", "Chairlift": the title of a way without a name, under
@@ -740,10 +739,10 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
       Piste(:final difficulty) => '${difficultyName(difficulty)} piste',
     };
     final chain = _chainOf(way);
-    final now = SlopeClock.minutes();
+    final now = SlopeClock.minutes(app.slopeStatus);
     final words = status == null ? null : slopeWording(status, now);
     // Old news is said to be old.
-    final age = status == null ? 0 : SlopeClock.now().millisecondsSinceEpoch - status.checkedAt;
+    final age = status == null ? 0 : SlopeClock.now(app.slopeStatus).millisecondsSinceEpoch - status.checkedAt;
     return MapInfoCard(
       color: switch (way) { Lift() => AppColors.lift, Piste(:final difficulty) => difficultyColor(difficulty) },
       icon: lift ? AppIcons.lift : Icons.downhill_skiing,
@@ -770,7 +769,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
               stars: ratings.starsFor(way.name, lat, lon),
               onRate: (s) => ratings.rate(way.name, lat, lon, s),
             ),
-      footer: DirectionsScope.maybeOf(context) == null || destinationOf(way) == null
+      footer: DirectionsScope.maybeOf(context) == null || destinationOf(way, index: app.pistes.index) == null
           ? null
           : RouteHereAction(way: way, onStart: () => setState(() => _tapped = null)),
       onClose: () => setState(() => _tapped = null),
@@ -788,7 +787,7 @@ class _RasterPisteFallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final camera = MapCamera.of(context);
-    if (camera.zoom < 9 || App.instance.pistes.covers(camera.center.latitude, camera.center.longitude)) {
+    if (camera.zoom < 9 || AppScope.of(context).pistes.covers(camera.center.latitude, camera.center.longitude)) {
       return const SizedBox.shrink();
     }
     return TileLayer(
@@ -813,7 +812,7 @@ class _Attribution extends StatelessWidget {
     final camera = MapCamera.of(context);
     final raster = pistesShown &&
         camera.zoom >= 9 &&
-        !App.instance.pistes.covers(camera.center.latitude, camera.center.longitude);
+        !AppScope.of(context).pistes.covers(camera.center.latitude, camera.center.longitude);
     return IgnorePointer(
       child: MapAttribution(
         darkMap: darkMap,

@@ -70,11 +70,7 @@ class App {
         slopeStatus = slopeStatus ?? SlopeStatusService(Directory.systemTemp, enabled: false),
         ratings = ratings ?? RatingsService(Directory.systemTemp.createTempSync('ratings')),
         health = health ?? HealthService(Directory.systemTemp, backend: const NoHealthBackend()),
-        strava = strava ?? StravaService(settings, launch: (_) async => false, online: false) {
-    instance = this;
-  }
-
-  static late App instance;
+        strava = strava ?? StravaService(settings, launch: (_) async => false, online: false);
 
   static Future<App> create() async {
     final settings = AppSettings();
@@ -113,7 +109,6 @@ class App {
     final strava = StravaService(settings, launch: (uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
     final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus,
         ratings, health, strava, liftNotifier);
-    instance = app;
     // A recording that has just stopped goes to the health store as a workout.
     bool wasRecording = tracking.isRecording;
     tracking.addListener(() {
@@ -122,7 +117,7 @@ class App {
         unawaited(health.writeWorkouts(workoutsOf(tracking.todayAnalysis.sessions)));
       }
       // The day's runs, for the pace directions reckon with.
-      if (wasRecording && !now) unawaited(rememberPace());
+      if (wasRecording && !now) unawaited(rememberPace(app));
       // And its lift rides, for how fast each lift runs.
       if (wasRecording && !now) {
         unawaited(app.liftSpeeds

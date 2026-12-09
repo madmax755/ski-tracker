@@ -9,7 +9,6 @@ import 'package:skitracker/core/pistes.dart';
 import 'package:skitracker/core/slope_status.dart';
 import 'package:skitracker/core/tile_math.dart';
 import 'package:skitracker/main.dart';
-import 'package:skitracker/services/app.dart';
 import 'package:skitracker/ui/map/chrome.dart';
 import 'package:skitracker/ui/map/geometry.dart';
 import 'package:skitracker/ui/map/map_style.dart';
@@ -22,6 +21,7 @@ import 'package:skitracker/ui/theme.dart';
 
 import 'shots/support.dart';
 import 'support/piste_fixture.dart';
+import 'support/app_host.dart';
 
 const _menuires = LatLng(45.3215, 6.5375);
 
@@ -140,7 +140,7 @@ void main() {
     }
 
     Future<void> show(WidgetTester tester, Widget home) async {
-      await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: home));
+      await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: home)));
       await tester.pump(const Duration(milliseconds: 300));
     }
 
@@ -222,7 +222,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.byType(ValleySheetBody), findsNothing);
       expect(controller.camera.center, isNot(before));
-      final lift = App.instance.pistes.index!.ways
+      final lift = testApp.pistes.index!.ways
           .firstWhere((w) => w.name == 'Pointe de la Masse' && w is Lift);
       final mid = (lift.pointCount ~/ 2) * 2;
       final p = controller.camera.latLngToScreenOffset(LatLng(lift.coords[mid], lift.coords[mid + 1]));

@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../core/map_way.dart';
 import '../../core/terrain.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'map_style.dart';
@@ -1168,7 +1168,7 @@ class SavedMapsOnlyRow extends StatelessWidget {
         void set(bool v) {
           MapPrefs.instance.setSavedMapsOnly(v);
           // At once, also with no map on screen to pass it on.
-          App.instance.tiles.allowNetwork = !v;
+          AppScope.of(context).tiles.allowNetwork = !v;
         }
 
         return ListRow(
