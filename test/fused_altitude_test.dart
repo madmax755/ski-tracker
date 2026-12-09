@@ -91,16 +91,18 @@ void main() {
     // altitude and speed to the last bit, every segment, every total.
     // Day 3 and the resort days taken again at analysis version 5 (a reported
     // speed stuck at nothing gives way to the positions), still without pressure.
+    // All taken again at analysis version 6: the speeds are smoothed over three
+    // fixes instead of five; runs, lifts and altitudes are as they were.
     const before = {
-      'day 1': '2677:5a1f1c88b3b0b456',
-      'day 2': '2692:b44e14204db98d4',
-      'day 3': '2685:4cd8df642cdc97d',
-      'day 7': '2670:-d0e8306d19a90b1',
-      'day 42': '2699:4ba9de10d1490d1f',
-      'resort 1': '10047:7a3279e9c89edfef',
-      'resort-inc 1': '10047:-387eb9bf5b53f3b9',
-      'resort 2': '10047:-f4cb2e83a114fb5',
-      'resort-inc 2': '10047:-61f2241037ee33d0',
+      'day 1': '2677:-1cf89c993fd4f4ec',
+      'day 2': '2692:-7aa12edce068935a',
+      'day 3': '2685:38e96cc277a5dbd4',
+      'day 7': '2670:101a5b3f1468dba6',
+      'day 42': '2699:536587e94f7aaff3',
+      'resort 1': '10047:-67679e3f17a3df1e',
+      'resort-inc 1': '10047:166dae83306e6fe8',
+      'resort 2': '10047:4847cece40b08e7f',
+      'resort-inc 2': '10047:-fb157d9be836ddf',
     };
 
     test('is classified exactly as before, altitude to the last bit', () {

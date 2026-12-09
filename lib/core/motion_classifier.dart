@@ -630,7 +630,9 @@ class MotionClassifier {
   }
 
   /// Per-fix speed: receiver speed when present, otherwise derived from
-  /// positions; then a 5-sample median to remove single-fix spikes, capped by
+  /// positions; then the middle of each reading and the two beside it, which
+  /// removes single-fix spikes and keeps a top speed held for two seconds
+  /// (a wider median shaved several km/h off every short burst); capped by
   /// the speed implied by the positions around it and by what the height
   /// lost over the preceding seconds can have given.
   List<double> _robustSpeed(List<TrackPoint> pts, List<double> alt, List<double> cum, List<double> hSpeed) {
@@ -648,22 +650,35 @@ class MotionClassifier {
       rawV[i] = math.max(v, _movedSpeed(pts, i));
     }
     final out = List<double>.filled(n, 0);
-    final buf = <double>[];
     for (int i = 0; i < n; i++) {
-      buf.clear();
-      for (int k = i - 2; k <= i + 2; k++) {
-        if (k < 0 || k >= n) continue;
-        if ((pts[k].t - pts[i].t).abs() <= 5000) buf.add(rawV[k]);
+      // The readings a second either side (not across a hole in the track).
+      final before = i > 0 && pts[i].t - pts[i - 1].t <= 2500 ? rawV[i - 1] : null;
+      final after = i + 1 < n && pts[i + 1].t - pts[i].t <= 2500 ? rawV[i + 1] : null;
+      double v = rawV[i];
+      if (before != null && after != null) {
+        // The middle one of the three: a single wild reading, up or down,
+        // goes; a peak held for two fixes stands.
+        final lo = math.min(before, after), hi = math.max(before, after);
+        v = v < lo ? lo : (v > hi ? hi : v);
+      } else {
+        // One neighbour only: it cannot vouch for much more than itself.
+        final nb = before ?? after;
+        if (nb != null && v > nb * 1.3 + 2) v = nb * 1.3 + 2;
       }
       // Whatever the receiver claims, it cannot be far above what the positions
       // over the surrounding seconds say (catches bursts of bad speed readings).
       final cap = hSpeed[i] * 1.6 + 3;
-      double v = rawV[i];
-      if (buf.length >= 3) {
-        buf.sort();
-        v = buf[buf.length ~/ 2];
-      }
       if (v > cap) v = cap;
+      // Nor, where the fixes either side are good, far above the way made
+      // between them.
+      if (before != null && after != null) {
+        final accA = pts[i - 1].accuracy, accB = pts[i + 1].accuracy;
+        final dt = (pts[i + 1].t - pts[i - 1].t) / 1000.0;
+        if (accA >= 0 && accB >= 0 && accA <= 15 && accB <= 15 && dt > 0) {
+          final local = (cum[i + 1] - cum[i - 1]) / dt * 1.2 + 1.5;
+          if (v > local) v = local;
+        }
+      }
       out[i] = math.min(v, config.maxPlausibleSpeed);
     }
     // Twice, so that a bad reading cannot vouch for the next one; not more,
