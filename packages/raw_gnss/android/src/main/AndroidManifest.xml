@@ -1,0 +1,3 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- No permissions of its own: the app holds fine location. -->
+</manifest>

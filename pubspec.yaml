@@ -59,6 +59,9 @@ dependencies:
   health: ^14.0.0
   url_launcher: ^6.3.3
   flutter_local_notifications: ^23.0.4
+  # Android's GPS provider by itself (see packages/raw_gnss).
+  raw_gnss:
+    path: packages/raw_gnss
 
 dev_dependencies:
   flutter_test:

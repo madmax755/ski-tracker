@@ -28,6 +28,7 @@ abstract class DiagKind {
   static const battery = 'battery';
   static const altitude = 'altitude';
   static const liftAlert = 'lift-alert';
+  static const rawGps = 'raw-gps';
   static const error = 'error';
 }
 
@@ -170,11 +171,13 @@ String formatSpan(int ms) {
 
 /// The diagnostics file: a header, the recent recordings and the log, as
 /// plain text that reads without the app. No positions, no group codes.
+/// [rawGps] says whether this phone can keep raw GPS fixes at all (Android).
 String formatDiagnosticsReport({
   required DateTime now,
   required List<String> header,
   required List<SessionSummary> sessions,
   required List<EventRow> events,
+  bool rawGps = false,
 }) {
   final b = StringBuffer()
     ..writeln('Fall Line: Ski Tracker diagnostics')
@@ -201,6 +204,8 @@ String formatDiagnosticsReport({
     }
     final offset = s.altOffset;
     if (offset != null) b.write(', altitude correction ${offset.toStringAsFixed(1)} m');
+    // Said even when none, where there could be some: none is the news then.
+    if (rawGps || s.rawFixes > 0) b.write(', ${s.rawFixes} raw GPS fixes');
     b.writeln();
   }
   b
@@ -253,5 +258,6 @@ Future<String> buildDiagnosticsReport(AppDatabase db, {List<String> extra = cons
     ],
     sessions: sessions,
     events: events,
+    rawGps: Platform.isAndroid,
   );
 }

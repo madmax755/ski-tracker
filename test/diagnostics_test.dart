@@ -145,5 +145,27 @@ void main() {
     expect(text, contains('  --- 2026-12-04 ---\n  09:02:11  app      request          START pressed\n'));
     expect(text, contains('  09:02:12  service  rec-start        Recording #1 started by the app\n'));
     expect(text, contains('  --- 2026-12-05 ---\n  09:02:11  service  gap              No stored fix for 4 min 12 s'));
+    // Nothing about raw GPS where there is none to keep (an iPhone).
+    expect(text, isNot(contains('raw GPS')));
+  });
+
+  test('the report says how many raw GPS fixes each recording has, and says none where there could be some', () {
+    final t0 = DateTime(2026, 12, 10, 9).millisecondsSinceEpoch;
+    String report({required bool rawGps}) => formatDiagnosticsReport(
+          now: DateTime(2026, 12, 10, 18),
+          header: const [],
+          sessions: [
+            SessionSummary(2, t0 + 3600000, null, 10, t0 + 3600000, t0 + 3609000, 0, altOffset: 51.2),
+            SessionSummary(1, t0, t0 + 3000000, 2400, t0, t0 + 3000000, 0, rawFixes: 2987),
+          ],
+          events: const [],
+          rawGps: rawGps,
+        );
+    final android = report(rawGps: true);
+    expect(android, contains('altitude correction 51.2 m, 0 raw GPS fixes\n'));
+    expect(android, contains('no barometer readings), 2987 raw GPS fixes\n'));
+    final other = report(rawGps: false);
+    expect(other, contains('altitude correction 51.2 m\n'));
+    expect(other, contains(', 2987 raw GPS fixes\n'));
   });
 }

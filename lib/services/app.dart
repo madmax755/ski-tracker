@@ -88,6 +88,8 @@ class App {
     unawaited(diagnostics.prune().then((_) => diagnostics.logEnvironment()));
     // What was deleted more than 30 days ago goes for good.
     unawaited(db.purgeDeleted().then((_) {}, onError: (_) {}));
+    // So do the fixes kept for comparing GPS sources.
+    unawaited(db.pruneGnssFixes().then((_) {}, onError: (_) {}));
     final support = await getApplicationSupportDirectory();
     final tiles = TileStore(Directory(p.join(support.path, 'tiles')));
     // Piste tiles come from the friend server set in Settings.
