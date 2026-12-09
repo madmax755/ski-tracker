@@ -207,7 +207,9 @@ class MapLegend extends StatelessWidget {
                   ],
                   if (showSpeed) const Padding(padding: EdgeInsets.symmetric(vertical: Space.sm), child: Hairline()),
                 ],
-                if (showSpeed) _speedKey(),
+                // Folded, the speed scale is one line: the map keeps its
+                // corner, and a tap opens the full key.
+                if (showSpeed) expanded || !showPistes ? _speedKey() : _compactSpeedKey(),
                 if (!showSpeed && !expanded) _collapsedPisteKey(),
               ],
             ),
@@ -262,6 +264,35 @@ class MapLegend extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+
+  /// "0 ▬▬▬ 80+ km/h ⌃": the speed scale on one line, as tall as a glove
+  /// needs to tap it open.
+  Widget _compactSpeedKey() {
+    return SizedBox(
+      height: Sizes.tap - 2 * Space.sm,
+      child: Row(
+        children: [
+          Text('0', style: _scale),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Container(
+              height: 7,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4),
+                gradient: LinearGradient(colors: speedGradientColors),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(speedScaleLabels.top, style: _scale),
+          const SizedBox(width: Space.xs),
+          Text(speedUnit, style: _label.copyWith(letterSpacing: 0)),
+          const SizedBox(width: Space.xxs),
+          const Icon(Icons.expand_less, size: Sizes.iconSm, color: AppColors.textDim),
+        ],
+      ),
     );
   }
 
