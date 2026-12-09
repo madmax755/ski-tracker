@@ -2,53 +2,12 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'geo.dart';
+import 'map_way.dart';
 import 'motion_classifier.dart';
 import 'route_places.dart';
 import 'track_point.dart';
 
-enum MapWayKind { piste, lift }
-
-/// A piste or lift line from OpenStreetMap.
-class MapWay {
-  final int id;
-  final MapWayKind kind;
-  final String name;
-
-  /// `piste:difficulty` (novice, easy, intermediate, advanced, expert, freeride)
-  /// for pistes; the `aerialway` value (chair_lift, gondola, drag_lift...) for lifts.
-  final String detail;
-
-  /// Flat list lat0, lon0, lat1, lon1, ...
-  final List<double> coords;
-
-  const MapWay({required this.id, required this.kind, required this.name, required this.detail, required this.coords});
-
-  int get pointCount => coords.length ~/ 2;
-
-  /// First and last point coincide.
-  bool get isClosed =>
-      coords.length >= 8 && coords[0] == coords[coords.length - 2] && coords[1] == coords[coords.length - 1];
-
-  /// A closed piste way outlines the groomed surface instead of tracing a
-  /// centre line (`area=yes` in OpenStreetMap): it is filled, not stroked.
-  bool get isArea => kind == MapWayKind.piste && isClosed;
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'k': kind == MapWayKind.piste ? 'p' : 'l',
-        'n': name,
-        'd': detail,
-        'c': coords,
-      };
-
-  static MapWay fromJson(Map<String, dynamic> j) => MapWay(
-        id: (j['id'] as num).toInt(),
-        kind: j['k'] == 'l' ? MapWayKind.lift : MapWayKind.piste,
-        name: j['n'] as String? ?? '',
-        detail: j['d'] as String? ?? '',
-        coords: [for (final v in j['c'] as List) (v as num).toDouble()],
-      );
-}
+export 'map_way.dart';
 
 /// Overpass QL for downhill pistes and lifts inside a bounding box, and the
 /// named places there (villages, restaurants, huts: see [parsePlaces]).
@@ -64,28 +23,6 @@ String overpassQuery({required double south, required double west, required doub
       ');'
       'out tags geom;';
 }
-
-/// How a lift carries people, for drawing and wording.
-enum LiftClass { cabin, chair, surface }
-
-LiftClass liftClass(String aerialway) => switch (aerialway) {
-      'cable_car' || 'gondola' || 'mixed_lift' || 'funicular' => LiftClass.cabin,
-      'chair_lift' => LiftClass.chair,
-      _ => LiftClass.surface,
-    };
-
-/// Plain-language lift type for an `aerialway` value.
-String liftTypeName(String aerialway) => switch (aerialway) {
-      'cable_car' => 'Cable car',
-      'gondola' => 'Gondola',
-      'mixed_lift' => 'Gondola / chairlift',
-      'funicular' => 'Funicular',
-      'chair_lift' => 'Chairlift',
-      'drag_lift' || 't-bar' || 'j-bar' || 'platter' => 'Drag lift',
-      'rope_tow' => 'Rope tow',
-      'magic_carpet' => 'Magic carpet',
-      _ => 'Lift',
-    };
 
 /// Overpass QL for named ski areas within [radiusM] of a point. `out tags bb`
 /// keeps the answer small: a name and a bounding box per area.
@@ -140,11 +77,6 @@ List<ResortArea> parseResorts(String body, {double? lat, double? lon}) {
   return out;
 }
 
-const _liftTypes = {
-  'cable_car', 'gondola', 'mixed_lift', 'chair_lift', 'drag_lift', 't-bar', 'j-bar', 'platter',
-  'rope_tow', 'magic_carpet', 'funicular', //
-};
-
 /// Parse an Overpass `out tags geom` JSON response into ways.
 List<MapWay> parseOverpass(String body) {
   final decoded = jsonDecode(body);
@@ -163,22 +95,15 @@ List<MapWay> parseOverpass(String body) {
       }
     }
     if (coords.length < 4) continue;
-    final aerialway = tags['aerialway'] as String? ?? (tags['railway'] == 'funicular' ? 'funicular' : null);
-    final isPiste = tags['piste:type'] == 'downhill';
-    if (aerialway != null && _liftTypes.contains(aerialway)) {
-      out.add(MapWay(
-        id: (e['id'] as num).toInt(),
-        kind: MapWayKind.lift,
-        name: (tags['name'] ?? tags['ref'] ?? '').toString(),
-        detail: aerialway,
-        coords: coords,
-      ));
-    } else if (isPiste) {
-      out.add(MapWay(
-        id: (e['id'] as num).toInt(),
-        kind: MapWayKind.piste,
+    final id = (e['id'] as num).toInt();
+    final lift = LiftType.parse(tags['aerialway'] ?? (tags['railway'] == 'funicular' ? 'funicular' : null));
+    if (lift != null) {
+      out.add(Lift(id: id, name: (tags['name'] ?? tags['ref'] ?? '').toString(), type: lift, coords: coords));
+    } else if (tags['piste:type'] == 'downhill') {
+      out.add(Piste(
+        id: id,
         name: (tags['piste:name'] ?? tags['name'] ?? tags['piste:ref'] ?? tags['ref'] ?? '').toString(),
-        detail: (tags['piste:difficulty'] ?? '').toString(),
+        difficulty: Difficulty.parse(tags['piste:difficulty']),
         coords: coords,
       ));
     }
@@ -291,13 +216,13 @@ class PisteIndex {
   /// Samples up to ~80 fixes, finds the nearest named way for each and keeps the
   /// names that account for a meaningful share, in the order first encountered
   /// (a run often links several pistes: "Jerusalem · Biolley").
-  ({String name, String? difficulty})? matchSegment(List<TrackPoint> pts, int start, int end, MapWayKind kind) {
+  ({String name, Difficulty? difficulty})? matchSegment(List<TrackPoint> pts, int start, int end, MapWayKind kind) {
     final count = end - start + 1;
     if (count < 2) return null;
     final step = math.max(1, count ~/ 80);
     final votes = <String, int>{};
     final firstSeen = <String, int>{};
-    final detailVotes = <String, Map<String, int>>{};
+    final difficulties = <String, Map<Difficulty?, int>>{};
     int samples = 0;
     for (int i = start; i <= end; i += step) {
       samples++;
@@ -306,8 +231,10 @@ class PisteIndex {
       if (w == null) continue;
       votes[w.name] = (votes[w.name] ?? 0) + 1;
       firstSeen.putIfAbsent(w.name, () => i);
-      final dv = detailVotes.putIfAbsent(w.name, () => {});
-      dv[w.detail] = (dv[w.detail] ?? 0) + 1;
+      if (w is Piste) {
+        final dv = difficulties.putIfAbsent(w.name, () => {});
+        dv[w.difficulty] = (dv[w.difficulty] ?? 0) + 1;
+      }
     }
     if (votes.isEmpty) return null;
     final minShare = kind == MapWayKind.lift ? 0.4 : 0.15;
@@ -316,39 +243,12 @@ class PisteIndex {
     if (names.isEmpty) return null;
     final picked = kind == MapWayKind.lift ? [(names..sort((a, b) => votes[b]!.compareTo(votes[a]!))).first] : names.take(3).toList();
     // Difficulty of the hardest piste that makes up a real share of the run.
-    String? difficulty;
-    if (kind == MapWayKind.piste) {
-      int rank = -1;
-      for (final n in picked) {
-        final dv = detailVotes[n]!;
-        final d = dv.keys.reduce((a, b) => dv[a]! >= dv[b]! ? a : b);
-        final r = difficultyRank(d);
-        if (r > rank) {
-          rank = r;
-          difficulty = d;
-        }
-      }
+    Difficulty? difficulty;
+    for (final n in picked) {
+      final dv = difficulties[n];
+      if (dv == null) continue; // a lift
+      difficulty = harderOf(difficulty, dv.keys.reduce((a, b) => dv[a]! >= dv[b]! ? a : b));
     }
     return (name: picked.join(' · '), difficulty: difficulty);
-  }
-}
-
-/// 0 = unknown/novice ... 5 = freeride.
-int difficultyRank(String d) {
-  switch (d) {
-    case 'novice':
-      return 1;
-    case 'easy':
-      return 2;
-    case 'intermediate':
-      return 3;
-    case 'advanced':
-      return 4;
-    case 'expert':
-    case 'freeride':
-    case 'extreme':
-      return 5;
-    default:
-      return 0;
   }
 }

@@ -10,13 +10,13 @@ import 'package:skitracker/core/pistes.dart';
 /// branching off its foot, a chairlift 780 m to the east going back up, an
 /// unnamed piste to the west and a freeride route with no difficulty tagged.
 PisteIndex resort() => PisteIndex(const [
-      MapWay(id: 1, kind: MapWayKind.piste, name: 'Jerusalem', detail: 'intermediate',
+      Piste(id: 1, name: 'Jerusalem', difficulty: Difficulty.intermediate,
           coords: [45.3400, 6.5400, 45.3350, 6.5400, 45.3300, 6.5400]),
-      MapWay(id: 2, kind: MapWayKind.piste, name: 'Biolley', detail: 'easy', coords: [45.3300, 6.5400, 45.3250, 6.5430]),
-      MapWay(id: 3, kind: MapWayKind.lift, name: 'Masse 1', detail: 'chair_lift', coords: [45.3250, 6.5500, 45.3400, 6.5500]),
-      MapWay(id: 4, kind: MapWayKind.piste, name: '', detail: 'advanced', coords: [45.3400, 6.5300, 45.3300, 6.5300]),
-      MapWay(id: 5, kind: MapWayKind.piste, name: 'Combe', detail: '', coords: [45.3400, 6.5200, 45.3300, 6.5200]),
-      MapWay(id: 6, kind: MapWayKind.lift, name: '', detail: 'drag_lift', coords: [45.3300, 6.5250, 45.3400, 6.5250]),
+      Piste(id: 2, name: 'Biolley', difficulty: Difficulty.easy, coords: [45.3300, 6.5400, 45.3250, 6.5430]),
+      Lift(id: 3, name: 'Masse 1', type: LiftType.chairLift, coords: [45.3250, 6.5500, 45.3400, 6.5500]),
+      Piste(id: 4, name: '', difficulty: Difficulty.advanced, coords: [45.3400, 6.5300, 45.3300, 6.5300]),
+      Piste(id: 5, name: 'Combe', coords: [45.3400, 6.5200, 45.3300, 6.5200]),
+      Lift(id: 6, name: '', type: LiftType.dragLift, coords: [45.3300, 6.5250, 45.3400, 6.5250]),
     ]);
 
 /// [metres] east (positive) or west of longitude [lon] at this latitude.
@@ -34,7 +34,7 @@ void main() {
       expect(w.kind, WhereKind.lift);
       expect(w.name, 'Masse 1');
       expect(w.text, 'Masse 1');
-      expect(w.detail, 'chair_lift');
+      expect(w.way, isA<Lift>().having((l) => l.type, 'type', LiftType.chairLift));
       expect(w.difficulty, isNull);
       expect(w.colour, isNull);
       expect(w.distanceM, closeTo(20, 1));
@@ -57,7 +57,7 @@ void main() {
       expect(w.kind, WhereKind.piste);
       expect(w.isPiste, isTrue);
       expect(w.name, 'Jerusalem');
-      expect(w.difficulty, 'intermediate');
+      expect(w.difficulty, Difficulty.intermediate);
       expect(w.colour, 'red');
       expect(w.text, 'Jerusalem (red)');
       expect(w.distanceM, closeTo(15, 1));
@@ -121,14 +121,15 @@ void main() {
     });
 
     test('piste colours', () {
-      expect(pisteColourWord('novice'), 'green');
-      expect(pisteColourWord('easy'), 'blue');
-      expect(pisteColourWord('intermediate'), 'red');
-      expect(pisteColourWord('advanced'), 'black');
-      expect(pisteColourWord('expert'), 'expert');
-      expect(pisteColourWord('freeride'), 'freeride');
-      expect(pisteColourWord(''), isNull);
-      expect(pisteColourWord('chair_lift'), isNull);
+      String? word(String osm) => Difficulty.parse(osm)?.colourWord;
+      expect(word('novice'), 'green');
+      expect(word('easy'), 'blue');
+      expect(word('intermediate'), 'red');
+      expect(word('advanced'), 'black');
+      expect(word('expert'), 'expert');
+      expect(word('freeride'), 'freeride');
+      expect(word(''), isNull);
+      expect(word('chair_lift'), isNull);
     });
 
     test('distance to a way follows its bends', () {

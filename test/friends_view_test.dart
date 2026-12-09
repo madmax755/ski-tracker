@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
+import 'package:skitracker/core/map_way.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/ui/friends/friend_map_layers.dart';
 import 'package:skitracker/core/format.dart' as format;
@@ -176,7 +177,7 @@ void main() {
     test('a lift is met at the end nearer to me', () {
       final roc = namedPlaces(index, me: const MyPosition(myLat, myLon)).firstWhere((p) => p.name == 'Roc 1');
       expect(roc.lat, closeTo(45.3240, 1e-6));
-      expect(roc.detail, isNotEmpty);
+      expect(roc.way, isA<Lift>());
     });
 
     test('alphabetical without a position', () {

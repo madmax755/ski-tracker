@@ -1,4 +1,3 @@
-import 'distance.dart';
 import 'package:flutter/painting.dart';
 
 import '../../core/format.dart';
@@ -8,6 +7,7 @@ import '../../core/friends/whereabouts.dart';
 import '../../core/motion_classifier.dart';
 import '../../core/pistes.dart';
 import '../theme.dart';
+import 'distance.dart';
 
 /// What the friends list, the detail sheet and the map markers all need to
 /// know about one member, worked out once.

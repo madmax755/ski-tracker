@@ -1,4 +1,3 @@
-import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -8,6 +7,7 @@ import '../../core/motion_classifier.dart' show Activity;
 import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'distance.dart';
 import 'friend_view.dart';
 import 'kit.dart';
 import 'meetup_arrivals.dart';

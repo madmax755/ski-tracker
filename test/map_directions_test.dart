@@ -143,7 +143,7 @@ void main() {
 
     testWidgets('a piste drawn as an area offers no way there', (tester) async {
       await makeApp(tester);
-      const bowl = MapWay(id: 1, kind: MapWayKind.piste, name: 'Bowl', detail: 'easy', coords: [
+      const bowl = Piste(id: 1, name: 'Bowl', difficulty: Difficulty.easy, coords: [
         45.3, 6.5, 45.31, 6.5, 45.31, 6.51, 45.3, 6.5, //
       ]);
       expect(bowl.isArea, isTrue);
@@ -230,7 +230,7 @@ void main() {
       await makeApp(tester);
       final dirs = await overviewToPleinSud(tester);
       expect(dirs.easiest, isNotNull, reason: 'the fastest way has a red, the easiest only blues');
-      expect(dirs.fastest!.hardest, 'intermediate');
+      expect(dirs.fastest!.hardest, Difficulty.intermediate);
       expect(dirs.easiest!.hardestRank, lessThan(dirs.fastest!.hardestRank));
       expect(find.text('Fastest'), findsOneWidget);
       await tester.tap(find.text('Easiest'));

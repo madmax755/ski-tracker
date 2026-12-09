@@ -660,8 +660,8 @@ void main() {
       final top = k.here;
       k.straight(alongM: 1500, gainM: -135, speed: 4.5, bearing: 200);
       ways = [
-        liftLine('Valley gondola', 'gondola', [k.here, top]),
-        liftLine('', 'chair_lift', [towards(top, 90, 3000), towards(top, 90, 4000)]),
+        liftLine('Valley gondola', LiftType.gondola, [k.here, top]),
+        liftLine('', LiftType.chairLift, [towards(top, 90, 3000), towards(top, 90, 4000)]),
       ];
       k.walk(40, bearing: 90);
       k.stand(90);
@@ -831,7 +831,7 @@ void main() {
       final bottom = k.here;
       k.straight(alongM: 1200, gainM: 400, speed: 5, bearing: 200);
       topMs = k.timeMs;
-      ways = [liftLine('Plan des Mains', 'chair_lift', [bottom, k.here])];
+      ways = [liftLine('Plan des Mains', LiftType.chairLift, [bottom, k.here])];
       ride = k.points;
       liftLines = () async => LiftLines(ways);
       // Sea level already: the recorded altitude is the sketch's.

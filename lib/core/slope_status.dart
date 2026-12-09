@@ -475,7 +475,10 @@ class SlopeBoard {
     final here = [for (final e in found) if (e.area == area) e];
     if (here.length == 1) return here.first;
     // Same name twice in one area: tell them apart by what they are.
-    final want = lift ? _liftKind(way.detail) : _colour(way.detail);
+    final want = switch (way) {
+      Lift(:final type) => _liftKind(type.osm),
+      Piste(:final difficulty) => _colour(difficulty?.osm ?? ''),
+    };
     String kindOf(SlopeStatus e) => lift ? _liftKind(e.detail) : _colour(e.detail);
     final same = [for (final e in here) if (want.isNotEmpty && kindOf(e) == want) e];
     if (same.length == 1) return same.first;

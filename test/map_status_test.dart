@@ -104,9 +104,9 @@ void main() {
       }
       // Colours add up to no more than the pistes whose colour is known.
       final colours = v.pistesByColour;
-      expect(colours.map((c) => c.difficulty), ['novice', 'easy', 'intermediate', 'advanced']);
+      expect(colours.map((c) => c.difficulty), [Difficulty.novice, Difficulty.easy, Difficulty.intermediate, Difficulty.advanced]);
       expect(colours.fold<int>(0, (a, c) => a + c.open), lessThanOrEqualTo(v.pistesOpen));
-      expect(colours.firstWhere((c) => c.difficulty == 'advanced').open, 1);
+      expect(colours.firstWhere((c) => c.difficulty == Difficulty.advanced).open, 1);
       // Another valley's numbers are not this one's.
       expect(ValleyBoard(board, 'val-thorens', 900).isEmpty, isTrue);
     });

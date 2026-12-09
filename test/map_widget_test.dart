@@ -241,9 +241,9 @@ void main() {
       final camera = controller.camera;
       final mapTopLeft = tester.getTopLeft(find.byType(SkiMap));
       // The longest named lift on screen: its middle is far from anything else's label.
-      MapWay? lift;
+      Lift? lift;
       Offset? where;
-      for (final w in s.app.pistes.index!.ways.where((w) => w.kind == MapWayKind.lift && w.name.isNotEmpty)) {
+      for (final w in s.app.pistes.index!.ways.whereType<Lift>().where((w) => w.name.isNotEmpty)) {
         final mid = (w.pointCount ~/ 2) * 2;
         // Halfway along the middle stretch.
         final lat = (w.coords[mid] + w.coords[mid - 2]) / 2, lon = (w.coords[mid + 1] + w.coords[mid - 1]) / 2;
@@ -261,7 +261,7 @@ void main() {
       expect(find.descendant(of: find.byType(MapInfoCard), matching: find.text(lift!.name)), findsOneWidget);
       // What it is and how long, along the ground.
       final card = tester.widget<MapInfoCard>(find.byType(MapInfoCard));
-      expect(card.kind, liftTypeName(lift.detail));
+      expect(card.kind, lift.type.label);
       expect(card.facts.join(' · '), 'Length ${formatDistance(wayLengthM(lift))} $distanceUnit');
       expect(wayLengthM(lift), greaterThan(100));
       expect(mapTaps, 1);

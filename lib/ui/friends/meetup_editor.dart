@@ -1,15 +1,15 @@
-import '../../core/motion_classifier.dart';
-import 'distance.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/friends/models.dart';
 import '../../core/friends/whereabouts.dart';
-import '../../core/pistes.dart' show liftTypeName;
+import '../../core/motion_classifier.dart';
+import '../../core/map_way.dart';
 import '../../services/app.dart';
 import '../ski_map.dart' show fallbackMapCenter;
 import '../theme.dart';
 import '../widgets.dart';
+import 'distance.dart';
 import 'friend_view.dart';
 import 'kit.dart';
 import 'map_point_picker.dart';
@@ -122,7 +122,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
           lat: point.lat,
           lon: point.lon,
           name: picked.name,
-          how: picked.isLift ? liftTypeName(picked.detail) : 'Piste',
+          how: switch (picked.way) { Lift(:final type) => type.label, Piste() => 'Piste' },
         )));
   }
 

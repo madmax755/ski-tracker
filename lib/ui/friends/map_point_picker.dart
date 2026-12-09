@@ -1,17 +1,17 @@
 import 'dart:async';
 
-import '../../core/motion_classifier.dart';
-import 'distance.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/friends/models.dart';
 import '../../core/friends/whereabouts.dart';
+import '../../core/motion_classifier.dart';
 import '../../services/app.dart';
 import '../ski_map.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'distance.dart';
 import 'friend_map_layers.dart';
 import 'friend_view.dart';
 

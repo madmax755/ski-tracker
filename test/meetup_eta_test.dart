@@ -13,8 +13,8 @@ import 'package:skitracker/ui/theme.dart';
 import 'shots/friends_fixture.dart';
 import 'support/piste_fixture.dart';
 
-const _roc = MapWay(id: 1, kind: MapWayKind.lift, name: 'Roc 1', detail: 'gondola', coords: [0, 0, 0.01, 0.01]);
-const _biolley = MapWay(id: 2, kind: MapWayKind.piste, name: 'Biolley', detail: 'easy', coords: [0.01, 0.01, 0, 0.02]);
+const _roc = Lift(id: 1, name: 'Roc 1', type: LiftType.gondola, coords: [0, 0, 0.01, 0.01]);
+const _biolley = Piste(id: 2, name: 'Biolley', difficulty: Difficulty.easy, coords: [0.01, 0.01, 0, 0.02]);
 
 /// 25 minutes: the gondola up, then a blue.
 SkiRoute route({double seconds = 1500, List<LateLift> late = const []}) => SkiRoute(

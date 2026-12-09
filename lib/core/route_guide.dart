@@ -30,8 +30,9 @@ class RouteStep {
   /// The piste's or lift's name; '' when the map has none.
   final String name;
 
-  /// The piste's difficulty or the lift's type; '' for a walk.
-  final String detail;
+  /// The piste (the hardest of them, when it is several stretches) or the
+  /// lift; null for a walk.
+  final MapWay? way;
   final double seconds;
 
   /// Of [seconds], the wait to board (a lift; zero elsewhere).
@@ -47,7 +48,7 @@ class RouteStep {
   const RouteStep({
     required this.kind,
     required this.name,
-    required this.detail,
+    required this.way,
     required this.seconds,
     required this.lengthM,
     required this.path,
@@ -56,6 +57,14 @@ class RouteStep {
   });
 
   bool get isLift => kind.isLift;
+
+  /// The piste's difficulty; null for a lift or a walk, or when the map
+  /// does not say.
+  Difficulty? get difficulty => switch (way) { Piste(:final difficulty) => difficulty, _ => null };
+
+  /// The lift's type; null for a piste or a walk.
+  LiftType? get liftType => switch (way) { Lift(:final type) => type, _ => null };
+
   double get moveS => math.max(0, seconds - waitS);
 }
 
@@ -67,10 +76,11 @@ List<double> _joinPaths(List<double> a, List<double> b) {
   return [...a, ...b];
 }
 
-RouteStep _merge(RouteStep a, RouteStep b, {LegKind? kind, String? name, String? detail}) => RouteStep(
-  kind: kind ?? a.kind,
-  name: name ?? a.name,
-  detail: detail ?? a.detail,
+/// [a] and [b] as one step: a step like [a], or like the one given.
+RouteStep _merge(RouteStep a, RouteStep b, {RouteStep? like, String? name}) => RouteStep(
+  kind: (like ?? a).kind,
+  name: name ?? (like ?? a).name,
+  way: (like ?? a).way,
   seconds: a.seconds + b.seconds,
   waitS: a.waitS + b.waitS,
   lengthM: a.lengthM + b.lengthM,
@@ -86,23 +96,21 @@ bool _connector(RouteStep s) => switch (s.kind) {
   _ => false,
 };
 
-String _harder(String a, String b) => difficultyRank(b) > difficultyRank(a) ? b : a;
-
 /// [route]'s legs as steps, in order.
 List<RouteStep> buildSteps(SkiRoute route) {
   final raw = <RouteStep>[];
   for (final l in route.legs) {
     final w = l.way;
     var wait = 0.0;
-    if (w != null && l.kind.isLift) {
+    if (w is Lift) {
       // Riding already (the start was on the lift): no wait.
-      wait = (l.seconds - l.lengthM / liftSpeedOf(w)).clamp(0.0, liftBoardS(w.detail) + rideDownExtraS);
+      wait = (l.seconds - l.lengthM / liftSpeedOf(w)).clamp(0.0, liftBoardS(w.type) + rideDownExtraS);
     }
     raw.add(
       RouteStep(
         kind: l.kind,
         name: w?.name.trim() ?? '',
-        detail: w?.detail ?? '',
+        way: w,
         seconds: l.seconds,
         waitS: wait,
         lengthM: l.lengthM,
@@ -122,7 +130,7 @@ List<RouteStep> buildSteps(SkiRoute route) {
       pending = pending == null ? s : _merge(pending, s);
       continue;
     }
-    real.add(pending == null ? s : _merge(pending, s, kind: s.kind, name: s.name, detail: s.detail));
+    real.add(pending == null ? s : _merge(pending, s, like: s));
     pending = null;
   }
   if (pending != null) {
@@ -145,8 +153,8 @@ List<RouteStep> buildSteps(SkiRoute route) {
       out[out.length - 1] = _merge(
         prev,
         s,
+        like: difficultyRank(s.difficulty) > difficultyRank(prev.difficulty) ? s : prev,
         name: prev.name.isNotEmpty ? prev.name : s.name,
-        detail: _harder(prev.detail, s.detail),
       );
     } else if (prev != null && prev.kind == LegKind.walk && s.kind == LegKind.walk) {
       out[out.length - 1] = _merge(prev, s);
@@ -217,30 +225,23 @@ class PlannedRoute {
 
   double stepEndM(int i) => i + 1 < stepStartM.length ? stepStartM[i + 1] : lengthM;
 
-  /// The hardest piste on the way (an OSM difficulty), '' with none.
-  String get hardest {
-    var h = '';
-    for (final s in steps) {
-      if (s.kind == LegKind.piste && (h.isEmpty || difficultyRank(s.detail) > difficultyRank(h))) h = s.detail;
-    }
-    return h;
-  }
+  /// The hardest piste on the way; null with none of a known difficulty.
+  Difficulty? get hardest => steps.fold(null, (h, s) => harderOf(h, s.difficulty));
 
-  int get hardestRank => hardest.isEmpty ? 0 : difficultyRank(hardest);
+  int get hardestRank => difficultyRank(hardest);
 
   /// Metres of red and harder, the black and expert ones counted twice.
   double get hardMetres {
     var m = 0.0;
     for (final s in steps) {
-      if (s.kind != LegKind.piste) continue;
-      final r = difficultyRank(s.detail);
+      final r = difficultyRank(s.difficulty);
       if (r >= 3) m += s.lengthM * (r >= 4 ? 2 : 1);
     }
     return m;
   }
 
-  bool get hasBlack => steps.any((s) => s.kind == LegKind.piste && difficultyRank(s.detail) == 4);
-  bool get hasExpert => steps.any((s) => s.kind == LegKind.piste && difficultyRank(s.detail) >= 5);
+  bool get hasBlack => steps.any((s) => s.difficulty == Difficulty.advanced);
+  bool get hasExpert => steps.any((s) => difficultyRank(s.difficulty) >= 5);
 
   Set<int> get liftIds => {
     for (final s in steps)

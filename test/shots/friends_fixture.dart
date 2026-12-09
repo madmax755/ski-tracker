@@ -153,20 +153,20 @@ class FakeFriendServer implements FriendsApiV2 {
 /// A corner of Les Menuires, roughly: enough named lifts and pistes for
 /// "where is everyone" to have something to say.
 PisteIndex resortIndex() => PisteIndex(const [
-      MapWay(id: 1, kind: MapWayKind.piste, name: 'Les 4 Vents', detail: 'intermediate',
+      Piste(id: 1, name: 'Les 4 Vents', difficulty: Difficulty.intermediate,
           coords: [45.3290, 6.5480, 45.3240, 6.5430, 45.3200, 6.5400, 45.3160, 6.5385]),
-      MapWay(id: 2, kind: MapWayKind.piste, name: 'Jerusalem', detail: 'intermediate',
+      Piste(id: 2, name: 'Jerusalem', difficulty: Difficulty.intermediate,
           coords: [45.3230, 6.5330, 45.3215, 6.5365, 45.3195, 6.5395]),
-      MapWay(id: 3, kind: MapWayKind.piste, name: 'Boulevard Cumin', detail: 'easy',
+      Piste(id: 3, name: 'Boulevard Cumin', difficulty: Difficulty.easy,
           coords: [45.3270, 6.5560, 45.3225, 6.5520, 45.3180, 6.5470]),
-      MapWay(id: 4, kind: MapWayKind.piste, name: 'Léo Lacroix', detail: 'advanced',
+      Piste(id: 4, name: 'Léo Lacroix', difficulty: Difficulty.advanced,
           coords: [45.3110, 6.5180, 45.3140, 6.5250, 45.3165, 6.5330]),
-      MapWay(id: 5, kind: MapWayKind.piste, name: 'La Violette', detail: 'novice',
+      Piste(id: 5, name: 'La Violette', difficulty: Difficulty.novice,
           coords: [45.3255, 6.5395, 45.3240, 6.5380, 45.3225, 6.5372]),
-      MapWay(id: 10, kind: MapWayKind.lift, name: 'Masse 1', detail: 'gondola', coords: [45.3170, 6.5340, 45.3090, 6.5210]),
-      MapWay(id: 11, kind: MapWayKind.lift, name: 'Roc 1', detail: 'gondola', coords: [45.3240, 6.5390, 45.3320, 6.5560]),
-      MapWay(id: 12, kind: MapWayKind.lift, name: 'Doron', detail: 'chair_lift', coords: [45.3150, 6.5390, 45.3105, 6.5460]),
-      MapWay(id: 13, kind: MapWayKind.lift, name: 'Télésiège des Granges', detail: 'chair_lift',
+      Lift(id: 10, name: 'Masse 1', type: LiftType.gondola, coords: [45.3170, 6.5340, 45.3090, 6.5210]),
+      Lift(id: 11, name: 'Roc 1', type: LiftType.gondola, coords: [45.3240, 6.5390, 45.3320, 6.5560]),
+      Lift(id: 12, name: 'Doron', type: LiftType.chairLift, coords: [45.3150, 6.5390, 45.3105, 6.5460]),
+      Lift(id: 13, name: 'Télésiège des Granges', type: LiftType.chairLift,
           coords: [45.3285, 6.5290, 45.3340, 6.5230]),
     ]);
 

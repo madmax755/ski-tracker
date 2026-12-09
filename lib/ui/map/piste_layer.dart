@@ -230,7 +230,7 @@ class PistePainter extends CustomPainter {
     for (int rank = 0; rank < 6; rank++) {
       final path = areas[rank];
       if (path == null) continue;
-      canvas.drawPath(path, fill..color = f(_rankColor(rank), palette.dark ? 0.30 : 0.26));
+      canvas.drawPath(path, fill..color = f(palette.pisteOfRank(rank), palette.dark ? 0.30 : 0.26));
     }
 
     final casingWidth = width + (zoom < 12 ? 1.2 : 2.2);
@@ -250,7 +250,7 @@ class PistePainter extends CustomPainter {
             path,
             stroke
               ..strokeWidth = width
-              ..color = f(rank == 4 && palette.dark ? palette.advancedCasing : _rankColor(rank), 0.5));
+              ..color = f(rank == 4 && palette.dark ? palette.advancedCasing : palette.pisteOfRank(rank), 0.5));
       }
       canvas.drawPath(
           closedBars,
@@ -271,7 +271,7 @@ class PistePainter extends CustomPainter {
           path,
           stroke
             ..strokeWidth = rank == 5 ? width * 0.8 : width
-            ..color = f(_rankColor(rank), rank == 5 ? 0.9 : 1));
+            ..color = f(palette.pisteOfRank(rank), rank == 5 ? 0.9 : 1));
     }
     if (lines[4] != null) {
       canvas.drawPath(
@@ -334,15 +334,6 @@ class PistePainter extends CustomPainter {
       }
     }
   }
-
-  Color _rankColor(int rank) => switch (rank) {
-        1 => palette.novice,
-        2 => palette.easy,
-        3 => palette.intermediate,
-        4 => palette.advanced,
-        5 => palette.expert,
-        _ => palette.unknown,
-      };
 
   static double _stationRadius(double zoom) => (1.6 + (zoom - 12.5) * 0.75).clamp(1.6, 4.6);
 
@@ -504,7 +495,7 @@ class PisteLabelPainter extends CustomPainter {
       final reach = l.width / 2 + 8;
       if (x < -reach || y < -reach || x > size.width + reach || y > size.height + reach) continue;
       final lift = l.way.isLift;
-      final colour = lift ? palette.liftLabel : palette.pisteLabel(l.way.way.detail);
+      final colour = lift ? palette.liftLabel : palette.pisteLabel(l.way.difficulty);
       final text = _LabelText.of(
         l.text,
         lift,

@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart' show formatMetres;
-import '../../core/friends/whereabouts.dart' show pisteColourWord;
 import '../../core/pistes.dart';
 import '../../core/route_guide.dart';
 import '../friends/distance.dart';
@@ -19,19 +18,22 @@ String aboutTime(double seconds) => 'about ${etaText(seconds)}';
 String joinParts(Iterable<String> parts) => [for (final p in parts) p.replaceAll(' ', '\u00A0')].join('\u00A0· ');
 
 /// "red", "black", "" (unknown).
-String colourOf(RouteStep s) => s.kind == LegKind.piste ? pisteColourWord(s.detail) ?? '' : '';
+String colourOf(RouteStep s) => s.difficulty?.colourWord ?? '';
 
 /// "Roc 1 gondola", "the chairlift".
 String _lift(RouteStep s) {
-  final type = liftTypeName(s.detail).toLowerCase();
+  final type = _liftLabel(s).toLowerCase();
   return s.name.isEmpty ? 'the $type' : '${s.name} $type';
 }
+
+/// "Gondola", "Chairlift"; "Lift" for one of no known kind.
+String _liftLabel(RouteStep s) => (s.liftType ?? LiftType.other).label;
 
 /// The step's name as listed: "Roc 1 gondola", "Jerusalem", "Blue piste",
 /// "Walk 80 m".
 String stepTitle(RouteStep s) => switch (s.kind) {
   LegKind.lift || LegKind.liftDown =>
-    s.name.isEmpty ? _cap(liftTypeName(s.detail)) : '${s.name} ${liftTypeName(s.detail).toLowerCase()}',
+    s.name.isEmpty ? _cap(_liftLabel(s)) : '${s.name} ${_liftLabel(s).toLowerCase()}',
   LegKind.piste => s.name.isNotEmpty ? s.name : (colourOf(s).isEmpty ? 'Piste' : '${_cap(colourOf(s))} piste'),
   LegKind.walk => 'Walk ${friendDistance(_roundWalk(s.lengthM))}',
 };
@@ -69,15 +71,15 @@ double _roundWalk(double m) => m < 100 ? (m / 10).round() * 10.0 : (m / 50).roun
 String _cap(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
 IconData stepIcon(RouteStep s) => switch (s.kind) {
-  LegKind.lift || LegKind.liftDown => liftIcon(s.detail),
+  LegKind.lift || LegKind.liftDown => liftIcon(s.liftType ?? LiftType.other),
   LegKind.piste => Icons.downhill_skiing,
   LegKind.walk => Icons.directions_walk_rounded,
 };
 
 /// A lift by how it carries people: a cabin, a chair, a drag; a funicular.
-IconData liftIcon(String aerialway) => aerialway == 'funicular'
+IconData liftIcon(LiftType type) => type == LiftType.funicular
     ? Icons.directions_railway_rounded
-    : switch (liftClass(aerialway)) {
+    : switch (type.liftClass) {
         LiftClass.cabin => AppIcons.lift,
         LiftClass.chair => Icons.chair_alt_rounded,
         // Not the six-dot "drag" handle: that means "reorder" everywhere.
@@ -126,16 +128,12 @@ String _lower(String s) => s.isEmpty ? s : '${s[0].toLowerCase()}${s.substring(1
 
 Color stepColor(RouteStep s) => switch (s.kind) {
   LegKind.lift || LegKind.liftDown => AppColors.lift,
-  LegKind.piste => s.detail.isEmpty ? AppColors.skiing : difficultyColor(s.detail),
+  LegKind.piste => s.difficulty == null ? AppColors.skiing : difficultyColor(s.difficulty),
   LegKind.walk => AppColors.textDim,
 };
 
 /// The hardest colour on the way in a word ("red"), '' with no piste.
-String hardestWord(PlannedRoute r) {
-  final h = r.hardest;
-  if (h.isEmpty) return '';
-  return pisteColourWord(h) ?? '';
-}
+String hardestWord(PlannedRoute r) => r.hardest?.colourWord ?? '';
 
 /// What to know before setting off, most serious first.
 List<String> routeWarnings(PlannedRoute r, {bool blackUnavoidable = false}) {
@@ -145,7 +143,7 @@ List<String> routeWarnings(PlannedRoute r, {bool blackUnavoidable = false}) {
     out.add('$name closes at ${l.closes}, before you would reach it');
   }
   if (blackUnavoidable) out.add('No way there without a black piste');
-  final black = r.steps.where((s) => s.kind == LegKind.piste && difficultyRank(s.detail) == 4).toList();
+  final black = r.steps.where((s) => s.difficulty == Difficulty.advanced).toList();
   if (black.isNotEmpty && !blackUnavoidable) {
     final named = black.firstWhere((s) => s.name.isNotEmpty, orElse: () => black.first);
     out.add(named.name.isEmpty ? 'Includes a black piste' : 'Includes a black piste: ${named.name}');

@@ -20,26 +20,24 @@ enum WhereKind {
 class Whereabouts {
   final WhereKind kind;
 
-  /// Name of the lift or piste ("Masse 1", "Jerusalem").
-  final String name;
-
-  /// For a piste its OSM difficulty (novice, easy, intermediate, advanced,
-  /// expert, freeride), for a lift its type (chair_lift, gondola, ...). May be
-  /// empty.
-  final String detail;
+  /// The lift or piste.
+  final MapWay way;
 
   /// Distance from the position to the lift or piste line, metres.
   final double distanceM;
 
-  const Whereabouts({required this.kind, required this.name, this.detail = '', this.distanceM = 0});
+  const Whereabouts({required this.kind, required this.way, this.distanceM = 0});
+
+  /// "Masse 1", "Jerusalem".
+  String get name => way.name;
 
   bool get isPiste => kind == WhereKind.piste;
 
   /// The piste's difficulty, or null for a lift or when the map does not say.
-  String? get difficulty => isPiste && detail.isNotEmpty ? detail : null;
+  Difficulty? get difficulty => switch (way) { Piste(:final difficulty) => difficulty, Lift() => null };
 
   /// The piste's colour as people say it ("blue"), or null.
-  String? get colour => isPiste ? pisteColourWord(detail) : null;
+  String? get colour => difficulty?.colourWord;
 
   /// The place by itself: "Masse 1", "Jerusalem (blue)".
   String get text {
@@ -59,18 +57,6 @@ class Whereabouts {
   @override
   String toString() => text;
 }
-
-/// Colour word for an OSM `piste:difficulty` as used in the Alps, or null when
-/// unknown.
-String? pisteColourWord(String difficulty) => switch (difficulty) {
-      'novice' => 'green',
-      'easy' => 'blue',
-      'intermediate' => 'red',
-      'advanced' => 'black',
-      'expert' || 'extreme' => 'expert',
-      'freeride' => 'freeride',
-      _ => null,
-    };
 
 /// Describe the position ([lat], [lon]) of somebody doing [activity] (null:
 /// not known):
@@ -94,7 +80,7 @@ Whereabouts? describeWhereabouts(
   Whereabouts? find(MapWayKind kind, double range, WhereKind as) {
     final way = index.nearest(lat, lon, kind, maxDistanceM: range);
     if (way == null) return null;
-    return Whereabouts(kind: as, name: way.name, detail: way.detail, distanceM: distanceToWay(lat, lon, way));
+    return Whereabouts(kind: as, way: way, distanceM: distanceToWay(lat, lon, way));
   }
 
   if (activity == Activity.lift) return find(MapWayKind.lift, liftRangeM, WhereKind.lift);

@@ -724,28 +724,28 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
   }
 
   Widget _wayCard(MapWay way, MapPalette palette) {
-    final lift = way.kind == MapWayKind.lift;
+    final lift = way is Lift;
     final service = App.instance.slopeStatus;
     final status = service.board.forWay(way);
     final ratings = App.instance.ratings;
     final mid = (way.pointCount ~/ 2) * 2;
     final lat = way.coords[mid], lon = way.coords[mid + 1];
-    final colour = difficultyName(way.detail);
     // "Red piste", "Chairlift": the title of a way without a name, under
     // the name of one with; then the length of the whole piste (all its
     // pieces) or lift, and the drop or climb where the stored relief knows it.
-    final kind = lift
-        ? liftTypeName(way.detail)
-        : way.detail == 'freeride'
-            ? 'Ski route (not groomed)'
-            : (colour.isEmpty ? 'Piste' : '$colour piste');
+    final kind = switch (way) {
+      Lift(:final type) => type.label,
+      Piste(difficulty: Difficulty.freeride) => 'Ski route (not groomed)',
+      Piste(difficulty: null) => 'Piste',
+      Piste(:final difficulty) => '${difficultyName(difficulty)} piste',
+    };
     final chain = _chainOf(way);
     final now = SlopeClock.minutes();
     final words = status == null ? null : slopeWording(status, now);
     // Old news is said to be old.
     final age = status == null ? 0 : SlopeClock.now().millisecondsSinceEpoch - status.checkedAt;
     return MapInfoCard(
-      color: lift ? AppColors.lift : difficultyColor(way.detail),
+      color: switch (way) { Lift() => AppColors.lift, Piste(:final difficulty) => difficultyColor(difficulty) },
       icon: lift ? AppIcons.lift : Icons.downhill_skiing,
       title: way.name.isEmpty ? kind : way.name,
       kind: way.name.isEmpty ? null : kind,

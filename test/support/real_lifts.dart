@@ -38,7 +38,7 @@ Ridden valleyGondolaUp(TrackSketch k, List<MapWay> ways) {
     k.straight(alongM: s.alongM - 12, gainM: s.gainM, speed: 4.9, bearing: s.bearing);
     k.straight(alongM: 6, gainM: 0, speed: i < 2 ? 0.25 : 1.5, bearing: s.bearing);
     stations.add(k.here);
-    ways.add(liftLine(s.name, 'gondola', [stations[i], stations[i + 1]]));
+    ways.add(liftLine(s.name, LiftType.gondola, [stations[i], stations[i + 1]]));
   }
   return Ridden('Olympe 1 · Olympe 2 · Olympe 3', start, k.timeMs, stations.first, stations.last);
 }
@@ -72,7 +72,7 @@ Ridden angleStationGondola(TrackSketch k, List<MapWay> ways) {
   k.straight(alongM: 514, gainM: 67, speed: 4.1, bearing: 196);
   k.straight(alongM: 164, gainM: 2, speed: 3.8, bearing: 196);
   k.straight(alongM: 64, gainM: 24, speed: 2.6, bearing: 196);
-  ways.add(liftLine('Jardin Alpin', 'gondola', [bottom, angle, k.here]));
+  ways.add(liftLine('Jardin Alpin', LiftType.gondola, [bottom, angle, k.here]));
   return Ridden('Jardin Alpin', start, k.timeMs, bottom, k.here);
 }
 
@@ -86,7 +86,7 @@ Ridden stoppedChair(TrackSketch k, List<MapWay> ways) {
   k.stand(190, every: 60);
   k.straight(alongM: 12, gainM: 0, speed: 0.24, bearing: 250);
   k.straight(alongM: 54, gainM: 0, speed: 1.1, bearing: 250);
-  ways.add(liftLine('Plan des Mains', 'chair_lift', [bottom, k.here]));
+  ways.add(liftLine('Plan des Mains', LiftType.chairLift, [bottom, k.here]));
   return Ridden('Plan des Mains', start, k.timeMs, bottom, k.here);
 }
 
@@ -99,7 +99,7 @@ Ridden slowChairWithFlatStart(TrackSketch k, List<MapWay> ways) {
   k.straight(alongM: 250, gainM: 88, speed: 1.68, bearing: 250);
   k.straight(alongM: 204, gainM: 19, speed: 1.68, bearing: 250);
   k.straight(alongM: 439, gainM: 140, speed: 1.68, bearing: 250);
-  ways.add(liftLine('Lärchenhanglift I', 'chair_lift', [bottom, k.here]));
+  ways.add(liftLine('Lärchenhanglift I', LiftType.chairLift, [bottom, k.here]));
   return Ridden('Lärchenhanglift I', start, k.timeMs, bottom, k.here);
 }
 
@@ -111,7 +111,7 @@ Ridden secondChair(TrackSketch k, List<MapWay> ways) {
   final bottom = k.here;
   final start = k.timeMs;
   k.straight(alongM: 1366, gainM: 476, speed: 1.68, bearing: 265);
-  ways.add(liftLine('Lärchenhanglift II', 'chair_lift', [bottom, k.here]));
+  ways.add(liftLine('Lärchenhanglift II', LiftType.chairLift, [bottom, k.here]));
   return Ridden('Lärchenhanglift II', start, k.timeMs, bottom, k.here);
 }
 
@@ -122,7 +122,7 @@ Ridden thirdChair(TrackSketch k, List<MapWay> ways) {
   final bottom = k.here;
   final start = k.timeMs;
   k.straight(alongM: 1137, gainM: 311, speed: 3.6, bearing: 240);
-  ways.add(liftLine('Zirmbahn', 'chair_lift', [bottom, k.here]));
+  ways.add(liftLine('Zirmbahn', LiftType.chairLift, [bottom, k.here]));
   return Ridden('Zirmbahn', start, k.timeMs, bottom, k.here);
 }
 
@@ -135,7 +135,7 @@ Ridden tBarWithFlatEnds(TrackSketch k, List<MapWay> ways) {
   k.straight(alongM: 343, gainM: 19, speed: 2.4, bearing: 170);
   k.straight(alongM: 561, gainM: 188, speed: 2.3, bearing: 170);
   k.straight(alongM: 103, gainM: 0, speed: 2.0, bearing: 170);
-  ways.add(liftLine('Olperer 2', 't-bar', [bottom, k.here]));
+  ways.add(liftLine('Olperer 2', LiftType.tBar, [bottom, k.here]));
   return Ridden('Olperer 2', start, k.timeMs, bottom, k.here);
 }
 
@@ -146,7 +146,7 @@ Ridden shortPlatter(TrackSketch k, List<MapWay> ways) {
   final start = k.timeMs;
   k.straight(alongM: 180, gainM: 3, speed: 2.2, bearing: 300);
   k.straight(alongM: 25, gainM: 11, speed: 2.2, bearing: 300);
-  ways.add(liftLine('Koglmooslift', 'platter', [bottom, k.here]));
+  ways.add(liftLine('Koglmooslift', LiftType.platter, [bottom, k.here]));
   return Ridden('Koglmooslift', start, k.timeMs, bottom, k.here);
 }
 
@@ -155,7 +155,7 @@ Ridden ropeTow(TrackSketch k, List<MapWay> ways) {
   final bottom = k.here;
   final start = k.timeMs;
   k.straight(alongM: 169, gainM: 20, speed: 1.5, bearing: 20);
-  ways.add(liftLine('Mughels', 'rope_tow', [bottom, k.here]));
+  ways.add(liftLine('Mughels', LiftType.ropeTow, [bottom, k.here]));
   return Ridden('Mughels', start, k.timeMs, bottom, k.here);
 }
 
@@ -166,7 +166,7 @@ Ridden flatPlatter(TrackSketch k, List<MapWay> ways) {
   final start = k.timeMs;
   k.straight(alongM: 550, gainM: -15, speed: 2.3, bearing: 75);
   k.straight(alongM: 175, gainM: 5, speed: 2.3, bearing: 75);
-  ways.add(liftLine('Schwarzwasserlift', 'platter', [bottom, k.here]));
+  ways.add(liftLine('Schwarzwasserlift', LiftType.platter, [bottom, k.here]));
   return Ridden('Schwarzwasserlift', start, k.timeMs, bottom, k.here);
 }
 
@@ -175,7 +175,7 @@ Ridden flatRopeTow(TrackSketch k, List<MapWay> ways) {
   final bottom = k.here;
   final start = k.timeMs;
   k.straight(alongM: 154, gainM: -1, speed: 1.6, bearing: 110);
-  ways.add(liftLine('Fontany', 'rope_tow', [bottom, k.here]));
+  ways.add(liftLine('Fontany', LiftType.ropeTow, [bottom, k.here]));
   return Ridden('Fontany', start, k.timeMs, bottom, k.here);
 }
 

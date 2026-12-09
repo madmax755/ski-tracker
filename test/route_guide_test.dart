@@ -15,11 +15,11 @@ List<double> line(List<(double, double)> pts) => [
       for (final (e, n) in pts) ...[at(e, n).$1, at(e, n).$2]
     ];
 
-MapWay piste(int id, String name, List<(double, double)> pts, {String difficulty = 'easy'}) =>
-    MapWay(id: id, kind: MapWayKind.piste, name: name, detail: difficulty, coords: line(pts));
+MapWay piste(int id, String name, List<(double, double)> pts, {Difficulty? difficulty = Difficulty.easy}) =>
+    Piste(id: id, name: name, difficulty: difficulty, coords: line(pts));
 
-MapWay lift(int id, String name, List<(double, double)> pts, {String type = 'chair_lift'}) =>
-    MapWay(id: id, kind: MapWayKind.lift, name: name, detail: type, coords: line(pts));
+MapWay lift(int id, String name, List<(double, double)> pts, {LiftType type = LiftType.chairLift}) =>
+    Lift(id: id, name: name, type: type, coords: line(pts));
 
 SkiRoute? go(SkiGraph g, (double, double) from, (double, double) to,
     {RouteProfile profile = RouteProfile.fastest, bool onLift = false}) {
@@ -47,8 +47,8 @@ double metres((double, double) a, double lat, double lon) {
 /// A chairlift up the middle; from its top a straight black, a winding red
 /// and a long blue all come back down.
 final chair = lift(10, 'Middle', [(0, 0), (0, 2000)]);
-final black = piste(1, 'Wall', [(-20, 2000), (-20, 1000), (-20, 0)], difficulty: 'advanced');
-final red = piste(2, 'Zigzag', [(20, 2000), (700, 1000), (20, 0)], difficulty: 'intermediate');
+final black = piste(1, 'Wall', [(-20, 2000), (-20, 1000), (-20, 0)], difficulty: Difficulty.advanced);
+final red = piste(2, 'Zigzag', [(20, 2000), (700, 1000), (20, 0)], difficulty: Difficulty.intermediate);
 final blue = piste(3, 'Cruise', [(30, 2010), (1400, 1000), (30, 0)]);
 final mountain = [chair, black, red, blue];
 
@@ -75,7 +75,7 @@ void main() {
       final easy = go(g, top, foot, profile: const RouteProfile(easy: true))!;
       final skied = easy.legs.where((l) => l.kind == LegKind.piste).fold(0.0, (t, l) => t + l.seconds);
       final metres = easy.legs.where((l) => l.kind == LegKind.piste).fold(0.0, (m, l) => m + l.lengthM);
-      expect(skied, closeTo(metres / pisteSpeed('easy'), 1));
+      expect(skied, closeTo(metres / pisteSpeed(Difficulty.easy), 1));
       expect(easy.seconds, closeTo(easy.legs.fold(0.0, (t, l) => t + l.seconds), 0.01));
       // The fastest profile is the router as it always was.
       expect(go(g, top, foot, profile: RouteProfile.fastest)!.seconds, go(g, top, foot)!.seconds);
@@ -84,10 +84,10 @@ void main() {
     test('profiles compare by value', () {
       expect(const RouteProfile(easy: true), const RouteProfile(easy: true));
       expect(const RouteProfile(easy: true) == const RouteProfile(avoidBlack: true), isFalse);
-      expect(const RouteProfile(easy: true).pisteWeight('intermediate'), 2);
-      expect(const RouteProfile(avoidBlack: true).pisteWeight('advanced'), isNull);
-      expect(const RouteProfile(avoidBlack: true).pisteWeight('freeride'), isNull);
-      expect(RouteProfile.fastest.pisteWeight('expert'), 1);
+      expect(const RouteProfile(easy: true).pisteWeight(Difficulty.intermediate), 2);
+      expect(const RouteProfile(avoidBlack: true).pisteWeight(Difficulty.advanced), isNull);
+      expect(const RouteProfile(avoidBlack: true).pisteWeight(Difficulty.freeride), isNull);
+      expect(RouteProfile.fastest.pisteWeight(Difficulty.expert), 1);
     });
   });
 
@@ -119,7 +119,7 @@ void main() {
     });
 
     test('a cabin ridden down is drawn top to bottom', () {
-      final gondola = lift(20, 'Cabin', [(0, 0), (0, 1000), (0, 2000)], type: 'gondola');
+      final gondola = lift(20, 'Cabin', [(0, 0), (0, 1000), (0, 2000)], type: LiftType.gondola);
       final r = go(SkiGraph([gondola]), (0, 2000), (0, -20))!;
       final down = r.legs.firstWhere((l) => l.kind == LegKind.liftDown);
       expect(down.path, line([(0, 2000), (0, 1000), (0, 0)]));
@@ -135,7 +135,7 @@ void main() {
       expect(ride.lengthM, closeTo(1000, 2));
       final steps = buildSteps(r);
       expect(steps.first.waitS, 0);
-      expect(steps.first.seconds, closeTo(1000 / liftSpeed('chair_lift'), 1));
+      expect(steps.first.seconds, closeTo(1000 / liftSpeed(LiftType.chairLift), 1));
     });
   });
 
@@ -161,9 +161,9 @@ void main() {
       final l = lift(10, 'Up', [(0, 0), (0, 1000)]);
       final stub = piste(20, '', [(0, 1000), (0, 1040)]);
       final a = piste(21, 'Alpha', [(0, 1040), (0, 1840)]);
-      final plain = piste(22, '', [(0, 1840), (0, 2140)], difficulty: 'intermediate');
-      final b = piste(23, 'Beta', [(0, 2140), (0, 2640)], difficulty: 'intermediate');
-      final board = liftBoardS('chair_lift');
+      final plain = piste(22, '', [(0, 1840), (0, 2140)], difficulty: Difficulty.intermediate);
+      final b = piste(23, 'Beta', [(0, 2140), (0, 2640)], difficulty: Difficulty.intermediate);
+      final board = liftBoardS(LiftType.chairLift);
       final r = SkiRoute(1000, [
         leg(LegKind.walk, null, 25, 20),
         leg(LegKind.lift, l, board + 250, 1000),
@@ -181,7 +181,7 @@ void main() {
       expect(steps[0].moveS, closeTo(25 + 250, 0.01));
       expect(steps[1].lengthM, 40 + 800 + 300);
       // The unnamed red makes Alpha's stretch red.
-      expect(steps[1].detail, 'intermediate');
+      expect(steps[1].difficulty, Difficulty.intermediate);
       expect(steps[3].lengthM, 165);
       expect(steps.fold(0.0, (t, s) => t + s.seconds), closeTo(r.legs.fold(0.0, (t, l) => t + l.seconds), 0.01));
     });
@@ -200,9 +200,9 @@ void main() {
     test('says how hard it is, and when an easier one is worth offering', () {
       final fast = plan(g, (0, 2000), foot);
       final easy = plan(g, (0, 2000), foot, profile: const RouteProfile(easy: true));
-      expect(fast.hardest, 'advanced');
+      expect(fast.hardest, Difficulty.advanced);
       expect(fast.hasBlack, isTrue);
-      expect(easy.hardest, 'easy');
+      expect(easy.hardest, Difficulty.easy);
       expect(fast.easierBy(easy), isTrue);
       expect(fast.easierBy(fast), isFalse);
       expect(easy.easierBy(fast), isFalse);

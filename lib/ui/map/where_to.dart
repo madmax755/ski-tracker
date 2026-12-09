@@ -40,15 +40,20 @@ class WhereToPlace {
 
   /// "Gondola · bottom station", "Red piste", "Village", "Restaurant".
   final String kind;
-  final MapWayKind? wayKind;
-  final String detail;
+
+  /// The lift, or the piste in its colour; null for a village, a
+  /// restaurant, a hut.
+  final MapWay? way;
   final Destination destination;
 
   /// Metres from me to [destination]; null when my position is not known.
   final double? distanceM;
-  const WhereToPlace(this.name, this.kind, this.wayKind, this.detail, this.destination, this.distanceM);
+  const WhereToPlace(this.name, this.kind, this.way, this.destination, this.distanceM);
 
   bool get isTop => destination.kind == DestinationKind.liftTop;
+
+  /// A lift with cabins: its top station is a place of its own.
+  bool get isCabin => switch (way) { Lift(:final type) => type.liftClass == LiftClass.cabin, _ => false };
 }
 
 /// Every place of [index] by name, the [places] of the piste map (or, with
@@ -67,38 +72,29 @@ List<WhereToPlace> whereToPlaces(
   for (final p in namedPlaces(index, me: me)) {
     // A lift is gone to at its bottom, a piste at its top: the same as from
     // its card. The way of that name nearest the place found stands for it.
-    MapWay? way;
+    MapWay? nearest;
     var best = double.infinity;
     for (final w in index.ways) {
       if (w.kind != p.kind || w.name.trim() != p.name || w.pointCount < 2 || w.isArea) continue;
       final d = _near(w, p.lat, p.lon);
       if (d < best) {
         best = d;
-        way = w;
+        nearest = w;
       }
     }
-    if (way == null) continue;
-    final dest = destinationOf(way);
+    if (nearest == null) continue;
+    final dest = destinationOf(nearest);
     if (dest == null) continue;
-    if (p.isLift) {
-      final type = liftTypeName(p.detail);
-      out.add(WhereToPlace(p.name, '$type · bottom station', p.kind, p.detail, dest, from(dest)));
-      if (tops || liftClass(p.detail) == LiftClass.cabin) {
-        final top = destinationOf(way, top: true)!;
-        out.add(WhereToPlace(p.name, '$type · top station', p.kind, p.detail, top, from(top)));
-      }
-    } else {
-      final colour = difficultyName(p.detail);
-      out.add(
-        WhereToPlace(
-          p.name,
-          colour.isEmpty ? 'Piste · top' : '$colour piste · top',
-          p.kind,
-          p.detail,
-          dest,
-          from(dest),
-        ),
-      );
+    switch (p.way) {
+      case Lift(:final type):
+        out.add(WhereToPlace(p.name, '${type.label} · bottom station', p.way, dest, from(dest)));
+        if (tops || type.liftClass == LiftClass.cabin) {
+          final top = destinationOf(nearest, top: true)!;
+          out.add(WhereToPlace(p.name, '${type.label} · top station', p.way, top, from(top)));
+        }
+      case Piste(:final difficulty):
+        final colour = difficultyName(difficulty);
+        out.add(WhereToPlace(p.name, colour.isEmpty ? 'Piste · top' : '$colour piste · top', p.way, dest, from(dest)));
     }
   }
   final villages = places.any((p) => p.kind == PlaceKind.village);
@@ -109,13 +105,13 @@ List<WhereToPlace> whereToPlaces(
       PlaceKind.hut => ('Mountain hut', DestinationKind.hut),
     };
     final d = Destination(p.lat, p.lon, p.name, kind: dk);
-    out.add(WhereToPlace(p.name, kind, null, '', d, from(d)));
+    out.add(WhereToPlace(p.name, kind, null, d, from(d)));
   }
   if (!villages) {
     for (final v in threeValleysVillages) {
       if (covers != null && !covers(v.lat, v.lon)) continue;
       final d = Destination(v.lat, v.lon, v.name, kind: DestinationKind.village);
-      out.add(WhereToPlace(v.name, 'Village', null, '', d, from(d)));
+      out.add(WhereToPlace(v.name, 'Village', null, d, from(d)));
     }
   }
   if (me != null) {
@@ -226,7 +222,7 @@ class _WhereToScreenState extends State<WhereToScreen> {
     final typed = _query.text.trim().isNotEmpty;
     final results = typed
         ? searchWhereTo(_all, _query.text)
-        : _all.where((p) => !p.isTop || liftClass(p.detail) == LiftClass.cabin).toList();
+        : _all.where((p) => !p.isTop || p.isCabin).toList();
     final home = app.settings.home;
     final recents = [
       for (final r in app.settings.routeRecents)
@@ -347,15 +343,11 @@ class _WhereToScreenState extends State<WhereToScreen> {
     );
   }
 
-  Widget _leading(WhereToPlace p) {
-    if (p.wayKind == MapWayKind.lift) {
-      return Icon(liftIcon(p.detail), color: AppColors.lift);
-    }
-    if (p.wayKind == MapWayKind.piste) {
-      return DifficultyDot(p.detail, size: 14);
-    }
-    return Icon(_iconOf(p.destination), color: AppColors.textDim);
-  }
+  Widget _leading(WhereToPlace p) => switch (p.way) {
+        Lift(:final type) => Icon(liftIcon(type), color: AppColors.lift),
+        Piste(:final difficulty) => DifficultyDot(difficulty, size: 14),
+        null => Icon(_iconOf(p.destination), color: AppColors.textDim),
+      };
 }
 
 class _Label extends StatelessWidget {
