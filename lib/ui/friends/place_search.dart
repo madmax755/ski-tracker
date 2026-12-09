@@ -1,10 +1,9 @@
-import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/friends/whereabouts.dart';
 import '../../core/pistes.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'distance.dart';
 import 'friend_view.dart';
 import 'places.dart';
 
@@ -95,19 +94,19 @@ class _PlaceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = place;
-    final colour = pisteColourWord(p.detail);
-    final kind = p.isLift
-        ? liftTypeName(p.detail)
-        : colour == null
-            ? 'Piste'
-            : '${colour[0].toUpperCase()}${colour.substring(1)} piste';
+    final kind = switch (p.way) {
+      Lift(:final type) => type.label,
+      Piste(difficulty: null) => 'Piste',
+      Piste(:final difficulty?) => '${difficulty.colourWord[0].toUpperCase()}${difficulty.colourWord.substring(1)} piste',
+    };
     return ListRow(
       leading: SizedBox(
         width: 24,
         child: Center(
-          child: p.isLift
-              ? const Icon(AppIcons.lift, color: AppColors.lift)
-              : DifficultyDot(p.detail, size: 14),
+          child: switch (p.way) {
+            Lift() => const Icon(AppIcons.lift, color: AppColors.lift),
+            Piste(:final difficulty) => DifficultyDot(difficulty, size: 14),
+          },
         ),
       ),
       title: p.name,

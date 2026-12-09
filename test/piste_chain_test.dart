@@ -15,8 +15,8 @@ List<double> _line(List<(double, double)> pts) => [
 
 int _id = 1;
 
-MapWay _piste(List<(double, double)> pts, {String name = 'Bettex', String detail = 'easy', int? id}) =>
-    MapWay(id: id ?? _id++, kind: MapWayKind.piste, name: name, detail: detail, coords: _line(pts));
+MapWay _piste(List<(double, double)> pts, {String name = 'Bettex', Difficulty detail = Difficulty.easy, int? id}) =>
+    Piste(id: id ?? _id++, name: name, difficulty: detail, coords: _line(pts));
 
 List<int> _ids(PisteChain c) => [for (final p in c.pieces) p.way.id];
 
@@ -134,9 +134,9 @@ void main() {
     test('only pieces of the same piste: name, colour, kind', () {
       final a = _piste([(0, 1000), (0, 600)], name: 'Le Bettex');
       final sameName = _piste([(0, 600), (0, 300)], name: 'BETTEX');
-      final otherColour = _piste([(0, 300), (0, 0)], name: 'Bettex', detail: 'intermediate');
+      final otherColour = _piste([(0, 300), (0, 0)], name: 'Bettex', detail: Difficulty.intermediate);
       final otherName = _piste([(0, 1400), (0, 1000)], name: 'Gentianes');
-      final lift = MapWay(id: _id++, kind: MapWayKind.lift, name: 'Bettex', detail: 'chair_lift', coords: _line([(0, 0), (0, 1000)]));
+      final lift = Lift(id: _id++, name: 'Bettex', type: LiftType.chairLift, coords: _line([(0, 0), (0, 1000)]));
       final unnamed = _piste([(0, 300), (0, 0)], name: '');
       final all = [a, sameName, otherColour, otherName, lift, unnamed];
       expect(_ids(chainThrough(a, all)), [a.id, sameName.id]);
@@ -178,7 +178,7 @@ void main() {
 
     test('Bettex, cut into ten pieces, is 2.9 km from any of them', () {
       final chains = PisteChains.of(index);
-      final pieces = index.ways.where((w) => w.kind == MapWayKind.piste && w.name == 'Bettex' && w.detail == 'easy');
+      final pieces = index.ways.where((w) => w is Piste && w.name == 'Bettex' && w.difficulty == Difficulty.easy);
       final long = [for (final w in pieces) if (chains.chainFor(w).pieces.length > 1) w];
       expect(long.length, greaterThanOrEqualTo(9));
       for (final w in long) {

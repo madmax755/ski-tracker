@@ -223,8 +223,8 @@ void main() {
       final n = 1 << 12;
       double latAt(double py) => latFromMercatorY((p.tile.y + py / 256) / n);
       double lonAt(double px) => lonFromMercatorX((p.tile.x + px / 256) / n);
-      final way = MapWay(
-          id: 1, kind: MapWayKind.piste, name: 'Bettex', detail: 'easy', coords: [latAt(20), lonAt(30), latAt(80), lonAt(70)]);
+      final way = Piste(
+          id: 1, name: 'Bettex', difficulty: Difficulty.easy, coords: [latAt(20), lonAt(30), latAt(80), lonAt(70)]);
       final chain = chainThrough(way, [way]);
       final heights = TerrainHeights.of(store);
       expect(identical(TerrainHeights.of(store), heights), isTrue);
@@ -233,7 +233,7 @@ void main() {
       expect(await heights.verticalOf(chain), 160);
       expect(heights.knownVertical(chain), 160);
       // Ends in one place: no drop to give.
-      final loop = MapWay(id: 2, kind: MapWayKind.piste, name: 'Boucle', detail: 'easy', coords: [
+      final loop = Piste(id: 2, name: 'Boucle', difficulty: Difficulty.easy, coords: [
         latAt(20), lonAt(30), latAt(80), lonAt(70), latAt(20.01), lonAt(30.01), //
       ]);
       expect(await heights.verticalOf(chainThrough(loop, [loop])), isNull);
@@ -247,7 +247,7 @@ void main() {
       double latAt(double py) => latFromMercatorY((p.tile.y + py / 256) / n);
       double lonAt(double px) => lonFromMercatorX((p.tile.x + px / 256) / n);
       // Drawn uphill, 100 px south to north: the profile still starts at the top.
-      final way = MapWay(id: 4, kind: MapWayKind.piste, name: 'Bettex', detail: 'easy', coords: [
+      final way = Piste(id: 4, name: 'Bettex', difficulty: Difficulty.easy, coords: [
         latAt(120), lonAt(50), latAt(70), lonAt(50), latAt(20), lonAt(50), //
       ]);
       final heights = TerrainHeights(store);
@@ -265,12 +265,12 @@ void main() {
       }
       expect(identical(heights.knownProfile(chain), profile), isTrue);
 
-      final lift = MapWay(id: 5, kind: MapWayKind.lift, name: '', detail: 'chair_lift', coords: [latAt(20), lonAt(50), latAt(120), lonAt(50)]);
+      final lift = Lift(id: 5, name: '', type: LiftType.chairLift, coords: [latAt(20), lonAt(50), latAt(120), lonAt(50)]);
       final up = (await heights.profileOf(chainThrough(lift, [lift]), samples: 5))!;
       expect(up.heightM.last - up.heightM.first, closeTo(200, 1));
 
       // Mostly off the stored tiles: no profile, nothing made up.
-      final off = MapWay(id: 6, kind: MapWayKind.piste, name: 'Loin', detail: 'easy', coords: [lat, lon, lat - 0.2, lon]);
+      final off = Piste(id: 6, name: 'Loin', difficulty: Difficulty.easy, coords: [lat, lon, lat - 0.2, lon]);
       expect(await heights.profileOf(chainThrough(off, [off])), isNull);
       expect(store.fetches, 0);
     });
@@ -278,7 +278,7 @@ void main() {
     test('an end off the stored tiles leaves the drop unknown', () async {
       final p = terrainPixel(lat, lon, 12);
       storeTile(p.tile, tile);
-      final way = MapWay(id: 3, kind: MapWayKind.lift, name: '', detail: 'chair_lift', coords: [lat, lon, lat + 0.2, lon]);
+      final way = Lift(id: 3, name: '', type: LiftType.chairLift, coords: [lat, lon, lat + 0.2, lon]);
       expect(await TerrainHeights(store).verticalOf(chainThrough(way, [way])), isNull);
     });
   });

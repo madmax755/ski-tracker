@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/day_profile.dart';
 import 'package:skitracker/core/format.dart';
+import 'package:skitracker/core/map_way.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/season.dart';
 import 'package:skitracker/services/tracking_service.dart';
@@ -40,14 +41,14 @@ List<PisteSkied> _pistes(DayProfile profile) => [
     ];
 
 const _colours = {
-  'Jerusalem': 'intermediate',
-  'Biolley': 'easy',
-  'Grand Lac': 'easy',
-  'Pelozet': 'easy',
-  'Gros Tougne': 'intermediate',
-  'Petit Creux': 'novice',
-  'Léo Lacroix': 'advanced',
-  'Combe de Caron': 'expert',
+  'Jerusalem': Difficulty.intermediate,
+  'Biolley': Difficulty.easy,
+  'Grand Lac': Difficulty.easy,
+  'Pelozet': Difficulty.easy,
+  'Gros Tougne': Difficulty.intermediate,
+  'Petit Creux': Difficulty.novice,
+  'Léo Lacroix': Difficulty.advanced,
+  'Combe de Caron': Difficulty.expert,
 };
 
 DayRecap _recap(DayAnalysis day,

@@ -22,11 +22,8 @@ List<MapWay> manyResorts(int copies) {
   return [
     for (int c = 0; c < copies; c++)
       for (final w in base)
-        MapWay(
+        w.copyWith(
           id: w.id + c * 100000000000,
-          kind: w.kind,
-          name: w.name,
-          detail: w.detail,
           coords: [
             for (int i = 0; i < w.coords.length; i += 2) ...[w.coords[i], w.coords[i + 1] + c * 0.21],
           ],

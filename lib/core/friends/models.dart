@@ -1,12 +1,17 @@
 import '../motion_classifier.dart';
 
-String activityToWire(Activity a) => switch (a) {
+/// What a member is doing, as the server calls it (`state`): null, not
+/// known, is 'unknown' there.
+String activityToWire(Activity? a) => switch (a) {
       Activity.idle => 'idle',
       Activity.skiing => 'skiing',
       Activity.lift => 'lift',
+      null => 'unknown',
     };
 
-Activity? activityFromWire(String? s) => switch (s) {
+/// Anything but the three known words (an older or newer server's, or not a
+/// string at all) is null.
+Activity? activityFromWire(Object? s) => switch (s) {
       'idle' => Activity.idle,
       'skiing' => Activity.skiing,
       'lift' => Activity.lift,
@@ -29,7 +34,9 @@ class SharedPosition {
   final double? speed;
   final double? heading;
   final double? accuracy;
-  final String state; // idle | skiing | lift | unknown
+
+  /// What they are doing; null when not known.
+  final Activity? activity;
   final int? battery;
 
   const SharedPosition({
@@ -40,11 +47,11 @@ class SharedPosition {
     this.speed,
     this.heading,
     this.accuracy,
-    this.state = 'unknown',
+    this.activity,
     this.battery,
   });
 
-  SharedPosition copyWith({String? state, int? battery}) => SharedPosition(
+  SharedPosition copyWith({Activity? activity, int? battery}) => SharedPosition(
         t: t,
         lat: lat,
         lon: lon,
@@ -52,7 +59,7 @@ class SharedPosition {
         speed: speed,
         heading: heading,
         accuracy: accuracy,
-        state: state ?? this.state,
+        activity: activity ?? this.activity,
         battery: battery ?? this.battery,
       );
 
@@ -64,7 +71,7 @@ class SharedPosition {
         if (speed != null) 'speed': speed,
         if (heading != null) 'heading': heading,
         if (accuracy != null) 'accuracy': accuracy,
-        'state': state,
+        'state': activityToWire(activity),
         if (battery != null) 'battery': battery,
       };
 
@@ -81,7 +88,7 @@ class SharedPosition {
       speed: d('speed'),
       heading: d('heading'),
       accuracy: d('accuracy'),
-      state: o['state'] as String? ?? 'unknown',
+      activity: activityFromWire(o['state']),
       battery: (o['battery'] as num?)?.toInt(),
     );
   }
@@ -92,15 +99,15 @@ class TrailPoint {
   final int t; // epoch ms of the GPS fix
   final double lat;
   final double lon;
-  final String state; // idle | skiing | lift | unknown
+  final Activity? activity;
 
-  const TrailPoint({required this.t, required this.lat, required this.lon, this.state = 'unknown'});
+  const TrailPoint({required this.t, required this.lat, required this.lon, this.activity});
 
   static TrailPoint? fromJson(Object? o) {
     if (o is! Map) return null;
     final t = _int(o['t']), lat = _double(o['lat']), lon = _double(o['lon']);
     if (t == null || lat == null || lon == null) return null;
-    return TrailPoint(t: t, lat: lat, lon: lon, state: _text(o['state']) ?? 'unknown');
+    return TrailPoint(t: t, lat: lat, lon: lon, activity: activityFromWire(o['state']));
   }
 
   /// A list of points, oldest first; anything unreadable is skipped.
@@ -271,7 +278,9 @@ class GroupMember {
 
   /// Server time (ms) of the member's last post, or null if never.
   final int? lastSeen;
-  final String state;
+
+  /// What they were doing when last heard from; null when not known.
+  final Activity? activity;
   final int? battery;
   final SharedPosition? position;
 
@@ -290,7 +299,7 @@ class GroupMember {
     required this.id,
     required this.name,
     this.lastSeen,
-    this.state = 'unknown',
+    this.activity,
     this.battery,
     this.position,
     this.trail = const [],
@@ -302,7 +311,7 @@ class GroupMember {
         id: id,
         name: name,
         lastSeen: lastSeen,
-        state: state,
+        activity: activity,
         battery: battery,
         position: position,
         trail: trail,
@@ -316,7 +325,7 @@ class GroupMember {
       id: o['id'] as String,
       name: o['name'] as String? ?? '?',
       lastSeen: (o['lastSeen'] as num?)?.toInt(),
-      state: o['state'] as String? ?? 'unknown',
+      activity: activityFromWire(o['state']),
       battery: (o['battery'] as num?)?.toInt(),
       position: SharedPosition.fromJson(o['position']),
       trail: TrailPoint.listFromJson(o['trail']),

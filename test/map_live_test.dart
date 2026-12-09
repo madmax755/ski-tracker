@@ -487,14 +487,13 @@ void main() {
     s.app.pistes.setRegionForTesting(
       'unnamed',
       const [
-        MapWay(
+        Piste(
           id: 1,
-          kind: MapWayKind.piste,
           name: '',
-          detail: 'intermediate',
+          difficulty: Difficulty.intermediate,
           coords: [45.3235, 6.5340, 45.3215, 6.5345, 45.3195, 6.5350],
         ),
-        MapWay(id: 2, kind: MapWayKind.lift, name: '', detail: 'chair_lift', coords: [45.3200, 6.5400, 45.3230, 6.5410]),
+        Lift(id: 2, name: '', type: LiftType.chairLift, coords: [45.3200, 6.5400, 45.3230, 6.5410]),
       ],
       fixtureBounds,
     );

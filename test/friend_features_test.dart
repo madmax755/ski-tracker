@@ -128,8 +128,8 @@ class FakeServer implements FriendsApiV2 {
   /// When set, the next member-list answer waits for it (to overlap requests).
   Completer<void>? holdPoll;
 
-  void addTrail(String id, int t, {int? arrivedAt, String state = 'skiing'}) {
-    trails.putIfAbsent(id, () => []).add((TrailPoint(t: t, lat: 45.3 + t % 1000 / 1e5, lon: 6.5, state: state), arrivedAt ?? t));
+  void addTrail(String id, int t, {int? arrivedAt, Activity activity = Activity.skiing}) {
+    trails.putIfAbsent(id, () => []).add((TrailPoint(t: t, lat: 45.3 + t % 1000 / 1e5, lon: 6.5, activity: activity), arrivedAt ?? t));
   }
 
   void _maybeFail() {
@@ -151,7 +151,7 @@ class FakeServer implements FriendsApiV2 {
             id: m.id,
             name: m.name,
             lastSeen: m.lastSeen,
-            state: m.state,
+            activity: m.activity,
             battery: m.battery,
             position: m.position,
             stats: legacy ? null : m.stats,
@@ -274,7 +274,7 @@ void main() {
       expect(max.stats, isNull);
       expect(max.status, isNull);
       // The old server did send trails when asked.
-      expect(max.trail.single.state, 'lift');
+      expect(max.trail.single.activity, Activity.lift);
       expect(snap.members.last.position, isNull);
       expect(snap.members.last.trail, isEmpty);
     });
@@ -295,7 +295,7 @@ void main() {
       final max = snap.members.first;
       // Trails come out oldest first whatever order they arrived in.
       expect(max.trail.map((p) => p.t), [1796469900000, 1796469960000]);
-      expect(max.trail.first.state, 'lift');
+      expect(max.trail.first.activity, Activity.lift);
       final s = max.stats!;
       expect((s.day, s.runs, s.verticalM, s.distanceM, s.topSpeed, s.updatedAt),
           (20261207, 7, 4210.0, 23850.0, 21.37, 1796469990000));
@@ -327,7 +327,7 @@ void main() {
       expect(max.name, 'Max');
       expect(max.position, isNotNull);
       expect((max.stats, max.status), (null, null));
-      expect(max.trail.map((p) => (p.t, p.state)), [(2, 'unknown')]);
+      expect(max.trail.map((p) => (p.t, p.activity)), [(2, null)]);
 
       // Partly filled objects keep what is usable.
       m['stats'] = {'day': 20261207, 'runs': '7', 'vertical': 1200.4};
@@ -381,7 +381,7 @@ void main() {
       server.serverTime += d.inMilliseconds;
     }
 
-    SharedPosition fix() => SharedPosition(t: now.millisecondsSinceEpoch, lat: 45.32, lon: 6.54, alt: 2100, state: 'skiing');
+    SharedPosition fix() => SharedPosition(t: now.millisecondsSinceEpoch, lat: 45.32, lon: 6.54, alt: 2100, activity: Activity.skiing);
 
     setUp(() {
       dir = Directory.systemTemp.createTempSync('ski-friends-test-');
@@ -394,14 +394,14 @@ void main() {
     group('trails', () {
       test('are fetched while a screen is visible: all of it once, then only what is new', () async {
         final t0 = server.serverTime;
-        server.addTrail('sam', t0 - 120000, state: 'lift');
+        server.addTrail('sam', t0 - 120000, activity: Activity.lift);
         server.addTrail('sam', t0 - 60000);
         final e = await engineFor(server);
         await e.tick();
         expect(server.polls.single, (trail: true, trailSince: null));
         final sam = e.members.firstWhere((m) => m.id == 'sam');
         expect(sam.trail.map((p) => p.t), [t0 - 120000, t0 - 60000]);
-        expect(sam.trail.first.state, 'lift');
+        expect(sam.trail.first.activity, Activity.lift);
         expect(e.members.first.trail, isEmpty);
 
         // Next poll: the server is asked for what arrived since the last answer.

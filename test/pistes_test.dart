@@ -96,10 +96,10 @@ void main() {
         },
       ],
     }));
-    final funival = ways.single;
-    expect((funival.kind, funival.name, funival.detail), (MapWayKind.lift, 'Funival', 'funicular'));
-    expect(liftClass(funival.detail), LiftClass.cabin);
-    expect(liftTypeName(funival.detail), 'Funicular');
+    final funival = ways.single as Lift;
+    expect((funival.name, funival.type), ('Funival', LiftType.funicular));
+    expect(funival.type.liftClass, LiftClass.cabin);
+    expect(funival.type.label, 'Funicular');
     // It survives the cache, and a ride on it is matched like any lift.
     final index = PisteIndex(decodeWays(encodeWays(ways)));
     expect(index.nearest(45.4481, 6.9601, MapWayKind.lift)?.name, 'Funival');
@@ -122,11 +122,11 @@ void main() {
     expect(ways.map((w) => w.id), [1, 2, 3, 4]);
     expect(ways[0].kind, MapWayKind.piste);
     expect(ways[0].name, 'Jerusalem');
-    expect(ways[0].detail, 'intermediate');
+    expect((ways[0] as Piste).difficulty, Difficulty.intermediate);
     expect(ways[0].pointCount, 3);
     expect(ways[1].name, 'Biolley');
     expect(ways[2].kind, MapWayKind.lift);
-    expect(ways[2].detail, 'chair_lift');
+    expect((ways[2] as Lift).type, LiftType.chairLift);
     expect(ways[3].name, '');
     final back = decodeWays(encodeWays(ways));
     expect(back.length, 4);
@@ -158,7 +158,7 @@ void main() {
     ];
     final m = index.matchSegment(run, 0, run.length - 1, MapWayKind.piste);
     expect(m?.name, 'Jerusalem · Biolley');
-    expect(m?.difficulty, 'intermediate'); // hardest of the two
+    expect(m?.difficulty, Difficulty.intermediate); // hardest of the two
 
     final lift = line(45.3250, 6.5501, 45.3400, 6.5501, 50);
     expect(index.matchSegment(lift, 0, lift.length - 1, MapWayKind.lift)?.name, 'Roc 1');
@@ -179,7 +179,7 @@ void main() {
     );
     index.label(analysis);
     expect(analysis.segments.single.name, 'Jerusalem · Biolley');
-    expect(analysis.segments.single.difficulty, 'intermediate');
+    expect(analysis.segments.single.difficulty, Difficulty.intermediate);
   });
 
   test('geo helpers', () {
@@ -218,25 +218,29 @@ void main() {
   test('a closed piste way is an area; a closed lift or an open piste is not', () {
     const ring = [45.30, 6.50, 45.30, 6.51, 45.31, 6.51, 45.30, 6.50];
     const open = [45.30, 6.50, 45.30, 6.51, 45.31, 6.51, 45.31, 6.50];
-    MapWay way(MapWayKind kind, List<double> coords) => MapWay(id: 1, kind: kind, name: '', detail: 'easy', coords: coords);
-    expect(way(MapWayKind.piste, ring).isArea, isTrue);
-    expect(way(MapWayKind.piste, open).isArea, isFalse);
-    expect(way(MapWayKind.lift, ring).isClosed, isTrue);
-    expect(way(MapWayKind.lift, ring).isArea, isFalse);
+    Piste piste(List<double> coords) => Piste(id: 1, name: '', difficulty: Difficulty.easy, coords: coords);
+    Lift lift(List<double> coords) => Lift(id: 1, name: '', type: LiftType.chairLift, coords: coords);
+    expect(piste(ring).isArea, isTrue);
+    expect(piste(open).isArea, isFalse);
+    expect(lift(ring).isClosed, isTrue);
+    expect(lift(ring).isArea, isFalse);
     // Out and back along the same two points is a line, not a surface.
-    expect(way(MapWayKind.piste, const [45.30, 6.50, 45.31, 6.51, 45.30, 6.50]).isArea, isFalse);
+    expect(piste(const [45.30, 6.50, 45.31, 6.51, 45.30, 6.50]).isArea, isFalse);
   });
 
   test('lift types group into the three ways they are drawn', () {
-    expect(liftClass('gondola'), LiftClass.cabin);
-    expect(liftClass('cable_car'), LiftClass.cabin);
-    expect(liftClass('chair_lift'), LiftClass.chair);
-    expect(liftClass('drag_lift'), LiftClass.surface);
-    expect(liftClass('magic_carpet'), LiftClass.surface);
-    expect(liftClass('something_new'), LiftClass.surface);
-    expect(liftTypeName('chair_lift'), 'Chairlift');
-    expect(liftTypeName('platter'), 'Drag lift');
-    expect(liftTypeName('something_new'), 'Lift');
+    LiftClass? classOf(String osm) => LiftType.parse(osm)?.liftClass;
+    expect(classOf('gondola'), LiftClass.cabin);
+    expect(classOf('cable_car'), LiftClass.cabin);
+    expect(classOf('chair_lift'), LiftClass.chair);
+    expect(classOf('drag_lift'), LiftClass.surface);
+    expect(classOf('magic_carpet'), LiftClass.surface);
+    expect(LiftType.parse('chair_lift')?.label, 'Chairlift');
+    expect(LiftType.parse('platter')?.label, 'Drag lift');
+    // What nobody rides is no lift; a kind once stored and since unknown is drawn as the plainest.
+    expect(LiftType.parse('something_new'), isNull);
+    expect(LiftType.parse('station'), isNull);
+    expect((LiftType.other.liftClass, LiftType.other.label), (LiftClass.surface, 'Lift'));
   });
 
   test('resort lookup: the query asks for named ski areas, the answer is one box per name, nearest first', () {

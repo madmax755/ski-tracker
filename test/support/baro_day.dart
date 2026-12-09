@@ -199,7 +199,7 @@ class BaroDay {
       _second(phase, alongM / seconds, gainM / seconds, bearing);
     }
     if (phase == Phase.cabin) _bumps.add((from: _s, to: _s + 2, hPa: 0.35));
-    lines.add(liftLine(name, cabin ? 'gondola' : 'chair_lift', [from, _here]));
+    lines.add(liftLine(name, cabin ? LiftType.gondola : LiftType.chairLift, [from, _here]));
   }
 
   void _plan() {

@@ -7,6 +7,7 @@ library;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/map_way.dart';
 import 'design/tokens.dart';
 
 export 'design/activity.dart';
@@ -229,20 +230,20 @@ Color speedColor(double metresPerSecond) {
 
 List<Color> get speedGradientColors => _speedStops;
 
-Color difficultyColor(String? d) => switch (d) {
-      'novice' => const Color(0xFF2FE07A),
-      'easy' => const Color(0xFF3B8CFF),
-      'intermediate' => const Color(0xFFFF453A),
-      'advanced' => const Color(0xFFE8E8E8),
-      'expert' || 'freeride' || 'extreme' => const Color(0xFFFFB020),
-      _ => AppColors.textDim,
+Color difficultyColor(Difficulty? d) => switch (d) {
+      Difficulty.novice => const Color(0xFF2FE07A),
+      Difficulty.easy => const Color(0xFF3B8CFF),
+      Difficulty.intermediate => const Color(0xFFFF453A),
+      Difficulty.advanced => const Color(0xFFE8E8E8),
+      Difficulty.expert || Difficulty.freeride || Difficulty.extreme => const Color(0xFFFFB020),
+      null => AppColors.textDim,
     };
 
 /// Piste difficulty dot in the European colour, the same wherever a piste is
 /// named. A black piste is a dark core with a light rim: a white dot reads
 /// as no colour, a plain black one vanishes on the dark panels.
 class DifficultyDot extends StatelessWidget {
-  final String? difficulty;
+  final Difficulty? difficulty;
   final double size;
 
   /// Quieter, for someone not sharing live.
@@ -251,7 +252,7 @@ class DifficultyDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final black = difficulty == 'advanced';
+    final black = difficulty == Difficulty.advanced;
     final c = black ? Colors.black : difficultyColor(difficulty);
     return Container(
       width: size,
@@ -265,12 +266,13 @@ class DifficultyDot extends StatelessWidget {
   }
 }
 
-/// French piste colour name for an OSM difficulty.
-String difficultyName(String? d) => switch (d) {
-      'novice' => 'Green',
-      'easy' => 'Blue',
-      'intermediate' => 'Red',
-      'advanced' => 'Black',
-      'expert' || 'freeride' || 'extreme' => 'Expert',
-      _ => '',
+/// The piste colour's name as the French resorts have it; '' when the
+/// difficulty is not known.
+String difficultyName(Difficulty? d) => switch (d) {
+      Difficulty.novice => 'Green',
+      Difficulty.easy => 'Blue',
+      Difficulty.intermediate => 'Red',
+      Difficulty.advanced => 'Black',
+      Difficulty.expert || Difficulty.freeride || Difficulty.extreme => 'Expert',
+      null => '',
     };

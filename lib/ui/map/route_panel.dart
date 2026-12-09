@@ -3,7 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart' show formatAgo;
-import '../../core/friends/whereabouts.dart' show pisteColourWord;
+import '../../core/map_way.dart';
 import '../../core/piste_chain.dart' show groundDistanceM;
 import '../../core/route_guide.dart';
 import '../../services/app.dart';
@@ -247,14 +247,14 @@ class _OverviewPanelState extends State<_OverviewPanel> {
                         TextSpan(
                           children: [
                             TextSpan(text: 'To ${d.name}'),
-                            if (hardest.isNotEmpty) ...[
+                            if (r.hardest case final colour?) ...[
                               const TextSpan(text: ' · '),
                               // "up to ● red" as one piece: never "red" alone on a line.
                               // The span scales its widget with the text already.
                               WidgetSpan(
                                 alignment: PlaceholderAlignment.middle,
                                 child: MediaQuery.withNoTextScaling(
-                                  child: _Hardest(r.hardest, prefix: 'up to ', style: AppType.caption),
+                                  child: _Hardest(colour, prefix: 'up to ', style: AppType.caption),
                                 ),
                               ),
                             ],
@@ -415,7 +415,7 @@ TextStyle get _value =>
 
 /// "● red", "up to ● red": a piste colour as a dot and its word, one piece.
 class _Hardest extends StatelessWidget {
-  final String difficulty;
+  final Difficulty difficulty;
   final String prefix;
   final TextStyle style;
   const _Hardest(this.difficulty, {this.prefix = '', required this.style});
@@ -427,7 +427,7 @@ class _Hardest extends StatelessWidget {
       children: [
         if (prefix.isNotEmpty) Text(prefix, style: style),
         Padding(padding: const EdgeInsets.only(right: 4), child: DifficultyDot(difficulty, size: 10)),
-        Text(pisteColourWord(difficulty) ?? '', style: style),
+        Text(difficulty.colourWord, style: style),
       ],
     );
   }
@@ -497,7 +497,7 @@ class RouteNote extends StatelessWidget {
 class _RouteOption extends StatelessWidget {
   final String label;
   final String time;
-  final String hardest;
+  final Difficulty? hardest;
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
@@ -525,7 +525,7 @@ class _RouteOption extends StatelessWidget {
       color: AppColors.textDim,
       fontFeatures: AppType.tabular,
     );
-    final colour = pisteColourWord(hardest);
+    final colour = hardest?.colourWord;
     return Semantics(
       button: true,
       selected: selected,
@@ -575,7 +575,7 @@ class _RouteOption extends StatelessWidget {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(colour == null ? time : '$time ·', style: meta),
-                            if (colour != null) _Hardest(hardest, style: meta),
+                            if (hardest case final hardest?) _Hardest(hardest, style: meta),
                           ],
                         ),
                       ],
@@ -629,8 +629,8 @@ class StepList extends StatelessWidget {
           icon: stepIcon(s),
           color: stepColor(s),
           title: stepTitle(s),
-          meta: s.kind == StepKind.ski ? '↓ ${etaText(s.seconds)}' : stepMeta(s),
-          chip: s.kind == StepKind.ski && colour.isNotEmpty ? colour.toUpperCase() : null,
+          meta: s.kind == LegKind.piste ? '↓ ${etaText(s.seconds)}' : stepMeta(s),
+          chip: s.kind == LegKind.piste && colour.isNotEmpty ? colour.toUpperCase() : null,
           chipColor: stepColor(s),
           note: closes == null ? null : 'closes $closes',
           selected: focus == i,

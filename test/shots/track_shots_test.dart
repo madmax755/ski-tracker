@@ -24,7 +24,7 @@ TrackAnalysis _midRun() {
   final a = dayUntil(SegmentType.run, 1, fraction: 0, extraSeconds: 95);
   _current(a)
     ..name = 'Jerusalem · Biolley'
-    ..difficulty = 'intermediate';
+    ..difficulty = Difficulty.intermediate;
   return a;
 }
 

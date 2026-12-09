@@ -12,7 +12,7 @@ import 'track_point.dart';
 /// thinks, nobody travels several hundred metres up the line of a chairlift
 /// without sitting on it. Used to measure the classifier on real recordings.
 class LiftRide {
-  final MapWay way;
+  final Lift way;
   final int startIndex;
   final int endIndex;
   final int startTime;
@@ -37,7 +37,7 @@ class LiftRide {
   });
 
   int get durationMs => endTime - startTime;
-  String get label => way.name.isEmpty ? '${way.detail} #${way.id}' : way.name;
+  String get label => way.name.isEmpty ? '${way.type.osm} #${way.id}' : way.name;
 }
 
 class _Hit {
@@ -69,8 +69,8 @@ List<LiftRide> findLiftRides(
   int maxHoleMs = 1800000,
 }) {
   final lifts = [
-    for (final w in ways)
-      if (w.kind == MapWayKind.lift && w.pointCount >= 2) w,
+    for (final w in ways.whereType<Lift>())
+      if (w.pointCount >= 2) w,
   ];
   if (lifts.isEmpty || pts.length < 2) return const [];
   double alt(int i) => altitude != null ? altitude[i] : pts[i].alt;

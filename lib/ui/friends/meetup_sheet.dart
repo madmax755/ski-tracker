@@ -1,4 +1,3 @@
-import 'distance.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
@@ -8,6 +7,7 @@ import '../../core/motion_classifier.dart' show Activity;
 import '../../services/app.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'distance.dart';
 import 'friend_view.dart';
 import 'kit.dart';
 import 'meetup_arrivals.dart';
@@ -125,7 +125,7 @@ class _MeetupDetails extends StatelessWidget {
     final m = meetup;
     final index = app.pistes.index;
     final where =
-        index == null ? null : describeWhereabouts(index, lat: m.lat, lon: m.lon, state: 'idle', pisteRangeM: 80);
+        index == null ? null : describeWhereabouts(index, lat: m.lat, lon: m.lon, activity: Activity.idle, pisteRangeM: 80);
     final time = m.timeLocal;
     final now = engine.serverNowMs;
     final rel = me == null ? null : relativeToMeetup(myLat: me!.lat, myLon: me!.lon, meetup: m);

@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
+import '../../core/map_way.dart';
 import '../../core/terrain.dart';
 import '../../services/app.dart';
 import '../theme.dart';
@@ -267,7 +268,7 @@ class MapLegend extends StatelessWidget {
   Widget _collapsedPisteKey() {
     return Row(
       children: [
-        for (final d in const ['novice', 'easy', 'intermediate', 'advanced']) ...[
+        for (final d in const [Difficulty.novice, Difficulty.easy, Difficulty.intermediate, Difficulty.advanced]) ...[
           _swatch(d),
           const SizedBox(width: 5),
         ],
@@ -279,9 +280,9 @@ class MapLegend extends StatelessWidget {
     );
   }
 
-  Widget _swatch(String difficulty) {
-    final black = difficulty == 'advanced';
-    if (difficulty == 'freeride') {
+  Widget _swatch(Difficulty difficulty) {
+    final black = difficulty == Difficulty.advanced;
+    if (difficulty == Difficulty.freeride) {
       // Dotted, as on the map.
       return SizedBox(
         width: 16,
@@ -307,7 +308,7 @@ class MapLegend extends StatelessWidget {
   }
 
   Widget _pisteKey() {
-    Widget item(String difficulty, String name) => Row(
+    Widget item(Difficulty difficulty, String name) => Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             _swatch(difficulty),
@@ -319,11 +320,11 @@ class MapLegend extends StatelessWidget {
       spacing: 10,
       runSpacing: 7,
       children: [
-        item('novice', 'Green'),
-        item('easy', 'Blue'),
-        item('intermediate', 'Red'),
-        item('advanced', 'Black'),
-        item('freeride', 'Route'),
+        item(Difficulty.novice, 'Green'),
+        item(Difficulty.easy, 'Blue'),
+        item(Difficulty.intermediate, 'Red'),
+        item(Difficulty.advanced, 'Black'),
+        item(Difficulty.freeride, 'Route'),
       ],
     );
   }

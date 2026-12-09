@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
+import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/ui/friends/friend_map_layers.dart';
 import 'package:skitracker/ui/friends/invite_sheet.dart';
 import 'package:skitracker/ui/friends/meetup_editor.dart';
@@ -187,7 +188,7 @@ void main() {
   testWidgets('an older server: fewer features, no error', (tester) async {
     final members = [
       for (final m in crew())
-        GroupMember(id: m.id, name: m.name, lastSeen: m.lastSeen, state: m.state, battery: m.battery, position: m.position),
+        GroupMember(id: m.id, name: m.name, lastSeen: m.lastSeen, activity: m.activity, battery: m.battery, position: m.position),
     ];
     await makeFriendsApp(tester, server: FakeFriendServer(members: members, features: const {}), fonts: false);
     await pump(tester, screen(), size: const Size(412, 1600));
@@ -427,7 +428,7 @@ void main() {
           id: 'long',
           name: 'Maximilian von Hohenzollern-Sigmaringen',
           lastSeen: DateTime.now().millisecondsSinceEpoch - 30000,
-          state: 'skiing',
+          activity: Activity.skiing,
           battery: 4,
           position: SharedPosition(t: DateTime.now().millisecondsSinceEpoch - 30000, lat: 45.3322, lon: 6.5562, alt: 2705),
           status: MemberStatus(

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/day_profile.dart';
 import '../../core/format.dart';
+import '../../core/map_way.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'recap_model.dart';
@@ -61,8 +62,8 @@ class RecapPalette {
 
   /// A piste colour as a dot on this background: a black piste is a dark
   /// core with a light rim on the night, plain ink on snow.
-  void dot(Canvas canvas, Offset c, String? difficulty, double r) {
-    final black = difficulty == 'advanced';
+  void dot(Canvas canvas, Offset c, Difficulty? difficulty, double r) {
+    final black = difficulty == Difficulty.advanced;
     if (black && dark) {
       canvas.drawCircle(c, r, Paint()..color = const Color(0xFFE8E8E8));
       canvas.drawCircle(c, r - 1.1, Paint()..color = Colors.black);

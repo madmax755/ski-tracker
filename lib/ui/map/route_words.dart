@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart' show formatMetres;
-import '../../core/friends/whereabouts.dart' show pisteColourWord;
 import '../../core/pistes.dart';
 import '../../core/route_guide.dart';
 import '../friends/distance.dart';
@@ -19,41 +18,44 @@ String aboutTime(double seconds) => 'about ${etaText(seconds)}';
 String joinParts(Iterable<String> parts) => [for (final p in parts) p.replaceAll(' ', '\u00A0')].join('\u00A0· ');
 
 /// "red", "black", "" (unknown).
-String colourOf(RouteStep s) => s.kind == StepKind.ski ? pisteColourWord(s.detail) ?? '' : '';
+String colourOf(RouteStep s) => s.difficulty?.colourWord ?? '';
 
 /// "Roc 1 gondola", "the chairlift".
 String _lift(RouteStep s) {
-  final type = liftTypeName(s.detail).toLowerCase();
+  final type = _liftLabel(s).toLowerCase();
   return s.name.isEmpty ? 'the $type' : '${s.name} $type';
 }
+
+/// "Gondola", "Chairlift"; "Lift" for one of no known kind.
+String _liftLabel(RouteStep s) => (s.liftType ?? LiftType.other).label;
 
 /// The step's name as listed: "Roc 1 gondola", "Jerusalem", "Blue piste",
 /// "Walk 80 m".
 String stepTitle(RouteStep s) => switch (s.kind) {
-  StepKind.lift || StepKind.liftDown =>
-    s.name.isEmpty ? _cap(liftTypeName(s.detail)) : '${s.name} ${liftTypeName(s.detail).toLowerCase()}',
-  StepKind.ski => s.name.isNotEmpty ? s.name : (colourOf(s).isEmpty ? 'Piste' : '${_cap(colourOf(s))} piste'),
-  StepKind.walk => 'Walk ${friendDistance(_roundWalk(s.lengthM))}',
+  LegKind.lift || LegKind.liftDown =>
+    s.name.isEmpty ? _cap(_liftLabel(s)) : '${s.name} ${_liftLabel(s).toLowerCase()}',
+  LegKind.piste => s.name.isNotEmpty ? s.name : (colourOf(s).isEmpty ? 'Piste' : '${_cap(colourOf(s))} piste'),
+  LegKind.walk => 'Walk ${friendDistance(_roundWalk(s.lengthM))}',
 };
 
 /// Under the title: "↑ 6 min", "red · ↓ 4 min", "2 min".
 String stepMeta(RouteStep s) => switch (s.kind) {
-  StepKind.lift => '↑ ${etaText(s.seconds)}',
-  StepKind.liftDown => 'ride down · ${etaText(s.seconds)}',
-  StepKind.ski => [if (s.name.isNotEmpty && colourOf(s).isNotEmpty) colourOf(s), '↓ ${etaText(s.seconds)}'].join(' · '),
-  StepKind.walk => etaText(s.seconds),
+  LegKind.lift => '↑ ${etaText(s.seconds)}',
+  LegKind.liftDown => 'ride down · ${etaText(s.seconds)}',
+  LegKind.piste => [if (s.name.isNotEmpty && colourOf(s).isNotEmpty) colourOf(s), '↓ ${etaText(s.seconds)}'].join(' · '),
+  LegKind.walk => etaText(s.seconds),
 };
 
 /// What to do now: "Take Roc 1 gondola", "Ski Jerusalem (red)", "Walk 150 m".
 /// [riding]: already on the lift.
 String instruction(RouteStep s, {bool riding = false}) => switch (s.kind) {
-  StepKind.lift => riding ? 'Ride ${_lift(s)} to the top' : 'Take ${_lift(s)}',
-  StepKind.liftDown => 'Ride ${_lift(s)} down',
-  StepKind.ski =>
+  LegKind.lift => riding ? 'Ride ${_lift(s)} to the top' : 'Take ${_lift(s)}',
+  LegKind.liftDown => 'Ride ${_lift(s)} down',
+  LegKind.piste =>
     s.name.isEmpty
         ? (colourOf(s).isEmpty ? 'Ski the piste' : 'Ski the ${colourOf(s)} piste')
         : (colourOf(s).isEmpty ? 'Ski ${s.name}' : 'Ski ${s.name} (${colourOf(s)})'),
-  StepKind.walk => 'Walk ${friendDistance(_roundWalk(s.lengthM))}',
+  LegKind.walk => 'Walk ${friendDistance(_roundWalk(s.lengthM))}',
 };
 
 /// What comes after: "then take Roc 1 gondola"; at the end, "then you are
@@ -69,15 +71,15 @@ double _roundWalk(double m) => m < 100 ? (m / 10).round() * 10.0 : (m / 50).roun
 String _cap(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
 IconData stepIcon(RouteStep s) => switch (s.kind) {
-  StepKind.lift || StepKind.liftDown => liftIcon(s.detail),
-  StepKind.ski => Icons.downhill_skiing,
-  StepKind.walk => Icons.directions_walk_rounded,
+  LegKind.lift || LegKind.liftDown => liftIcon(s.liftType ?? LiftType.other),
+  LegKind.piste => Icons.downhill_skiing,
+  LegKind.walk => Icons.directions_walk_rounded,
 };
 
 /// A lift by how it carries people: a cabin, a chair, a drag; a funicular.
-IconData liftIcon(String aerialway) => aerialway == 'funicular'
+IconData liftIcon(LiftType type) => type == LiftType.funicular
     ? Icons.directions_railway_rounded
-    : switch (liftClass(aerialway)) {
+    : switch (type.liftClass) {
         LiftClass.cabin => AppIcons.lift,
         LiftClass.chair => Icons.chair_alt_rounded,
         // Not the six-dot "drag" handle: that means "reorder" everywhere.
@@ -110,7 +112,7 @@ GuidanceWords guidanceWords(PlannedRoute r, RouteProgress p, String destination)
   final riding = step.isLift && len > 0 && (p.alongM - r.stepStartM[i]) / len > 0.05;
   final left = (r.stepEndM(i) - p.alongM).clamp(0.0, double.infinity);
   if (riding) {
-    final off = step.kind == StepKind.liftDown ? 'Get off at the bottom' : 'Get off at the top';
+    final off = step.kind == LegKind.liftDown ? 'Get off at the bottom' : 'Get off at the top';
     final after = next == null ? 'you are at $destination' : _lower(instruction(next));
     return GuidanceWords(step, next, 'Stay on ${_lift(step)}', '$off, then $after');
   }
@@ -125,17 +127,13 @@ GuidanceWords guidanceWords(PlannedRoute r, RouteProgress p, String destination)
 String _lower(String s) => s.isEmpty ? s : '${s[0].toLowerCase()}${s.substring(1)}';
 
 Color stepColor(RouteStep s) => switch (s.kind) {
-  StepKind.lift || StepKind.liftDown => AppColors.lift,
-  StepKind.ski => s.detail.isEmpty ? AppColors.skiing : difficultyColor(s.detail),
-  StepKind.walk => AppColors.textDim,
+  LegKind.lift || LegKind.liftDown => AppColors.lift,
+  LegKind.piste => s.difficulty == null ? AppColors.skiing : difficultyColor(s.difficulty),
+  LegKind.walk => AppColors.textDim,
 };
 
 /// The hardest colour on the way in a word ("red"), '' with no piste.
-String hardestWord(PlannedRoute r) {
-  final h = r.hardest;
-  if (h.isEmpty) return '';
-  return pisteColourWord(h) ?? '';
-}
+String hardestWord(PlannedRoute r) => r.hardest?.colourWord ?? '';
 
 /// What to know before setting off, most serious first.
 List<String> routeWarnings(PlannedRoute r, {bool blackUnavoidable = false}) {
@@ -145,7 +143,7 @@ List<String> routeWarnings(PlannedRoute r, {bool blackUnavoidable = false}) {
     out.add('$name closes at ${l.closes}, before you would reach it');
   }
   if (blackUnavoidable) out.add('No way there without a black piste');
-  final black = r.steps.where((s) => s.kind == StepKind.ski && difficultyRank(s.detail) == 4).toList();
+  final black = r.steps.where((s) => s.difficulty == Difficulty.advanced).toList();
   if (black.isNotEmpty && !blackUnavoidable) {
     final named = black.firstWhere((s) => s.name.isNotEmpty, orElse: () => black.first);
     out.add(named.name.isEmpty ? 'Includes a black piste' : 'Includes a black piste: ${named.name}');

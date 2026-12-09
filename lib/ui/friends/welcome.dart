@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/map_way.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'friend_view.dart';
@@ -176,12 +177,12 @@ class _SlopePainter extends CustomPainter {
       ..moveTo(w * 0.52, h * 0.14)
       ..cubicTo(w * 0.60, h * 0.30, w * 0.74, h * 0.34, w * 0.66, h * 0.52)
       ..cubicTo(w * 0.60, h * 0.66, w * 0.80, h * 0.70, w * 0.86, h * 0.92);
-    canvas.drawPath(red, line(difficultyColor('intermediate').withValues(alpha: 0.75), 3));
+    canvas.drawPath(red, line(difficultyColor(Difficulty.intermediate).withValues(alpha: 0.75), 3));
     final blue = Path()
       ..moveTo(w * 0.52, h * 0.14)
       ..cubicTo(w * 0.44, h * 0.36, w * 0.56, h * 0.52, w * 0.50, h * 0.72)
       ..cubicTo(w * 0.47, h * 0.84, w * 0.36, h * 0.86, w * 0.22, h * 0.94);
-    canvas.drawPath(blue, line(difficultyColor('easy').withValues(alpha: 0.8), 3));
+    canvas.drawPath(blue, line(difficultyColor(Difficulty.easy).withValues(alpha: 0.8), 3));
 
     // A lift, dashed, up the left flank.
     final a = p(0.12, 0.92), b = p(0.50, 0.14);

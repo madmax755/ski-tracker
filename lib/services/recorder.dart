@@ -305,7 +305,7 @@ class Recorder {
     engine.tracking = true;
     engine.pollEnabled = false;
     engine.sharingEnabled = settings.sharingEnabled;
-    engine.currentState = () => activityToWire(activity);
+    engine.currentActivity = () => activity;
     // Our day so far rides along with each position, for the group leaderboard.
     engine.currentStats = () => SharedDayStats.fromDayStats(todayStats, day: dayKey(DateTime.now()));
     await engine.init(settings.group);
@@ -454,7 +454,7 @@ class Recorder {
             speed: pt.speed >= 0 ? pt.speed : null,
             heading: pt.heading >= 0 ? pt.heading : null,
             accuracy: pt.accuracy,
-            state: activityToWire(activity),
+            activity: activity,
           ))
           .then((_) => _reportShareStatus())
           .catchError((Object _) {}));

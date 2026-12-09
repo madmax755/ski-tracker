@@ -17,11 +17,11 @@ List<double> line(List<(double, double)> pts) => [
       for (final (e, n) in pts) ...[at(e, n).$1, at(e, n).$2]
     ];
 
-MapWay piste(int id, String name, List<(double, double)> pts, {String difficulty = 'easy'}) =>
-    MapWay(id: id, kind: MapWayKind.piste, name: name, detail: difficulty, coords: line(pts));
+MapWay piste(int id, String name, List<(double, double)> pts, {Difficulty? difficulty = Difficulty.easy}) =>
+    Piste(id: id, name: name, difficulty: difficulty, coords: line(pts));
 
-MapWay lift(int id, String name, List<(double, double)> pts, {String type = 'chair_lift'}) =>
-    MapWay(id: id, kind: MapWayKind.lift, name: name, detail: type, coords: line(pts));
+MapWay lift(int id, String name, List<(double, double)> pts, {LiftType type = LiftType.chairLift}) =>
+    Lift(id: id, name: name, type: type, coords: line(pts));
 
 SkiRoute? go(SkiGraph g, (double, double) from, (double, double) to,
     {StatusOf? statusOf, int? nowMinutes, bool onLift = false, double scale = 1}) {
@@ -40,7 +40,7 @@ SkiRoute? go(SkiGraph g, (double, double) from, (double, double) to,
 SlopeStatus status(String name, SlopeState state, {String? closes, bool lift = true}) => SlopeStatus(
     name: name, isLift: lift, state: state, area: 'les-menuires', checkedAt: 0, source: SlopeSource.openPiste, closes: closes);
 
-List<String> kinds(SkiRoute r) => [for (final l in r.legs) if (l.kind != 'walk') '${l.kind}:${l.name}'];
+List<String> kinds(SkiRoute r) => [for (final l in r.legs) if (l.kind != LegKind.walk) '${l.kind.name}:${l.name}'];
 
 void main() {
   group('a small mountain', () {
@@ -51,7 +51,7 @@ void main() {
       final down = go(g, (0, 2000), (0, 0))!;
       expect(kinds(down), ['piste:Long Blue']);
       // 2 km of blue at an ordinary skier's pace, give or take the ends.
-      expect(down.seconds, closeTo(2000 / pisteSpeed('easy'), 30));
+      expect(down.seconds, closeTo(2000 / pisteSpeed(Difficulty.easy), 30));
       expect(go(g, (0, 0), (0, 2000)), isNull);
     });
 
@@ -59,8 +59,8 @@ void main() {
       final g = SkiGraph([run, lift(10, 'Chair', [(100, 0), (100, 2000)])]);
       final up = go(g, (0, 0), (0, 2000))!;
       expect(kinds(up), ['lift:Chair']);
-      expect(up.seconds, greaterThan(liftBoardS('chair_lift') + 2000 / liftSpeed('chair_lift')));
-      expect(up.seconds, lessThan(liftBoardS('chair_lift') + 2000 / liftSpeed('chair_lift') + 180));
+      expect(up.seconds, greaterThan(liftBoardS(LiftType.chairLift) + 2000 / liftSpeed(LiftType.chairLift)));
+      expect(up.seconds, lessThan(liftBoardS(LiftType.chairLift) + 2000 / liftSpeed(LiftType.chairLift) + 180));
       expect(up.summary, 'Chair chairlift');
       expect(up.usesLift, isTrue);
     });
@@ -69,7 +69,7 @@ void main() {
       final g = SkiGraph([
         run,
         lift(10, 'Near', [(100, 0), (100, 2000)]),
-        lift(11, 'Far', [(250, 0), (250, 2000)], type: 'gondola'),
+        lift(11, 'Far', [(250, 0), (250, 2000)], type: LiftType.gondola),
       ]);
       expect(kinds(go(g, (0, 0), (0, 2000))!), ['lift:Near']);
       SlopeStatus? nearClosed(MapWay w) => w.name == 'Near' ? status('Near', SlopeState.closed) : null;
@@ -84,7 +84,7 @@ void main() {
 
     test('a lift that closes before you reach it: another way, or the route says so', () {
       final near = lift(10, 'Near', [(100, 0), (100, 2000)]);
-      final far = lift(11, 'Far', [(250, 0), (250, 2000)], type: 'gondola');
+      final far = lift(11, 'Far', [(250, 0), (250, 2000)], type: LiftType.gondola);
       SlopeStatus? closing(MapWay w) => w.name == 'Near' ? status('Near', SlopeState.open, closes: '16:00') : null;
       // At 15:59 the minute and a half on foot to the bottom is too long.
       final both = SkiGraph([run, near, far]);
@@ -122,7 +122,7 @@ void main() {
       SkiGraph with2(double gap) => SkiGraph([upper, piste(2, 'Lower', [(0, 2000 - gap), (0, 0)])]);
       final r = go(with2(90), (0, 3000), (0, 0))!;
       expect(kinds(r), ['piste:Upper', 'piste:Lower']);
-      final walk = r.legs.firstWhere((l) => l.kind == 'walk' && l.lengthM > 0);
+      final walk = r.legs.firstWhere((l) => l.kind == LegKind.walk && l.lengthM > 0);
       expect(walk.lengthM, closeTo(90, 2));
       // Too far to walk across without the map saying so.
       expect(go(with2(200), (0, 3000), (0, 0)), isNull);
@@ -132,7 +132,7 @@ void main() {
       // Two straight pistes with no point in common: they cross at (0, 1000).
       final g = SkiGraph([
         piste(1, 'North-south', [(0, 2000), (0, 0)]),
-        piste(2, 'West-east', [(-1000, 1200), (1000, 800)], difficulty: 'intermediate'),
+        piste(2, 'West-east', [(-1000, 1200), (1000, 800)], difficulty: Difficulty.intermediate),
       ]);
       final r = go(g, (0, 2000), (1000, 800))!;
       expect(kinds(r), ['piste:North-south', 'piste:West-east']);
@@ -140,7 +140,7 @@ void main() {
     });
 
     test('cabins may be ridden down, chairs not', () {
-      final down = go(SkiGraph([lift(10, 'Cabin', [(0, 0), (0, 2000)], type: 'gondola')]), (0, 2000), (0, 0))!;
+      final down = go(SkiGraph([lift(10, 'Cabin', [(0, 0), (0, 2000)], type: LiftType.gondola)]), (0, 2000), (0, 0))!;
       expect(kinds(down), ['liftDown:Cabin']);
       expect(down.summary, 'Cabin gondola down');
       expect(go(SkiGraph([lift(10, 'Chair', [(0, 0), (0, 2000)])]), (0, 2000), (0, 0)), isNull);
@@ -149,9 +149,9 @@ void main() {
     test('riding a lift: on to its top, no queue', () {
       final g = SkiGraph([run, lift(10, 'Chair', [(100, 0), (100, 2000)])]);
       final r = go(g, (100, 1000), (0, 2000), onLift: true)!;
-      expect(r.legs.first.kind, 'lift');
-      expect(r.seconds, closeTo(1000 / liftSpeed('chair_lift') + 100 / 2, 60));
-      expect(r.seconds, lessThan(liftBoardS('chair_lift') + 1000 / liftSpeed('chair_lift')));
+      expect(r.legs.first.kind, LegKind.lift);
+      expect(r.seconds, closeTo(1000 / liftSpeed(LiftType.chairLift) + 100 / 2, 60));
+      expect(r.seconds, lessThan(liftBoardS(LiftType.chairLift) + 1000 / liftSpeed(LiftType.chairLift)));
     });
 
     test('a faster skier is faster on the pistes, not on the lifts', () {
@@ -237,7 +237,7 @@ void main() {
             for (final w in ws)
               w.kind == MapWayKind.lift
                   ? w
-                  : MapWay(id: w.id, kind: w.kind, name: w.name, detail: w.detail, coords: [
+                  : w.copyWith(coords: [
                       for (var i = w.pointCount - 1; i >= 0; i--) ...[w.coords[2 * i], w.coords[2 * i + 1]]
                     ]),
           ];
@@ -267,13 +267,13 @@ void main() {
 
     test('closed lifts are gone round on the real map', () {
       final open = from(45.3194, 6.5349, 45.2955, 6.5759)!;
-      final used = {for (final l in open.legs) if (l.kind == 'lift') l.name};
+      final used = {for (final l in open.legs) if (l.kind == LegKind.lift) l.name};
       expect(used, isNotEmpty);
       SlopeStatus? closed(MapWay w) => w.kind == MapWayKind.lift && used.contains(w.name)
           ? status(w.name, SlopeState.closed)
           : null;
       final round = from(45.3194, 6.5349, 45.2955, 6.5759, statusOf: closed)!;
-      expect({for (final l in round.legs) if (l.kind == 'lift') l.name}.intersection(used), isEmpty);
+      expect({for (final l in round.legs) if (l.kind == LegKind.lift) l.name}.intersection(used), isEmpty);
       expect(round.seconds, greaterThanOrEqualTo(open.seconds));
     });
 

@@ -141,11 +141,10 @@ Place towards(Place from, double bearingDeg, double distanceM) => destination(fr
 int _wayId = 0;
 
 /// A lift line through [stations], as the map has it.
-MapWay liftLine(String name, String detail, List<Place> stations) => MapWay(
+Lift liftLine(String name, LiftType type, List<Place> stations) => Lift(
       id: ++_wayId,
-      kind: MapWayKind.lift,
       name: name,
-      detail: detail,
+      type: type,
       coords: [
         for (final s in stations) ...[s.lat, s.lon],
       ],

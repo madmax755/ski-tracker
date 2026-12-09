@@ -16,7 +16,7 @@ class _Hit {
 /// direction, already cut down to the part where the rider really moves
 /// (no queue at the bottom, no standing around at the top).
 class LinePass {
-  final MapWay way;
+  final Lift way;
   final int startIndex;
   final int endIndex;
   final int startTime;
@@ -76,7 +76,7 @@ class LinePass {
   double get startToStationM => math.min(fromM, lineLengthM - fromM);
   double get endToStationM => math.min(toM, lineLengthM - toM);
 
-  String get label => way.name.isEmpty ? '${way.detail} #${way.id}' : way.name;
+  String get label => way.name.isEmpty ? '${way.type.osm} #${way.id}' : way.name;
 
   /// The end of the line the pass heads for (true) or comes from (false).
   ({double lat, double lon}) station({required bool ahead}) {
@@ -120,7 +120,7 @@ class LineRide {
 /// line they follow as well as by their climb.
 class LiftLines {
   /// The lift ways (pistes and degenerate ways are left out).
-  final List<MapWay> ways;
+  final List<Lift> ways;
 
   /// Per way: distance along it at each of its points.
   final List<List<double>> _cum = [];
@@ -133,8 +133,8 @@ class LiftLines {
 
   LiftLines(Iterable<MapWay> all)
       : ways = [
-          for (final w in all)
-            if (w.kind == MapWayKind.lift && w.pointCount >= 2) w,
+          for (final w in all.whereType<Lift>())
+            if (w.pointCount >= 2) w,
         ] {
     for (int w = 0; w < ways.length; w++) {
       final c = ways[w].coords;
@@ -257,15 +257,17 @@ class TrackOnLines {
   /// Sections of one lift meet at a station: their lines end within this.
   static const double _sameStationM = 10;
 
-  static const _dragLifts = {'drag_lift', 't-bar', 'j-bar', 'platter', 'rope_tow', 'magic_carpet'};
+  static const _dragLifts = {
+    LiftType.dragLift, LiftType.tBar, LiftType.jBar, LiftType.platter, LiftType.ropeTow, LiftType.magicCarpet, //
+  };
 
   /// No lift of this kind runs faster (m/s): detachable platters reach 5,
   /// detachable chairs 6, the fastest gondolas (tricable) 8.5, aerial
   /// tramways and funiculars 12 to 14.
-  static double _topSpeed(MapWay w) {
-    if (_dragLifts.contains(w.detail)) return 5.5;
-    if (w.detail == 'chair_lift' || w.detail == 'mixed_lift') return 6.5;
-    if (w.detail == 'gondola') return 10;
+  static double _topSpeed(LiftType t) {
+    if (_dragLifts.contains(t)) return 5.5;
+    if (t == LiftType.chairLift || t == LiftType.mixedLift) return 6.5;
+    if (t == LiftType.gondola) return 10;
     return 15;
   }
 
@@ -281,9 +283,9 @@ class TrackOnLines {
   static bool isRide(LinePass p) {
     if (p.alongM < minRideAlongM || p.durationMs < _minRideMs) return false;
     if (p.speed < _minRideSpeed) return false;
-    if ((p.typicalSpeed > 0 ? p.typicalSpeed : p.speed) > _topSpeed(p.way)) return false;
+    if ((p.typicalSpeed > 0 ? p.typicalSpeed : p.speed) > _topSpeed(p.way.type)) return false;
     if (p.gainM >= minRideGainM) return p.share >= minRideShare;
-    final openAir = _dragLifts.contains(p.way.detail) || p.way.detail == 'chair_lift';
+    final openAir = _dragLifts.contains(p.way.type) || p.way.type == LiftType.chairLift;
     if (openAir && p.gainM < -(_maxOpenAirDescent * p.alongM + _altitudeSlackM)) return false;
     return p.share >= _machineShare &&
         p.lateralSpreadM <= _machineSpreadM &&
@@ -303,7 +305,7 @@ class TrackOnLines {
     if (_pts.last.t - p.endTime > _underWayMs) return false;
     if (p.alongM < minRideAlongM || p.durationMs < _minRideMs) return false;
     if (p.speed < _minRideSpeed) return false;
-    if ((p.typicalSpeed > 0 ? p.typicalSpeed : p.speed) > _topSpeed(p.way)) return false;
+    if ((p.typicalSpeed > 0 ? p.typicalSpeed : p.speed) > _topSpeed(p.way.type)) return false;
     if (p.lateralSpreadM > _machineSpreadM || p.sampledShare < _machineSampledShare) return false;
     // Down a slope under the line, beyond anything the altitude is off by.
     return p.gainM >= -(0.15 * p.alongM + 40);

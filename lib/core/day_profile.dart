@@ -6,8 +6,26 @@ library;
 import 'dart:math' as math;
 
 import 'geo.dart';
+import 'map_way.dart';
 import 'motion_classifier.dart';
 import 'track_point.dart';
+
+/// Vertical by piste colour (a run counts as its hardest piste; ski routes
+/// and off-piste as expert), easiest first and what is not known last;
+/// empty when no run's colour is known.
+List<({Difficulty? difficulty, double vertical})> verticalByColour(Iterable<Segment> runs) {
+  final vertical = <Difficulty?, double>{};
+  for (final r in runs) {
+    final d = r.difficulty;
+    final colour = d == null || d.rank < Difficulty.expert.rank ? d : Difficulty.expert;
+    vertical[colour] = (vertical[colour] ?? 0) + r.verticalDropM;
+  }
+  if (vertical.keys.every((d) => d == null)) return const [];
+  return [
+    for (final d in [...Difficulty.values, null])
+      if ((vertical[d] ?? 0) > 0) (difficulty: d, vertical: vertical[d]!),
+  ];
+}
 
 enum SpanKind {
   run,
