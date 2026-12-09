@@ -1,22 +1,58 @@
 {
-  "pending": true,
   "utcOffset": "+01:00",
   "lifts": 12,
   "runs": 12,
   "verticalM": 9000,
+  "topSpeedKmh": 109,
   "liftList": [
-    {"at": "09:25", "name": "Pointe de la Masse"},
-    {"at": "09:47", "name": "Pointe de la Masse"},
-    {"at": "10:10", "name": "Pointe de la Masse"},
-    {"at": "10:30", "name": "Doron"},
-    {"at": "10:40", "name": "Mont de la Chambre"},
-    {"at": "10:57", "name": "Bruyères 2"},
-    {"at": "11:12", "name": "Côte Brune"},
-    {"at": "11:58", "name": "Bruyères"},
-    {"at": "12:25", "name": "Bruyères 2"},
-    {"at": "12:44", "name": "Bruyères 2"},
-    {"at": "14:25", "name": "Bruyères 1"},
-    {"at": "15:05", "name": "Bruyères"}
+    {
+      "at": "09:25",
+      "name": "Pointe de la Masse"
+    },
+    {
+      "at": "09:47",
+      "name": "Pointe de la Masse"
+    },
+    {
+      "at": "10:10",
+      "name": "Pointe de la Masse"
+    },
+    {
+      "at": "10:30",
+      "name": "Doron"
+    },
+    {
+      "at": "10:40",
+      "name": "Mont de la Chambre"
+    },
+    {
+      "at": "10:57",
+      "name": "Bruyères 2"
+    },
+    {
+      "at": "11:12",
+      "name": "Côte Brune"
+    },
+    {
+      "at": "11:58",
+      "name": "Bruyères"
+    },
+    {
+      "at": "12:25",
+      "name": "Bruyères 2"
+    },
+    {
+      "at": "12:44",
+      "name": "Bruyères 2"
+    },
+    {
+      "at": "14:25",
+      "name": "Bruyères 1"
+    },
+    {
+      "at": "15:05",
+      "name": "Bruyères"
+    }
   ],
-  "notes": "The first day recorded by this app itself (Android, fused provider, no barometer readings in the file). NOT YET CONFIRMED BY THE SKIER, hence pending: the lift list was read off the track against the mapped lift lines, not written down on the chair. Runs: one before the first lift and one after every lift except Doron, whose top is the bottom of Mont de la Chambre. Vertical does not come from the phone: the day starts and ends at the same height, so the descent equals what the lifts climbed, and that is taken from the surveyed station heights (Pointe de la Masse about 1060 m three times, Doron 330, Mont de la Chambre 763, Cote Brune 526, Bruyeres 2 612 five times, Bruyeres 1 about 380 three times). Lunch about 13:06 to 13:43, no fixes. What this day is for: the phone's altitude is held and then jumps (1755.7 m for a minute in the Masse cabin at about 2300 m, 1961.4 m at four different places, steps of 100 to 170 m between two fixes in the open at 3.8 m reported accuracy). Without the lift lines that makes 19 lifts and 11,294 m; with them the counts are right but single segments are not (Bruyeres 1 alone reads +137 m, the lunch run -1336 m where 1000 m is the most there is)."
+  "notes": "The first day recorded by this app itself (OnePlus CPH2747, Android 17, fused provider; the phone has no barometer, so the altitude is the phone's alone). The lift list was read off the track against the mapped lift lines and confirmed by the skier from memory, as was the top speed. Runs: one before the first lift and one after every lift except Doron, whose top is the bottom of Mont de la Chambre. Vertical does not come from the phone: the day starts and ends at the same height, so the descent equals what the lifts climbed, and that is taken from the surveyed station heights (Pointe de la Masse about 1060 m three times, Doron 330, Mont de la Chambre 763, Cote Brune 526, Bruyeres 2 612 five times, Bruyeres 1 about 380 three times). Lunch about 13:06 to 13:43, no fixes. The app was updated twice during the day (12:43 and 14:28), which ended the recorder each time; it was continued within seconds because the app was opened. What this day is for: the phone's altitude is held and then jumps. A quarter of the fixes taken while moving repeat the altitude before them exactly (for up to two and a half minutes), 83 times it steps by more than 25 m from one fix to the next, mostly at 3.8 m reported accuracy, and the same values come back hours apart. Without the lift lines that makes 19 lifts and 11,294 m; with them the counts are right but single segments are not (Bruyeres 1 alone reads +137 m, the lunch run -1336 m where 1000 m is the most there is)."
 }

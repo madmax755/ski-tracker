@@ -335,7 +335,7 @@ run `./gradlew --stop` in `android/` after building.
   been through a ski day yet.
 - **Detection** is checked against synthetic days and twelve public recordings from other devices;
   none of them is from this app. The first day recorded by the app itself is in `test/corpus/`
-  (Les Menuires, 9 Dec 2026); its expectations are still `pending`. The limits that remain (gentle gondolas ridden down, lifts under
+  (Les Menuires, 9 Dec 2026), with what was really ridden beside it. The limits that remain (gentle gondolas ridden down, lifts under
   25 m of gain away from a mapped line, two lifts back to back) are listed in
   [docs/detection.md](docs/detection.md).
 - **The notification and the screen can count differently** for a while when an area's piste data
