@@ -11,6 +11,8 @@ import '../core/friends/position_queue.dart';
 import '../core/geo.dart';
 import '../core/geoid.dart';
 import '../core/incremental_analyzer.dart';
+import '../core/lift_progress.dart';
+import '../core/recording_notice.dart';
 import '../core/lift_lines.dart';
 import '../core/motion_classifier.dart';
 import '../core/track_point.dart';
@@ -197,6 +199,48 @@ class Recorder {
 
   /// Today's totals: finished recordings plus this one (as of the last analysis).
   DayStats get todayStats => DayStats.combine([_earlierToday, analyzer.analysis.stats]);
+
+  /// What the ongoing notification should say right now.
+  ({String title, String text}) get notice {
+    _analyseIfStale(const Duration(seconds: 10));
+    final a = analyzer.analysis;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final act = a.liveActivity(now);
+    final day = todayStats;
+    final last = a.segments.isEmpty ? null : a.segments.last;
+    LiftProgress? lift;
+    final lines = analyzer.lines;
+    if (act == Activity.lift && last != null && last.type == SegmentType.lift && lines != null) {
+      // Worked out once per analysis: its arrival times are clock times.
+      if (!identical(a, _progressFor)) {
+        _progressFor = a;
+        try {
+          _progress = LiftProgress.of(lines: lines, pts: a.points, altitude: a.altitude, board: last.startIndex);
+        } catch (_) {
+          _progress = null;
+        }
+      }
+      lift = _progress;
+    }
+    Segment? lastRun;
+    for (final s in a.segments.reversed) {
+      if (s.type == SegmentType.run) {
+        lastRun = s;
+        break;
+      }
+    }
+    return recordingNotice(
+      day: day,
+      activity: act,
+      nowMs: now,
+      lift: lift,
+      lastRun: lastRun,
+      runNumber: last != null && last.type == SegmentType.run ? (day.runCount < 1 ? 1 : day.runCount) : day.runCount + 1,
+    );
+  }
+
+  TrackAnalysis? _progressFor;
+  LiftProgress? _progress;
 
   Activity get activity {
     _analyseIfStale(const Duration(seconds: 15));

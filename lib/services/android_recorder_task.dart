@@ -4,7 +4,7 @@ import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../core/format.dart';
+import '../core/format.dart' as format;
 import '../data/database.dart';
 import '../data/settings.dart';
 import 'barometer.dart';
@@ -63,6 +63,8 @@ class RecorderTaskHandler extends TaskHandler {
   Future<void> _start(TaskStarter starter) async {
     final settings = AppSettings();
     await settings.load();
+    // The notification speaks the units the app is set to.
+    format.useMiles = settings.useMiles;
     final db = AppDatabase();
     await db.openRetrying();
     final diagnostics = _diagnostics = Diagnostics(db, source: 'service');
@@ -125,11 +127,11 @@ class RecorderTaskHandler extends TaskHandler {
   void _showStats() {
     final recorder = _recorder;
     if (recorder == null || !recorder.isRunning) return;
-    final stats = recorder.todayStats;
-    final text = recordingNotificationText(runs: stats.runCount, verticalM: stats.verticalDescentM);
-    if (text == _shownText) return;
-    _shownText = text;
-    unawaited(FlutterForegroundTask.updateService(notificationTitle: recorderNotificationTitle, notificationText: text));
+    final n = recorder.notice;
+    final shown = '${n.title}\n${n.text}';
+    if (shown == _shownText) return;
+    _shownText = shown;
+    unawaited(FlutterForegroundTask.updateService(notificationTitle: n.title, notificationText: n.text));
   }
 
   @override
@@ -137,7 +139,10 @@ class RecorderTaskHandler extends TaskHandler {
     if (data == RecorderCommands.stop) {
       unawaited(_stopForGood('STOP in the app'));
     } else if (data == RecorderCommands.reloadSettings) {
-      unawaited(_recorder?.reloadSettings().catchError((Object _) {}));
+      unawaited(_recorder?.reloadSettings().then((_) {
+        final s = _recorder?.settings;
+        if (s != null) format.useMiles = s.useMiles;
+      }).catchError((Object _) {}));
     }
   }
 
