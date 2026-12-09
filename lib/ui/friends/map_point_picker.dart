@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../core/motion_classifier.dart';
 import 'distance.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
@@ -123,7 +124,7 @@ class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
     final target = _picking ? _centre : widget.initial;
     final where = index == null
         ? null
-        : describeWhereabouts(index, lat: target.latitude, lon: target.longitude, state: 'idle', pisteRangeM: 80);
+        : describeWhereabouts(index, lat: target.latitude, lon: target.longitude, activity: Activity.idle, pisteRangeM: 80);
     final rel = me == null
         ? null
         : relativePosition(

@@ -106,7 +106,7 @@ void main() {
     await makeFriendsApp(tester,
         server: FakeFriendServer(members: [
           for (final m in crew())
-            GroupMember(id: m.id, name: m.name, lastSeen: m.lastSeen, state: m.state, battery: m.battery, position: m.position),
+            GroupMember(id: m.id, name: m.name, lastSeen: m.lastSeen, activity: m.activity, battery: m.battery, position: m.position),
         ], features: const {}));
     await pumpShot(tester, _screen());
     await shot(tester, 'friends_old_server');

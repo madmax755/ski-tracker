@@ -125,7 +125,7 @@ class _MeetupDetails extends StatelessWidget {
     final m = meetup;
     final index = app.pistes.index;
     final where =
-        index == null ? null : describeWhereabouts(index, lat: m.lat, lon: m.lon, state: 'idle', pisteRangeM: 80);
+        index == null ? null : describeWhereabouts(index, lat: m.lat, lon: m.lon, activity: Activity.idle, pisteRangeM: 80);
     final time = m.timeLocal;
     final now = engine.serverNowMs;
     final rel = me == null ? null : relativeToMeetup(myLat: me!.lat, myLon: me!.lon, meetup: m);

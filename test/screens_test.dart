@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skitracker/core/friends/models.dart';
+import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
 import 'package:skitracker/main.dart';
@@ -95,9 +96,9 @@ void main() {
         await app.friends.engine.setCredentials(creds);
       });
       app.friends.engine.members = const [
-        GroupMember(id: 'me', name: 'Max', lastSeen: 1000, state: 'skiing', battery: 80,
+        GroupMember(id: 'me', name: 'Max', lastSeen: 1000, activity: Activity.skiing, battery: 80,
             position: SharedPosition(t: 1000, lat: 45.32, lon: 6.54, alt: 2104)),
-        GroupMember(id: 'sam', name: 'Samantha with a very long display name', lastSeen: 900, state: 'lift',
+        GroupMember(id: 'sam', name: 'Samantha with a very long display name', lastSeen: 900, activity: Activity.lift,
             battery: 15, position: SharedPosition(t: 900, lat: 45.33, lon: 6.55, alt: 2500)),
         GroupMember(id: 'new', name: 'Alex'),
       ];

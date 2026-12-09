@@ -7,6 +7,7 @@ import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/friend_sync.dart';
 import 'package:skitracker/core/friends/models.dart';
 import 'package:skitracker/core/friends/position_queue.dart';
+import 'package:skitracker/core/motion_classifier.dart';
 
 const creds = GroupCredentials(
   serverUrl: 'https://example.invalid',
@@ -26,7 +27,7 @@ class FakeApi implements FriendsApi {
   int serverTime = 5000000;
   List<GroupMember> members = const [
     GroupMember(id: 'me', name: 'Me'),
-    GroupMember(id: 'sam', name: 'Sam', lastSeen: 4940000, state: 'lift'),
+    GroupMember(id: 'sam', name: 'Sam', lastSeen: 4940000, activity: Activity.lift),
   ];
 
   void _maybeFail() {
@@ -80,7 +81,7 @@ void main() {
         lon: 6.54,
         alt: 2100,
         speed: 12,
-        state: 'skiing',
+        activity: Activity.skiing,
       );
 
   Future<FriendSyncEngine> engine({SyncConfig config = const SyncConfig()}) async {
@@ -119,7 +120,7 @@ void main() {
       final q2 = PositionQueue(file, maxLength: 5);
       await q2.load();
       expect(q2.items.map((p) => p.t), [1000, 2000, 3000]);
-      expect(q2.items.first.state, 'skiing');
+      expect(q2.items.first.activity, Activity.skiing);
       expect(q2.items.first.alt, 2100);
 
       for (int t = 4000; t <= 9000; t += 1000) {
@@ -295,7 +296,7 @@ void main() {
 
     test('heartbeat while stationary re-sends the last fix with the current state', () async {
       final e = await engine();
-      e.currentState = () => 'idle';
+      e.currentActivity = () => Activity.idle;
       e.batteryPercent = 64;
       await e.onPosition(fix());
       final t = api.posts.single.single.t;
@@ -307,7 +308,7 @@ void main() {
       expect(api.posts.length, 4); // initial + heartbeats at 20, 40, 60 s
       final hb = api.posts.last.single;
       expect(hb.t, t); // same fix time: the server keeps the position, refreshes last-seen
-      expect(hb.state, 'idle');
+      expect(hb.activity, Activity.idle);
       expect(hb.battery, 64);
     });
 

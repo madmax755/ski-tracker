@@ -1,3 +1,4 @@
+import '../../core/motion_classifier.dart';
 import 'distance.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -95,9 +96,9 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
     if (!_labelEdited) _label.text = p.name ?? '';
   }
 
-  Whereabouts? _whereAt(double lat, double lon, {String state = 'idle'}) {
+  Whereabouts? _whereAt(double lat, double lon, {Activity activity = Activity.idle}) {
     final index = App.instance.pistes.index;
-    return index == null ? null : describeWhereabouts(index, lat: lat, lon: lon, state: state, pisteRangeM: 80);
+    return index == null ? null : describeWhereabouts(index, lat: lat, lon: lon, activity: activity, pisteRangeM: 80);
   }
 
   void _useHere() {
@@ -218,7 +219,7 @@ class _MeetupEditorScreenState extends State<MeetupEditorScreen> {
     final p = _place;
     final hereWhere = me == null
         ? null
-        : _whereAt(me.lat, me.lon, state: app.tracking.isRecording ? activityToWire(app.tracking.activity) : 'idle');
+        : _whereAt(me.lat, me.lon, activity: app.tracking.isRecording ? app.tracking.activity : Activity.idle);
     final now = DateTime.now();
     final time = _time(now);
     final rel = p == null || me == null

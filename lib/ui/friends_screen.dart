@@ -296,7 +296,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
             id: m.id,
             name: m.name,
             lastSeen: m.lastSeen,
-            state: m.state,
+            activity: m.activity,
             position: m.position,
             stats: SharedDayStats.fromDayStats(myStats, day: today),
           )
@@ -308,11 +308,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
     final recording = tracking.isRecording;
     final fix = tracking.lastFix;
     final index = app.pistes.index;
-    final myState = activityToWire(tracking.activity);
     final myWhere = recording && fix != null && index != null
-        ? describeWhereabouts(index, lat: fix.lat, lon: fix.lon, state: myState)
+        ? describeWhereabouts(index, lat: fix.lat, lon: fix.lon, activity: tracking.activity)
         : null;
-    final myLine = !recording ? 'Not recording' : (myWhere?.phrase(myState) ?? activityText(tracking.activity));
+    final myLine = !recording ? 'Not recording' : (myWhere?.phrase(tracking.activity) ?? activityText(tracking.activity));
     final sharingDetail = engine.membershipLost
         ? 'Not in the group right now'
         : !app.settings.sharingEnabled
@@ -342,7 +341,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
               relative: myPos == null ? null : relativeToMeetup(myLat: myPos.lat, myLon: myPos.lon, meetup: meetup),
               where: index == null
                   ? null
-                  : describeWhereabouts(index, lat: meetup.lat, lon: meetup.lon, state: 'idle', pisteRangeM: 80),
+                  : describeWhereabouts(index, lat: meetup.lat, lon: meetup.lon, activity: Activity.idle, pisteRangeM: 80),
               arrivals: arrivals,
               eta: arrivals.where((a) => a.isMe).firstOrNull?.eta,
               serverNowMs: engine.serverNowMs,

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
+import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/ui/friends/friend_map_layers.dart';
 import 'package:skitracker/core/format.dart' as format;
 import 'package:skitracker/core/friends/whereabouts.dart';
@@ -210,13 +211,13 @@ void main() {
       expect(friendTrailPolylines(views.where((v) => v.isMe), nowMs: now), isEmpty);
 
       final gappy = viewsOf([
-        GroupMember(id: 'g', name: 'Gap', lastSeen: now, state: 'skiing',
+        GroupMember(id: 'g', name: 'Gap', lastSeen: now, activity: Activity.skiing,
             position: SharedPosition(t: now, lat: 45.32, lon: 6.54),
             trail: [
-              TrailPoint(t: now - 600000, lat: 45.300, lon: 6.50, state: 'skiing'),
-              TrailPoint(t: now - 590000, lat: 45.301, lon: 6.50, state: 'skiing'),
+              TrailPoint(t: now - 600000, lat: 45.300, lon: 6.50, activity: Activity.skiing),
+              TrailPoint(t: now - 590000, lat: 45.301, lon: 6.50, activity: Activity.skiing),
               // Ten minutes of silence: no line may be drawn across it.
-              TrailPoint(t: now - 10000, lat: 45.319, lon: 6.54, state: 'skiing'),
+              TrailPoint(t: now - 10000, lat: 45.319, lon: 6.54, activity: Activity.skiing),
             ]),
       ]);
       for (final l in friendTrailPolylines(gappy, nowMs: now)) {

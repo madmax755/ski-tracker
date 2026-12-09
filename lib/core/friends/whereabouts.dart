@@ -1,4 +1,5 @@
 import '../geo.dart';
+import '../motion_classifier.dart';
 import '../pistes.dart';
 import 'models.dart';
 
@@ -46,13 +47,13 @@ class Whereabouts {
     return c == null ? name : '$name ($c)';
   }
 
-  /// A short sentence for a member in [state] (idle | skiing | lift |
-  /// unknown): "On Masse 1", "Skiing Jerusalem (blue)", "On Jerusalem (blue)",
+  /// A short sentence for a member doing [activity] (null: not known):
+  /// "On Masse 1", "Skiing Jerusalem (blue)", "On Jerusalem (blue)",
   /// "At Masse 1".
-  String phrase(String state) => switch (kind) {
+  String phrase(Activity? activity) => switch (kind) {
         WhereKind.lift => 'On $text',
         WhereKind.nearLift => 'At $text',
-        WhereKind.piste => state == 'skiing' ? 'Skiing $text' : 'On $text',
+        WhereKind.piste => activity == Activity.skiing ? 'Skiing $text' : 'On $text',
       };
 
   @override
@@ -71,8 +72,8 @@ String? pisteColourWord(String difficulty) => switch (difficulty) {
       _ => null,
     };
 
-/// Describe the position ([lat], [lon]) of somebody whose activity is [state]
-/// (idle | skiing | lift | unknown):
+/// Describe the position ([lat], [lon]) of somebody doing [activity] (null:
+/// not known):
 ///
 ///  * on a lift: the nearest named lift within [liftRangeM];
 ///  * otherwise: the nearest named piste within [pisteRangeM], with its
@@ -85,7 +86,7 @@ Whereabouts? describeWhereabouts(
   PisteIndex index, {
   required double lat,
   required double lon,
-  required String state,
+  required Activity? activity,
   double liftRangeM = 80,
   double pisteRangeM = 60,
 }) {
@@ -96,9 +97,9 @@ Whereabouts? describeWhereabouts(
     return Whereabouts(kind: as, name: way.name, detail: way.detail, distanceM: distanceToWay(lat, lon, way));
   }
 
-  if (state == 'lift') return find(MapWayKind.lift, liftRangeM, WhereKind.lift);
+  if (activity == Activity.lift) return find(MapWayKind.lift, liftRangeM, WhereKind.lift);
   final piste = find(MapWayKind.piste, pisteRangeM, WhereKind.piste);
-  if (piste != null || state != 'idle') return piste;
+  if (piste != null || activity != Activity.idle) return piste;
   return find(MapWayKind.lift, pisteRangeM, WhereKind.nearLift);
 }
 
@@ -106,7 +107,7 @@ Whereabouts? describeWhereabouts(
 Whereabouts? whereIs(PisteIndex index, GroupMember member) {
   final p = member.position;
   if (p == null) return null;
-  return describeWhereabouts(index, lat: p.lat, lon: p.lon, state: member.state);
+  return describeWhereabouts(index, lat: p.lat, lon: p.lon, activity: member.activity);
 }
 
 /// Distance in metres from a point to the nearest part of [way].
