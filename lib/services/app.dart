@@ -12,6 +12,7 @@ import '../data/settings.dart';
 import 'diagnostics.dart';
 import 'friends_service.dart';
 import 'health_service.dart';
+import 'lift_alert_notifier.dart';
 import 'lift_speeds.dart';
 import 'piste_service.dart';
 import 'ratings.dart';
@@ -39,6 +40,10 @@ class App {
   final HealthService health;
   final StravaService strava;
 
+  /// The "nearly at the top" warnings: Settings tries them out with it, and
+  /// on iOS the recorder gives them through it.
+  final LiftAlertNotifier liftNotifier;
+
   /// Lift speeds learned from recorded rides.
   late final LiftSpeedLearner liftSpeeds =
       LiftSpeedLearner(stored: settings.liftSpeeds, save: settings.setLiftSpeeds);
@@ -48,7 +53,7 @@ class App {
   final ValueNotifier<int> historyChanged = ValueNotifier(0);
 
   App._(this.settings, this.db, this.tracking, this.friends, this.tiles, this.downloader, this.pistes, this.diagnostics,
-      this.weather, this.slopeStatus, this.ratings, this.health, this.strava);
+      this.weather, this.slopeStatus, this.ratings, this.health, this.strava, this.liftNotifier);
 
   /// Assemble an app from parts without touching any plugin (widget tests).
   @visibleForTesting
@@ -57,8 +62,10 @@ class App {
       SlopeStatusService? slopeStatus,
       RatingsService? ratings,
       HealthService? health,
-      StravaService? strava})
-      : diagnostics = Diagnostics(db, source: 'app'),
+      StravaService? strava,
+      LiftAlertNotifier? liftNotifier})
+      : liftNotifier = liftNotifier ?? LiftAlertNotifier(),
+        diagnostics = Diagnostics(db, source: 'app'),
         weather = weather ?? WeatherService(Directory.systemTemp, enabled: false),
         slopeStatus = slopeStatus ?? SlopeStatusService(Directory.systemTemp, enabled: false),
         ratings = ratings ?? RatingsService(Directory.systemTemp.createTempSync('ratings')),
@@ -84,9 +91,11 @@ class App {
     final support = await getApplicationSupportDirectory();
     final tiles = TileStore(Directory(p.join(support.path, 'tiles')));
     final pistes = PisteService(support);
+    final liftNotifier = LiftAlertNotifier();
     final RecorderLink link = Platform.isAndroid
         ? AndroidServiceLink()
-        : LocalRecorderLink(db: db, settings: settings, supportDir: support, diagnostics: diagnostics);
+        : LocalRecorderLink(
+            db: db, settings: settings, supportDir: support, diagnostics: diagnostics, liftAlerts: liftNotifier);
     final tracking = TrackingService(db, settings, link: link, diagnostics: diagnostics);
     tracking.analyseInBackground = true;
     final friends = FriendsService(settings, tracking);
@@ -103,7 +112,7 @@ class App {
     unawaited(ratings.load());
     final strava = StravaService(settings, launch: (uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
     final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus,
-        ratings, health, strava);
+        ratings, health, strava, liftNotifier);
     instance = app;
     // A recording that has just stopped goes to the health store as a workout.
     bool wasRecording = tracking.isRecording;

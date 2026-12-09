@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The recording notification icon is looked up by name at runtime (by the geolocator
      plugin), so the resource shrinker cannot see that it is used. Without this it would be
-     stripped from release builds and the foreground service could not show its notification. -->
+     stripped from release builds and the foreground service could not show its notification.
+     The same goes for the chimes of the "nearly at the top" lift warnings, which the
+     notification channels name at runtime (tool/make_lift_sounds.py writes them). -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_recording,@mipmap/ic_launcher" />
+    tools:keep="@drawable/ic_stat_recording,@mipmap/ic_launcher,@raw/lift_minute,@raw/lift_half_minute" />

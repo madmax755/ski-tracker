@@ -26,6 +26,7 @@ import 'package:skitracker/services/tile_cache.dart';
 import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/theme.dart';
 
+import '../support/lift_notifier.dart';
 import '../support/synthetic_day.dart';
 
 /// Where PNGs go. Null: the shot tests are skipped.
@@ -189,7 +190,8 @@ Future<ShotApp> makeShotApp(WidgetTester tester, {GroupCredentials? group}) asyn
     final tracking = FakeTracking(db, settings);
     final friends = FriendsService(settings, tracking);
     final tiles = OfflineTiles(Directory(tileDir ?? '${dir.path}/tiles'));
-    final app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir));
+    final app = App.forTesting(settings, db, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
+        liftNotifier: FakeLiftNotifier());
     await friends.init(dir);
     out = ShotApp(app, tracking, db, tiles);
   });

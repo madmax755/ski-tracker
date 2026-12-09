@@ -20,6 +20,11 @@ Package id `com.maxkendall.skitracker`. One codebase in `lib/`, a tiny friend-lo
 - **Track screen:** a ready panel that agrees with the background checklist, live speed and state,
   the run or lift in progress (with the piste name), today's totals, the mountain forecast, and a
   hold-to-stop button sized for gloves.
+- **Nearly at the top:** on a mapped lift, a notification with a buzz of its own a minute before
+  the top station (two long beats) and again at half a minute (four quick ones), felt with the
+  phone in a pocket and the screen off, and repeated by a watch. A chime can be switched on as
+  well. Given by the recorder itself, so it works with the app swiped away. Settings → *On the
+  lift* has the switches and a **Try it** row.
 - **Map:** pistes and lifts are drawn from OpenStreetMap vector data (difficulty colours, lift
   types, names), over an OSM base map in three styles (Night, Snow, Classic) with relief shading.
   Your track is coloured by speed; tap a run, a lift or a piste for its card. Follow-me, "show
@@ -179,13 +184,14 @@ lib/core/        pure Dart, unit tested: classifier, lift lines, stats, season, 
 lib/data/        SQLite (sqflite, schema v3) and settings (shared_preferences)
 lib/services/    recorder (GPS → SQLite → sharing), its Android service and the UI's link to it,
                  barometer, diagnostics log, export, friends, tile cache, offline regions,
-                 piste data, weather
+                 piste data, weather, the lift warnings' notifications
 lib/ui/design/   the design system: tokens, panels, stats, buttons, rows, sheets, motion, haptics
 lib/ui/          screens: Track, Map (map/), History and Day (history/, day/), Friends (friends/),
                  Settings (settings/), background checklist (setup/), introduction (onboarding/)
 server/          Node 20 friend server (zero dependencies), tests, simulator
 docs/            how detection works and how it was evaluated
-tool/            analyze_gpx.dart (inspect a recording), shots.sh (render every screen)
+tool/            analyze_gpx.dart (inspect a recording), shots.sh (render every screen),
+                 make_lift_sounds.py (the lift warnings' chimes)
 test/            Dart tests, the synthetic ski-day generator, screenshot tests (test/shots/)
 ```
 
@@ -334,6 +340,13 @@ run `./gradlew --stop` in `android/` after building.
 - **The notification and the screen can count differently** for a while when an area's piste data
   is saved during a recording: the screen uses the lift lines at once, the recording service from
   its next start. Stored totals always come from the full classification.
+- **The lift warnings have not been felt on a lift yet.** When they come is tested against drawn
+  rides; the notifications themselves (the buzz patterns, the chime, an iPhone in a pocket) only
+  on paper. They need the area's piste data saved and the lift on it, are for the top of the whole
+  lift (a mid-station passes without one), and follow the phone's own rules: nothing on silent or
+  in Do Not Disturb unless the phone lets alarms through. An iPhone chooses the buzz itself, so
+  there the two warnings feel alike and differ in the chime and the words. Each one is written to
+  the diagnostics log with what it was worked out from.
 - **The swipe-away behaviour depends on the phone.** It is built on Android's documented
   foreground-service behaviour, but OxygenOS and others can still kill a process; if that happens
   the service restarts itself and continues the same recording with a gap, and the diagnostics log

@@ -497,7 +497,8 @@ class TrackingService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The user changed group, name or sharing: pass it on to the recorder.
+  /// The user changed group, name, sharing or the lift warnings: pass it on
+  /// to the recorder.
   Future<void> recorderSettingsChanged() async {
     try {
       await link?.settingsChanged();

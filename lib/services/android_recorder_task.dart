@@ -10,6 +10,7 @@ import '../data/settings.dart';
 import 'barometer.dart';
 import 'diagnostics.dart';
 import 'geoid_asset.dart';
+import 'lift_alert_notifier.dart';
 import 'location_sources.dart';
 import 'recorder.dart';
 
@@ -38,6 +39,7 @@ class RecorderTaskHandler extends TaskHandler {
   DateTime _batteryReadAt = DateTime.fromMillisecondsSinceEpoch(0);
   String? _shownText;
   bool _stopping = false;
+  final LiftAlertNotifier _liftAlerts = LiftAlertNotifier();
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
@@ -95,6 +97,8 @@ class RecorderTaskHandler extends TaskHandler {
       diagnostics: diagnostics,
       // Android reports height above the ellipsoid, not above sea level.
       geoid: await loadGeoidModel(),
+      // From here, not from the app: it is felt with the app swiped away.
+      onLiftAlert: (due) => _liftAlerts.present(due, chime: settings.liftAlertChime),
     );
     _recorder = recorder;
     await recorder.start(by: bySystem ? 'Android (service restart)' : 'the app');

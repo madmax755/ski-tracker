@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -179,6 +181,10 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
       if (await Permissions.locationNotYetAsked() && !await Permissions.mayAskForLocation()) return;
       // Android 13+: without this the "recording" notification is hidden.
       await Permissions.askNotificationsOnce();
+      // iOS: the warnings near the top of a lift are notifications, which it
+      // asks about once. Answered before recording starts, so its question
+      // and the one about location do not come on top of each other.
+      if (Platform.isIOS && app.settings.liftAlerts) await app.liftNotifier.ask();
       final failure = await app.tracking.start();
       if (!mounted) return;
       switch (failure) {
