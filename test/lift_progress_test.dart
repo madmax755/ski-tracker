@@ -212,7 +212,7 @@ void main() {
       expect(q.arriveAt, isNotNull);
     });
 
-    test('boarding at the mid-station starts half way up', () {
+    test('boarding at the mid-station: the ride is from there to the top', () {
       final ways = <MapWay>[];
       final k = _arrive(4);
       final bottom = k.here;
@@ -229,7 +229,13 @@ void main() {
       ways.add(liftLine('Tougnète 2', 'gondola', [mid, k.here]));
       final p = _at(k, ways, again, again + 60000)!;
       expect(p.name, 'Tougnète 2');
-      expect(p.fractionAt(p.atMs), closeTo(0.6, 0.02));
+      // 300 m up the 1500 m left to ride, not 1800 of the whole lift's 3000.
+      expect(p.course.sections.map((w) => w.name), ['Tougnète 2']);
+      expect(p.lengthM, closeTo(1500, 5));
+      expect(p.course.midStationsM, isEmpty);
+      expect(p.doneM, closeTo(300, 20));
+      expect(p.fractionAt(p.atMs), closeTo(0.2, 0.02));
+      expect((p.arriveAt! - (again + 300000)).abs(), lessThan(12000));
     });
 
     test('two lifts of their own names that merely share a station are two courses', () {
