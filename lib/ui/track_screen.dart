@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/pistes.dart';
+import 'day/time_split.dart';
 import '../core/day_profile.dart';
 import '../core/format.dart';
 import '../core/geo.dart';
@@ -356,16 +357,11 @@ class _TrackScreenState extends State<TrackScreen> with WidgetsBindingObserver {
                     const SizedBox(height: Space.sm + 2),
                   ],
                   // All in order and not the first day ever: nothing to say,
-                  // so nothing is said. What is shared with friends still is.
+                  // so nothing is said; the screen starts with the weather.
+                  // (Sharing with the group is on the Friends tab and in the
+                  // panel when something needs doing.)
                   if (!recording && readiness.clear && !(day.stats.isEmpty && _lastDay == null))
-                    for (final c in readiness.checks)
-                      if (c.level == _Level.note)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: Space.xs),
-                          child: _CheckRow(check: c, onTap: null),
-                        )
-                      else
-                        const SizedBox.shrink()
+                    const SizedBox.shrink()
                   else
                   GlassPanel(
                     tint: recording
@@ -1226,11 +1222,7 @@ class _Today extends StatelessWidget {
                   // Close under the ribbon: the bar totals what it shows.
                   const SizedBox(height: Space.sm),
                 ],
-                SplitBar(parts: [
-                  SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
-                  SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
-                  SplitPart(label: 'Stopped', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
-                ]),
+                TimeSplit(stats: s),
               ],
             ),
           ),

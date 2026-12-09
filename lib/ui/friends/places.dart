@@ -9,11 +9,11 @@ import 'friend_view.dart';
 /// A named lift or piste. A piste is usually many map ways with one name;
 /// they are one place here.
 class NamedPlace {
-  final MapWayKind kind;
   final String name;
 
-  /// The piste's difficulty or the lift's type, as on the map.
-  final String detail;
+  /// The lift, or the hardest stretch of the piste: what kind of lift it
+  /// is, what colour the piste.
+  final MapWay way;
 
   /// The point of it to meet at: the nearest point of a piste, the nearer
   /// end of a lift (a lift is boarded and left at its ends) when my position
@@ -25,16 +25,18 @@ class NamedPlace {
   final double? distanceM;
 
   const NamedPlace({
-    required this.kind,
     required this.name,
-    required this.detail,
+    required this.way,
     required this.lat,
     required this.lon,
     this.distanceM,
   });
 
-  bool get isLift => kind == MapWayKind.lift;
+  MapWayKind get kind => way.kind;
+  bool get isLift => way is Lift;
 }
+
+int _rank(MapWay w) => switch (w) { Piste(:final difficulty) => difficultyRank(difficulty), Lift() => 0 };
 
 /// Every named lift and piste of [index], nearest to [me] first
 /// (alphabetical when my position is unknown).
@@ -49,12 +51,7 @@ List<NamedPlace> namedPlaces(PisteIndex index, {MyPosition? me}) {
   for (final ways in groups.values) {
     final first = ways.first;
     // The hardest stretch names the piste's colour, as for a recorded run.
-    var detail = first.detail;
-    if (first.kind == MapWayKind.piste) {
-      for (final w in ways) {
-        if (difficultyRank(w.detail) > difficultyRank(detail)) detail = w.detail;
-      }
-    }
+    final hardest = ways.reduce((a, b) => _rank(b) > _rank(a) ? b : a);
     double lat, lon;
     double? dist;
     if (me == null) {
@@ -92,7 +89,7 @@ List<NamedPlace> namedPlaces(PisteIndex index, {MyPosition? me}) {
       }
       dist = best;
     }
-    out.add(NamedPlace(kind: first.kind, name: first.name.trim(), detail: detail, lat: lat, lon: lon, distanceM: dist));
+    out.add(NamedPlace(name: first.name.trim(), way: hardest, lat: lat, lon: lon, distanceM: dist));
   }
   out.sort((a, b) {
     final da = a.distanceM, db = b.distanceM;

@@ -130,11 +130,11 @@ class LeaveBy {
   final DateTime at;
 
   /// The lift that decides it, and its closing time (resort time).
-  final MapWay lift;
+  final Lift lift;
   final String closes;
   const LeaveBy(this.at, this.lift, this.closes);
 
-  String get liftName => lift.name.isEmpty ? 'the ${liftTypeName(lift.detail).toLowerCase()}' : lift.name;
+  String get liftName => lift.name.isEmpty ? 'the ${lift.type.label.toLowerCase()}' : lift.name;
 }
 
 /// Up and down along a route, from the heights stored for the relief.
@@ -819,14 +819,8 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
       final len = r.stepEndM(k) - r.stepStartM[k];
       // On it already: it no longer matters when it closes.
       if (k == p.step && len > 0 && (p.alongM - r.stepStartM[k]) / len >= 0.05) continue;
-      MapWay? way;
-      for (final l in r.route.legs) {
-        if (l.way != null && l.way!.kind == MapWayKind.lift && st.wayIds.contains(l.way!.id)) {
-          way = l.way;
-          break;
-        }
-      }
-      if (way == null) continue;
+      final way = st.way;
+      if (way is! Lift) continue;
       final closes = board.forWay(way)?.closes;
       final c = clockMinutes(closes);
       if (c == null) continue;
@@ -921,7 +915,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
       var known = true;
       try {
         for (final s in r.steps) {
-          if (s.kind == StepKind.walk || s.path.length < 4) continue;
+          if (s.kind == LegKind.walk || s.path.length < 4) continue;
           final a = await heights.heightAt(s.path[0], s.path[1]);
           final b = await heights.heightAt(s.path[s.path.length - 2], s.path.last);
           if (a == null || b == null) {
@@ -930,7 +924,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
           }
           if (s.isLift) {
             climb += math.max(0, b - a);
-          } else if (s.kind == StepKind.ski) {
+          } else if (s.kind == LegKind.piste) {
             descent += math.max(0, a - b);
           }
         }
@@ -979,8 +973,8 @@ String _wayName(MapWay w) => w.name.isEmpty ? 'A ${w.kind == MapWayKind.lift ? '
 /// not use those).
 Destination? destinationOf(MapWay way, {bool top = false}) {
   if (way.pointCount < 2 || way.isArea) return null;
-  if (way.kind == MapWayKind.lift) {
-    final type = liftTypeName(way.detail).toLowerCase();
+  if (way is Lift) {
+    final type = way.type.label.toLowerCase();
     final name = way.name.isEmpty ? 'the $type' : '${way.name} $type';
     if (top) {
       return Destination(way.coords[way.coords.length - 2], way.coords.last, 'the top of $name', kind: DestinationKind.liftTop);

@@ -14,7 +14,7 @@ typedef RideFixes = ({List<TrackPoint> points, List<double> altitude, int start,
 /// often draws "Olympe 1", "Olympe 2" and "Olympe 3" as three ways).
 class LiftCourse {
   /// The lines, in the order ridden.
-  final List<MapWay> sections;
+  final List<Lift> sections;
 
   /// Lat/lon of the whole course from the station boarded towards to the
   /// station ridden to, and the distance along it at each point.
@@ -32,7 +32,7 @@ class LiftCourse {
   double get lengthM => _cum.last;
 
   /// The section at [m] along the course.
-  MapWay sectionAt(double m) {
+  Lift sectionAt(double m) {
     int k = 0;
     while (k + 1 < sections.length && _sectionStartM[k + 1] <= m) {
       k++;
@@ -49,11 +49,11 @@ class LiftCourse {
   /// the same kind, without turning back, and of the same name but for a
   /// section number. Two lifts that merely share a station have their own
   /// names, and stay apart.
-  static LiftCourse build(MapWay way, int dir, Iterable<MapWay> lifts) {
+  static LiftCourse build(Lift way, int dir, Iterable<Lift> lifts) {
     final family = _family(way.name);
-    final chain = <(MapWay, bool)>[(way, dir < 0)];
+    final chain = <(Lift, bool)>[(way, dir < 0)];
     final used = {way.id};
-    List<double> pts(MapWay w, bool rev) {
+    List<double> pts(Lift w, bool rev) {
       final out = <double>[];
       for (int i = 0; i < w.pointCount; i++) {
         final k = rev ? w.pointCount - 1 - i : i;
@@ -66,17 +66,17 @@ class LiftCourse {
 
     // From the end of the line in direction [ahead] (true: forwards), the one
     // line that carries on, and whether it runs reversed.
-    (MapWay, bool)? next(MapWay w, bool rev, bool ahead) {
+    (Lift, bool)? next(Lift w, bool rev, bool ahead) {
       if (family.isEmpty) return null;
       final p = pts(w, rev);
       final n = p.length;
       final endLat = ahead ? p[n - 2] : p[0], endLon = ahead ? p[n - 1] : p[1];
       final inLat = ahead ? p[n - 4] : p[2], inLon = ahead ? p[n - 3] : p[3];
       final heading = ahead ? bearing(inLat, inLon, endLat, endLon) : bearing(endLat, endLon, inLat, inLon);
-      (MapWay, bool)? found;
+      (Lift, bool)? found;
       for (final o in lifts) {
-        if (used.contains(o.id) || o.kind != MapWayKind.lift || o.pointCount < 2) continue;
-        if (o.detail != w.detail || _family(o.name) != family) continue;
+        if (used.contains(o.id) || o.pointCount < 2) continue;
+        if (o.type != w.type || _family(o.name) != family) continue;
         final c = o.coords, m = o.pointCount;
         final first = haversine(endLat, endLon, c[0], c[1]) <= _stationM;
         final last = haversine(endLat, endLon, c[2 * m - 2], c[2 * m - 1]) <= _stationM;
@@ -125,6 +125,28 @@ class LiftCourse {
       }
     }
     return LiftCourse._([for (final (w, _) in chain) w], coords, cum, mids, starts);
+  }
+
+  /// The course from the station at [fromM] on (a mid-station of this one):
+  /// what is ridden by somebody who got on there.
+  LiftCourse startingAt(double fromM) {
+    int k = 0;
+    while (k + 1 < sections.length && _sectionStartM[k + 1] <= fromM + 1e-6) {
+      k++;
+    }
+    if (k == 0) return this;
+    final at = _sectionStartM[k];
+    int i = 0;
+    while (i + 1 < _cum.length && _cum[i] < at - 1e-6) {
+      i++;
+    }
+    return LiftCourse._(
+      sections.sublist(k),
+      _coords.sublist(2 * i),
+      [for (int j = i; j < _cum.length; j++) _cum[j] - at],
+      [for (final m in midStationsM) if (m > at + 1e-6) m - at],
+      [for (int j = k; j < sections.length; j++) _sectionStartM[j] - at],
+    );
   }
 
   /// "Olympe 2" and "Olympe" are of one family; "Plan des Mains" of its own.
@@ -201,6 +223,10 @@ class LiftProgress {
   /// Clearly going down (a gondola ridden back to the valley).
   bool get descends => climbedM <= -15 || (verticalToGoM ?? 0) <= -15;
 
+  /// The first fix on the line this close before a mid-station (or beyond
+  /// it): the rider got on there.
+  static const double boardedNearM = 80;
+
   /// Fixes can be missing for a while (a cabin without sky): the position
   /// is carried on at [speed] for up to this long, never past a station.
   static const int maxCarryMs = 120000;
@@ -263,7 +289,18 @@ class LiftProgress {
       }
     }
     if (pick == null) return null;
-    final course = LiftCourse.build(pick.way, pick.toM > pick.fromM ? 1 : -1, lines.ways);
+    var course = LiftCourse.build(pick.way, pick.toM > pick.fromM ? 1 : -1, lines.ways);
+    // Got on at a mid-station: the ride is from there to the top, not the
+    // whole lift from the valley.
+    if (course.midStationsM.isNotEmpty) {
+      for (int i = board; i <= last; i++) {
+        final at = course.locate(pts[i].lat, pts[i].lon);
+        if (at.off > LiftLines.corridorM) continue;
+        final joined = course.midStationsM.where((m) => m <= at.m + boardedNearM);
+        if (joined.isNotEmpty) course = course.startingAt(joined.last);
+        break;
+      }
+    }
 
     // The ride laid along the course: fixes from boarding on that lie on it.
     final ts = <int>[], ms = <double>[];

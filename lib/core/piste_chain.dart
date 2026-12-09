@@ -86,11 +86,11 @@ double polylineLengthM(List<double> c) {
 
 /// Whether [a] and [b] can be pieces of one piste.
 bool samePiste(MapWay a, MapWay b) =>
-    a.kind == MapWayKind.piste &&
-    b.kind == MapWayKind.piste &&
+    a is Piste &&
+    b is Piste &&
     !a.isArea &&
     !b.isArea &&
-    a.detail == b.detail &&
+    a.difficulty == b.difficulty &&
     slopeNameKey(a.name).isNotEmpty &&
     slopeNameKey(a.name) == slopeNameKey(b.name);
 

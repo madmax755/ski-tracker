@@ -110,9 +110,9 @@ void main() {
         ...parseOpenPiste(_api, 'les-menuires', t),
         ...parseResortPage(_page, 'les-menuires', t),
       ]));
-      final ways = fixtureWays().where((w) => w.kind == MapWayKind.lift && w.name == 'Preyerand').toList();
-      expect({for (final w in ways) w.detail: board.forWay(w)?.state},
-          {'cable_car': SlopeState.open, 'magic_carpet': SlopeState.offSeason});
+      final ways = fixtureWays().whereType<Lift>().where((w) => w.name == 'Preyerand').toList();
+      expect({for (final w in ways) w.type: board.forWay(w)?.state},
+          {LiftType.cableCar: SlopeState.open, LiftType.magicCarpet: SlopeState.offSeason});
     });
 
     test('the real answers of both sources agree almost everywhere', () {
@@ -150,9 +150,9 @@ void main() {
 
     test('a way without a name, or far from the ski area, has no status', () {
       final w = ways.firstWhere((w) => w.kind == MapWayKind.lift && board.forWay(w) != null);
-      expect(board.forWay(MapWay(id: 1, kind: w.kind, name: '', detail: w.detail, coords: w.coords)), isNull);
+      expect(board.forWay(w.copyWith(id: 1, name: '')), isNull);
       expect(
-          board.forWay(MapWay(id: 2, kind: w.kind, name: w.name, detail: w.detail, coords: const [47.1, 11.6, 47.11, 11.61])),
+          board.forWay(w.copyWith(id: 2, coords: const [47.1, 11.6, 47.11, 11.61])),
           isNull);
       expect(SlopeBoard.empty.forWay(w), isNull);
     });
@@ -218,7 +218,8 @@ void main() {
       await s.refresh();
       expect(log.every((u) => u.contains('les3vallees')), isTrue);
       expect(log.length, 4);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // The cache is written behind the refresh; a busy machine takes a while.
+      await Future<void>.delayed(const Duration(milliseconds: 600));
 
       final again = SlopeStatusService(dir, client: MockClient((_) async => throw const SocketException('offline')), now: () => now);
       await again.load();

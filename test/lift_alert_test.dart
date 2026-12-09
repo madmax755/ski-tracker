@@ -62,7 +62,7 @@ void main() {
       final board = k.timeMs;
       k.straight(alongM: 1200, gainM: 400, speed: 5, bearing: 200);
       final top = k.timeMs;
-      final ways = [liftLine('Plan des Mains', 'chair_lift', [bottom, k.here])];
+      final ways = [liftLine('Plan des Mains', LiftType.chairLift, [bottom, k.here])];
       k.walk(20, speed: 1.5);
       k.stand(40);
 
@@ -83,7 +83,7 @@ void main() {
       final board = k.timeMs;
       k.straight(alongM: 1500, gainM: 450, speed: 5, bearing: 200);
       final top = k.timeMs;
-      final ways = [liftLine('', 'chair_lift', [bottom, k.here])];
+      final ways = [liftLine('', LiftType.chairLift, [bottom, k.here])];
       k.stand(30);
 
       final given = _watch(k, ways, board, k.timeMs, everyS: every);
@@ -107,7 +107,7 @@ void main() {
       final again = k.timeMs;
       k.straight(alongM: 500, gainM: 170, speed: 5, bearing: 200);
       final top = k.timeMs;
-      final ways = [liftLine('Plan des Mains', 'chair_lift', [bottom, k.here])];
+      final ways = [liftLine('Plan des Mains', LiftType.chairLift, [bottom, k.here])];
       k.stand(30);
 
       final given = _watch(k, ways, board, k.timeMs);
@@ -127,7 +127,7 @@ void main() {
       final board = k.timeMs;
       k.straight(alongM: 1800, gainM: 500, speed: 6, bearing: 200);
       final top = k.timeMs;
-      final ways = [liftLine('Saulire', 'gondola', [bottom, k.here])];
+      final ways = [liftLine('Saulire', LiftType.gondola, [bottom, k.here])];
 
       // The last 80 s of the ride leave no fix; the recorder ticks on.
       final given = _watch(k, ways, board, top, hole: (from: top - 80000, to: top));
@@ -144,7 +144,7 @@ void main() {
     final board = k.timeMs;
     k.straight(alongM: 2400, gainM: 600, speed: 5, bearing: 200);
     final top = k.timeMs;
-    final ways = [liftLine('Saulire', 'gondola', [bottom, k.here])];
+    final ways = [liftLine('Saulire', LiftType.gondola, [bottom, k.here])];
     // Four minutes without a fix, to the top.
     final given = _watch(k, ways, board, top, hole: (from: top - 240000, to: top));
     expect(given, isEmpty);
@@ -161,7 +161,7 @@ void main() {
     for (int ride = 0; ride < 2; ride++) {
       k.straight(alongM: 1200, gainM: 400, speed: 5, bearing: 200);
       tops.add(k.timeMs);
-      ways ??= [liftLine('Plan des Mains', 'chair_lift', [bottom, k.here])];
+      ways ??= [liftLine('Plan des Mains', LiftType.chairLift, [bottom, k.here])];
       k.walk(20, speed: 1.5);
       k.stand(40);
       k.skiTo(bottom, dropM: 400, speed: 11);
@@ -184,7 +184,7 @@ void main() {
       final board = k.timeMs;
       k.straight(alongM: 245, gainM: 75, speed: 3.5, bearing: 200);
       final top = k.timeMs;
-      final ways = [liftLine('Stade', 'drag_lift', [bottom, k.here])];
+      final ways = [liftLine('Stade', LiftType.dragLift, [bottom, k.here])];
       k.stand(30);
 
       final given = _watch(k, ways, board, k.timeMs);
@@ -206,7 +206,7 @@ void main() {
       final board = k.timeMs;
       k.straight(alongM: 300, gainM: 90, speed: 3.5, bearing: 200);
       final top = k.timeMs;
-      final ways = [liftLine('Stade', 'drag_lift', [bottom, k.here])];
+      final ways = [liftLine('Stade', LiftType.dragLift, [bottom, k.here])];
       k.stand(30);
 
       final given = _watch(k, ways, board, k.timeMs);
@@ -255,7 +255,7 @@ void main() {
     final start = k.timeMs;
     k.straight(alongM: 1200, gainM: 400, speed: 5, bearing: 200);
     final elsewhere = [
-      liftLine('Elsewhere', 'chair_lift', [towards(bottom, 90, 3000), towards(bottom, 90, 4000)])
+      liftLine('Elsewhere', LiftType.chairLift, [towards(bottom, 90, 3000), towards(bottom, 90, 4000)])
     ];
     k.stand(40);
     k.ski(dropM: 300, speed: 12, bearing: 20);

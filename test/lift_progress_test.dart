@@ -46,7 +46,7 @@ void main() {
         final bottom = k.here;
         final board = k.timeMs;
         k.straight(alongM: 1200, gainM: 400, speed: 5, bearing: 200);
-        final ways = [liftLine('Plan des Mains', 'chair_lift', [bottom, k.here])];
+        final ways = [liftLine('Plan des Mains', LiftType.chairLift, [bottom, k.here])];
         final reason = 'seed $seed';
 
         // 96 s in: 480 m of 1200.
@@ -72,7 +72,7 @@ void main() {
       final bottom = k.here;
       final board = k.timeMs;
       k.straight(alongM: 1200, gainM: 400, speed: 5, bearing: 200);
-      final ways = [liftLine('Plan des Mains', 'chair_lift', [bottom, k.here])];
+      final ways = [liftLine('Plan des Mains', LiftType.chairLift, [bottom, k.here])];
       final p = _at(k, ways, board, board + 60000)!;
       expect(p.doneAt(p.atMs - 5000), p.doneM);
       expect(p.doneAt(p.atMs + 10000) - p.doneM, closeTo(10 * p.speed!, 0.01));
@@ -87,7 +87,7 @@ void main() {
       final bottom = k.here;
       final board = k.timeMs;
       k.straight(alongM: 1200, gainM: 400, speed: 5, bearing: 200);
-      final ways = [liftLine('Chair', 'chair_lift', [bottom, k.here])];
+      final ways = [liftLine('Chair', LiftType.chairLift, [bottom, k.here])];
       final p = _at(k, ways, board, board + 9000);
       expect(p, isNull, reason: 'under 50 m along the line: no direction yet');
       final q = _at(k, ways, board, board + 25000)!;
@@ -105,7 +105,7 @@ void main() {
       final atAngle = k.timeMs;
       k.straight(alongM: 700, gainM: 200, speed: 4, bearing: 60);
       final top = k.here;
-      final ways = [liftLine('Jardin Alpin', 'gondola', [bottom, angle, top])];
+      final ways = [liftLine('Jardin Alpin', LiftType.gondola, [bottom, angle, top])];
       final reason = 'seed $seed';
 
       final p = _at(k, ways, board, atAngle)!;
@@ -124,7 +124,7 @@ void main() {
     final bottom = k.here;
     final board = k.timeMs;
     k.straight(alongM: 900, gainM: 300, speed: 5, bearing: 120);
-    final ways = [liftLine('Drawn backwards', 'chair_lift', [k.here, bottom])];
+    final ways = [liftLine('Drawn backwards', LiftType.chairLift, [k.here, bottom])];
     final p = _at(k, ways, board, board + 120000)!;
     expect(p.doneM, closeTo(600, 15));
     expect(p.descends, isFalse);
@@ -136,7 +136,7 @@ void main() {
       final board = k.timeMs;
       final bottom = towards(k.here, 200 + 180, 600);
       k.straight(alongM: 900, gainM: 300, speed: 5, bearing: 200);
-      final ways = [liftLine('Mid boarding', 'chair_lift', [bottom, k.here])];
+      final ways = [liftLine('Mid boarding', LiftType.chairLift, [bottom, k.here])];
       final p = _at(k, ways, board, board + 60000)!;
       expect(p.lengthM, closeTo(1500, 3));
       expect(p.doneM, closeTo(900, 15), reason: 'seed $seed');
@@ -152,7 +152,7 @@ void main() {
       final board = k.timeMs;
       k.straight(alongM: 2000, gainM: -600, speed: 5, bearing: 30);
       // Mapped as lifts are, from the bottom up.
-      final ways = [liftLine('Saulire', 'gondola', [k.here, top])];
+      final ways = [liftLine('Saulire', LiftType.gondola, [k.here, top])];
       final p = _at(k, ways, board, board + 150000)!;
       expect(p.doneM, closeTo(750, 15), reason: 'seed $seed');
       expect(p.climbedM, closeTo(-225, 10), reason: 'seed $seed');
@@ -212,7 +212,7 @@ void main() {
       expect(q.arriveAt, isNotNull);
     });
 
-    test('boarding at the mid-station starts half way up', () {
+    test('boarding at the mid-station: the ride is from there to the top', () {
       final ways = <MapWay>[];
       final k = _arrive(4);
       final bottom = k.here;
@@ -225,11 +225,17 @@ void main() {
       k.stand(30);
       final again = k.timeMs;
       k.straight(alongM: 1500, gainM: 300, speed: 5, bearing: 165);
-      ways.add(liftLine('Tougnète 1', 'gondola', [bottom, mid]));
-      ways.add(liftLine('Tougnète 2', 'gondola', [mid, k.here]));
+      ways.add(liftLine('Tougnète 1', LiftType.gondola, [bottom, mid]));
+      ways.add(liftLine('Tougnète 2', LiftType.gondola, [mid, k.here]));
       final p = _at(k, ways, again, again + 60000)!;
       expect(p.name, 'Tougnète 2');
-      expect(p.fractionAt(p.atMs), closeTo(0.6, 0.02));
+      // 300 m up the 1500 m left to ride, not 1800 of the whole lift's 3000.
+      expect(p.course.sections.map((w) => w.name), ['Tougnète 2']);
+      expect(p.lengthM, closeTo(1500, 5));
+      expect(p.course.midStationsM, isEmpty);
+      expect(p.doneM, closeTo(300, 20));
+      expect(p.fractionAt(p.atMs), closeTo(0.2, 0.02));
+      expect((p.arriveAt! - (again + 300000)).abs(), lessThan(12000));
     });
 
     test('two lifts of their own names that merely share a station are two courses', () {
@@ -240,8 +246,8 @@ void main() {
       k.straight(alongM: 1500, gainM: 300, speed: 5, bearing: 150);
       final mid = k.here;
       k.straight(alongM: 1400, gainM: 280, speed: 5, bearing: 165);
-      ways.add(liftLine('Lower', 'gondola', [bottom, mid]));
-      ways.add(liftLine('Upper', 'gondola', [mid, k.here]));
+      ways.add(liftLine('Lower', LiftType.gondola, [bottom, mid]));
+      ways.add(liftLine('Upper', LiftType.gondola, [mid, k.here]));
       final p = _at(k, ways, board, board + 120000)!;
       expect(p.course.sections.map((w) => w.name), ['Lower']);
       expect(p.lengthM, closeTo(1500, 3));
@@ -250,14 +256,14 @@ void main() {
     test('sections of one name but another kind of lift, or turning back, are not chained', () {
       final a = (lat: 45.3, lon: 6.5);
       final b = towards(a, 0, 1000);
-      final up = liftLine('Roc 1', 'chair_lift', [a, b]);
-      final drag = liftLine('Roc 2', 'drag_lift', [b, towards(b, 0, 500)]);
-      final back = liftLine('Roc 3', 'chair_lift', [b, towards(b, 170, 500)]);
+      final up = liftLine('Roc 1', LiftType.chairLift, [a, b]);
+      final drag = liftLine('Roc 2', LiftType.dragLift, [b, towards(b, 0, 500)]);
+      final back = liftLine('Roc 3', LiftType.chairLift, [b, towards(b, 170, 500)]);
       expect(LiftCourse.build(up, 1, [up, drag, back]).sections, [up]);
-      final on = liftLine('Roc 2', 'chair_lift', [b, towards(b, 20, 500)]);
+      final on = liftLine('Roc 2', LiftType.chairLift, [b, towards(b, 20, 500)]);
       expect(LiftCourse.build(up, 1, [up, on, back]).sections, [up, on]);
       // Two ways on from the station: no telling which one is taken.
-      final fork = liftLine('Roc 4', 'chair_lift', [b, towards(b, 340, 500)]);
+      final fork = liftLine('Roc 4', LiftType.chairLift, [b, towards(b, 340, 500)]);
       expect(LiftCourse.build(up, 1, [up, on, fork]).sections, [up]);
       // Ridden down, the course runs the other way.
       final down = LiftCourse.build(on, -1, [up, on]);
@@ -273,7 +279,7 @@ void main() {
         final bottom = k.here;
         final board = k.timeMs;
         k.straight(alongM: 1500, gainM: 450, speed: 5, bearing: 250);
-        final ways = [liftLine('Chair', 'chair_lift', [bottom, k.here])];
+        final ways = [liftLine('Chair', LiftType.chairLift, [bottom, k.here])];
         double prev = 0;
         for (int s = 60; s <= 280; s += 20) {
           final t = board + s * 1000;
@@ -303,7 +309,7 @@ void main() {
     final stop = k.timeMs;
     k.stand(120);
     k.straight(alongM: 500, gainM: 150, speed: 5, bearing: 200);
-    final ways = [liftLine('Chair', 'chair_lift', [bottom, k.here])];
+    final ways = [liftLine('Chair', LiftType.chairLift, [bottom, k.here])];
     final p = _at(k, ways, board, stop + 60000)!;
     expect(p.paused, isTrue);
     expect(p.arriveAt, isNull);
@@ -331,7 +337,7 @@ void main() {
         final board = k.timeMs;
         k.straight(alongM: 600, gainM: 300, speed: 5, bearing: 200);
         k.straight(alongM: 600, gainM: 60, speed: 5, bearing: 200);
-        final ways = [liftLine('Chair', 'chair_lift', [bottom, top])];
+        final ways = [liftLine('Chair', LiftType.chairLift, [bottom, top])];
         final pts = _upTo(k, board + 60000);
         final alt = [for (final p in pts) p.alt];
         final ride = (points: pts, altitude: alt, start: _indexAt(pts, first), end: _indexAt(pts, firstEnd) - 1);
@@ -353,7 +359,7 @@ void main() {
       k.skiTo(bottom, dropM: 360, speed: 10);
       final board = k.timeMs;
       k.straight(alongM: 1200, gainM: 360, speed: 5, bearing: 200);
-      final ways = [liftLine('Chair', 'chair_lift', [bottom, top])];
+      final ways = [liftLine('Chair', LiftType.chairLift, [bottom, top])];
       final pts = _upTo(k, board + 120000);
       final alt = [for (final p in pts) p.alt];
       final i0 = _indexAt(pts, first), i1 = _indexAt(pts, firstEnd) - 1;
@@ -375,8 +381,8 @@ void main() {
     final bottom = k.here;
     final board = k.timeMs;
     k.straight(alongM: 1000, gainM: 300, speed: 5, bearing: 90);
-    final ridden = liftLine('Ridden', 'chair_lift', [bottom, k.here]);
-    final beside = liftLine('Beside', 'chair_lift', [towards(bottom, 0, 30), towards(k.here, 0, 30)]);
+    final ridden = liftLine('Ridden', LiftType.chairLift, [bottom, k.here]);
+    final beside = liftLine('Beside', LiftType.chairLift, [towards(bottom, 0, 30), towards(k.here, 0, 30)]);
     final p = _at(k, [beside, ridden], board, board + 120000)!;
     expect(p.name, 'Ridden');
   });
@@ -386,7 +392,7 @@ void main() {
     final bottom = k.here;
     final board = k.timeMs;
     k.straight(alongM: 1000, gainM: 300, speed: 5, bearing: 90);
-    final p = _at(k, [liftLine('', 'chair_lift', [bottom, k.here])], board, board + 120000)!;
+    final p = _at(k, [liftLine('', LiftType.chairLift, [bottom, k.here])], board, board + 120000)!;
     expect(p.name, isNull);
     expect(p.doneM, closeTo(600, 15));
   });
@@ -405,28 +411,28 @@ void main() {
     test('no lines at all, or none here', () {
       expect(_at(k, [], board, board + 120000), isNull);
       final far = towards(bottom, 0, 5000);
-      expect(_at(k, [liftLine('Far', 'chair_lift', [far, towards(far, 90, 1000)])], board, board + 120000), isNull);
+      expect(_at(k, [liftLine('Far', LiftType.chairLift, [far, towards(far, 90, 1000)])], board, board + 120000), isNull);
     });
 
     test('an unmapped lift running 100 m from a mapped one', () {
-      final off = liftLine('Next door', 'chair_lift', [towards(bottom, 0, 100), towards(k.here, 0, 100)]);
+      final off = liftLine('Next door', LiftType.chairLift, [towards(bottom, 0, 100), towards(k.here, 0, 100)]);
       expect(_at(k, [off], board, board + 120000), isNull);
     });
 
     test('a lift that crosses under a mapped line', () {
       final mid = towards(bottom, 90, 500);
-      final across = liftLine('Across', 'chair_lift', [towards(mid, 0, 600), towards(mid, 180, 600)]);
+      final across = liftLine('Across', LiftType.chairLift, [towards(mid, 0, 600), towards(mid, 180, 600)]);
       expect(_at(k, [across], board, board + 120000), isNull);
     });
 
     test('a lift only mapped for its first stretch, once past its end', () {
-      final short = liftLine('Short', 'chair_lift', [bottom, towards(bottom, 90, 300)]);
+      final short = liftLine('Short', LiftType.chairLift, [bottom, towards(bottom, 90, 300)]);
       expect(_at(k, [short], board, board + 40000), isNotNull);
       expect(_at(k, [short], board, board + 150000), isNull);
     });
 
     test('too few fixes since boarding, or a boarding fix not in the track', () {
-      final ways = [liftLine('Chair', 'chair_lift', [bottom, towards(bottom, 90, 1000)])];
+      final ways = [liftLine('Chair', LiftType.chairLift, [bottom, towards(bottom, 90, 1000)])];
       expect(_at(k, ways, board, board + 5000), isNull);
       final pts = _upTo(k, board + 120000);
       expect(LiftProgress.of(lines: LiftLines(ways), pts: pts, altitude: [for (final p in pts) p.alt], board: -1), isNull);

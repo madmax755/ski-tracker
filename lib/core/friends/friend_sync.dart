@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import '../motion_classifier.dart';
 import 'api.dart';
 import 'models.dart';
 import 'position_queue.dart';
@@ -99,7 +100,7 @@ class FriendSyncEngine {
   int? batteryPercent;
 
   /// Supplies the current activity for heartbeats sent while stationary.
-  String Function()? currentState;
+  Activity Function()? currentActivity;
 
   /// Called with our credentials under the group's new name when a sync
   /// shows that someone renamed the group: store them where they are kept.
@@ -286,7 +287,7 @@ class FriendSyncEngine {
       final fix = _lastFix;
       if (fix != null && _lastEnqueueAt != null && now.difference(_lastEnqueueAt!) >= currentShareInterval) {
         _lastEnqueueAt = now;
-        await queue.add(fix.copyWith(state: currentState?.call() ?? fix.state, battery: batteryPercent));
+        await queue.add(fix.copyWith(activity: currentActivity?.call() ?? fix.activity, battery: batteryPercent));
       }
     } else if (!queue.isEmpty && !(inGroup && sharingEnabled)) {
       await queue.clear();

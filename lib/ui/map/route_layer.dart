@@ -50,9 +50,9 @@ class _Projected {
       }
       legs.add(xy);
       kinds.add(switch (l.kind) {
-        'piste' => 0,
-        'lift' || 'liftDown' => 1,
-        _ => 2,
+        LegKind.piste => 0,
+        LegKind.lift || LegKind.liftDown => 1,
+        LegKind.walk => 2,
       });
     }
     final n = r.pointCount;

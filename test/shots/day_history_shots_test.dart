@@ -397,6 +397,32 @@ void main() {
     await shot(tester, 'day_zones_run');
   }, skip: skipShots != null);
 
+  testWidgets('run card: the watch has not sent the end of the run yet', (tester) async {
+    shotPhone(tester);
+    final s = await _app(tester);
+    final day = named(syntheticDayAnalysis());
+    s.tracking.day = day;
+    final run = day.runs.toList()[1];
+    final cut = run.startTime + ((run.endTime - run.startTime) * 0.55).round();
+    final a = s.app;
+    final dir = Directory.systemTemp.createTempSync('ski-heart-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final watch = _Watch([for (final x in _Watch.of(day).samples) if (x.$1 <= cut) x]);
+    App.forTesting(a.settings, a.db, a.tracking, a.friends, a.tiles, a.downloader, a.pistes,
+        ratings: a.ratings, health: HealthService(dir, backend: watch, enabled: true));
+    RunChart.clock = () => DateTime.fromMillisecondsSinceEpoch(run.endTime + 600000);
+    addTearDown(() => RunChart.clock = DateTime.now);
+    await pumpShot(tester, DayScreen(day: day.day));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.ensureVisible(_run(run.name!));
+    await tester.pump();
+    await tester.tap(_run(run.name!));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.ensureVisible(find.text('Heart rate').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    await shot(tester, 'run_heart_pending');
+  }, skip: skipShots != null);
+
   testWidgets('day screen: heart-rate zones, small phone, large text', (tester) async {
     shotPhone(tester, size: const Size(320, 568));
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;

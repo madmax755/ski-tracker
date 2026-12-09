@@ -278,11 +278,11 @@ void fakeFriends(ShotApp shotApp) {
   final now = DateTime.now().millisecondsSinceEpoch;
   final engine = shotApp.app.friends.engine;
   engine.members = [
-    GroupMember(id: 'me', name: 'Max', lastSeen: now, state: 'skiing', battery: 80,
+    GroupMember(id: 'me', name: 'Max', lastSeen: now, activity: Activity.skiing, battery: 80,
         position: SharedPosition(t: now, lat: 45.32, lon: 6.54, alt: 2104)),
-    GroupMember(id: 'sam', name: 'Samantha', lastSeen: now - 40000, state: 'lift', battery: 15,
+    GroupMember(id: 'sam', name: 'Samantha', lastSeen: now - 40000, activity: Activity.lift, battery: 15,
         position: SharedPosition(t: now - 40000, lat: 45.3180, lon: 6.5370, alt: 2500)),
-    GroupMember(id: 'jo', name: 'Jo', lastSeen: now - 400000, state: 'idle', battery: 62,
+    GroupMember(id: 'jo', name: 'Jo', lastSeen: now - 400000, activity: Activity.idle, battery: 62,
         position: SharedPosition(t: now - 400000, lat: 45.3105, lon: 6.5290, alt: 2210)),
     const GroupMember(id: 'new', name: 'Alex'),
   ];

@@ -16,9 +16,15 @@ const int _unknownRank = 0;
 /// of [rank], m/s: [typicalRunSpeed] on a red, the others in proportion to
 /// the router's own speeds.
 double referenceRunSpeed(int rank) {
-  const red = 'intermediate';
-  final d = switch (rank) { 1 => 'novice', 2 => 'easy', 3 => red, 4 => 'advanced', 5 => 'expert', _ => '' };
-  return typicalRunSpeed * pisteSpeed(d) / pisteSpeed(red);
+  final d = switch (rank) {
+    1 => Difficulty.novice,
+    2 => Difficulty.easy,
+    3 => Difficulty.intermediate,
+    4 => Difficulty.advanced,
+    5 => Difficulty.expert,
+    _ => null,
+  };
+  return typicalRunSpeed * pisteSpeed(d) / pisteSpeed(Difficulty.intermediate);
 }
 
 /// Runs of one colour added up.
@@ -43,7 +49,7 @@ Map<int, PaceTally> tallyRuns(Iterable<Segment> runs) {
     if (r.type != SegmentType.run) continue;
     final ms = r.movingMs > 0 ? r.movingMs : r.endTime - r.startTime;
     if (r.distanceM < 150 || ms < 30000) continue;
-    final rank = r.difficulty == null ? _unknownRank : difficultyRank(r.difficulty!);
+    final rank = difficultyRank(r.difficulty);
     out[rank] = (out[rank] ?? const PaceTally(0, 0, 0)) + PaceTally(r.distanceM, ms, 1);
   }
   return out;

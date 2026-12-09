@@ -80,8 +80,8 @@ class MapPalette {
     required this.trackFade,
   });
 
-  /// Piste colour in the European convention.
-  Color piste(String difficulty) => switch (difficultyRank(difficulty)) {
+  /// Piste colour in the European convention, by [difficultyRank].
+  Color pisteOfRank(int rank) => switch (rank) {
         1 => novice,
         2 => easy,
         3 => intermediate,
@@ -90,7 +90,9 @@ class MapPalette {
         _ => unknown,
       };
 
-  Color pisteLabel(String difficulty) => difficultyRank(difficulty) == 4 ? advancedLabel : piste(difficulty);
+  Color piste(Difficulty? difficulty) => pisteOfRank(difficultyRank(difficulty));
+
+  Color pisteLabel(Difficulty? difficulty) => difficulty == Difficulty.advanced ? advancedLabel : piste(difficulty);
 
   static final night = MapPalette(
     background: const Color(0xFF0C1014),
@@ -98,11 +100,11 @@ class MapPalette {
     reliefOpacity: 1,
     dark: true,
     // The app's own difficulty colours (ui/theme.dart) on the dark base.
-    novice: difficultyColor('novice'),
-    easy: difficultyColor('easy'),
-    intermediate: difficultyColor('intermediate'),
+    novice: difficultyColor(Difficulty.novice),
+    easy: difficultyColor(Difficulty.easy),
+    intermediate: difficultyColor(Difficulty.intermediate),
     advanced: const Color(0xFF05070A),
-    expert: difficultyColor('expert'),
+    expert: difficultyColor(Difficulty.expert),
     unknown: const Color(0xFF8E99A6),
     pisteCasing: const Color(0xD9000000),
     advancedCasing: const Color(0xFFE8E8E8),

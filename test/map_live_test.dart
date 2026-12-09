@@ -416,7 +416,8 @@ void main() {
       expect(s.tiles.missing, isNotEmpty);
       expect(find.text('Saved maps only'), findsNothing);
       expect(s.tiles.offline, isTrue);
-      expect(find.text('Map offline'), findsOneWidget);
+      // Said once: by the friends' bar when it is offline too, else by the map.
+      expect(find.text('Map offline').evaluate().length + find.text('Offline').evaluate().length, 1);
       expect(tester.takeException(), isNull);
     });
   });
@@ -452,8 +453,12 @@ void main() {
           'buttons': tester.getRect(find.byType(MapButtonColumn)),
           'credit': tester.getRect(find.byType(MapAttribution)),
           'get piste map': tester.getRect(find.widgetWithText(MapPill, 'Get piste map')),
-          'offline notice': tester.getRect(find.widgetWithText(MapPill, 'Map offline')),
+          for (final text in const ['Map offline', 'Offline'])
+            if (find.widgetWithText(MapPill, text).evaluate().isNotEmpty)
+              'offline notice ($text)': tester.getRect(find.widgetWithText(MapPill, text)),
         };
+        // No signal is said once, not by the friends' bar and the map both.
+        expect(parts.keys.where((k) => k.startsWith('offline notice')), hasLength(1));
         final names = parts.keys.toList();
         for (int i = 0; i < names.length; i++) {
           final a = parts[names[i]]!;
@@ -487,14 +492,13 @@ void main() {
     s.app.pistes.setRegionForTesting(
       'unnamed',
       const [
-        MapWay(
+        Piste(
           id: 1,
-          kind: MapWayKind.piste,
           name: '',
-          detail: 'intermediate',
+          difficulty: Difficulty.intermediate,
           coords: [45.3235, 6.5340, 45.3215, 6.5345, 45.3195, 6.5350],
         ),
-        MapWay(id: 2, kind: MapWayKind.lift, name: '', detail: 'chair_lift', coords: [45.3200, 6.5400, 45.3230, 6.5410]),
+        Lift(id: 2, name: '', type: LiftType.chairLift, coords: [45.3200, 6.5400, 45.3230, 6.5410]),
       ],
       fixtureBounds,
     );

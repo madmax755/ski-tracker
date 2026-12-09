@@ -13,16 +13,16 @@ import 'package:skitracker/ui/theme.dart';
 import 'shots/friends_fixture.dart';
 import 'support/piste_fixture.dart';
 
-const _roc = MapWay(id: 1, kind: MapWayKind.lift, name: 'Roc 1', detail: 'gondola', coords: [0, 0, 0.01, 0.01]);
-const _biolley = MapWay(id: 2, kind: MapWayKind.piste, name: 'Biolley', detail: 'easy', coords: [0.01, 0.01, 0, 0.02]);
+const _roc = Lift(id: 1, name: 'Roc 1', type: LiftType.gondola, coords: [0, 0, 0.01, 0.01]);
+const _biolley = Piste(id: 2, name: 'Biolley', difficulty: Difficulty.easy, coords: [0.01, 0.01, 0, 0.02]);
 
 /// 25 minutes: the gondola up, then a blue.
 SkiRoute route({double seconds = 1500, List<LateLift> late = const []}) => SkiRoute(
       seconds,
       [
-        RouteLeg('walk', null, 60, 50),
-        RouteLeg('lift', _roc, seconds - 360, 1500),
-        RouteLeg('piste', _biolley, 300, 1000),
+        RouteLeg(LegKind.walk, null, 60, 50),
+        RouteLeg(LegKind.lift, _roc, seconds - 360, 1500),
+        RouteLeg(LegKind.piste, _biolley, 300, 1000),
       ],
       lateLifts: late,
     );
@@ -84,8 +84,8 @@ void main() {
     test('how: lifts, skis or feet', () {
       expect(eta().how, 'by piste and lift');
       MeetupEta only(List<RouteLeg> legs) => MeetupEta(SkiRoute(600, legs), now: _now);
-      expect(only(const [RouteLeg('piste', _biolley, 600, 2000)]).how, 'on skis');
-      expect(only(const [RouteLeg('walk', null, 600, 300)]).how, 'on foot');
+      expect(only(const [RouteLeg(LegKind.piste, _biolley, 600, 2000)]).how, 'on skis');
+      expect(only(const [RouteLeg(LegKind.walk, null, 600, 300)]).how, 'on foot');
     });
 
     test('a lift that closes first is said plainly', () {

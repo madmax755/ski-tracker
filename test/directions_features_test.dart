@@ -580,8 +580,8 @@ void main() {
     });
 
     test('distances are to the point the way goes to', () {
-      final w = MapWay(
-          id: 1, kind: MapWayKind.lift, name: 'Up', detail: 'gondola', coords: const [45.30, 6.50, 45.32, 6.52]);
+      final w = Lift(
+          id: 1, name: 'Up', type: LiftType.gondola, coords: const [45.30, 6.50, 45.32, 6.52]);
       final index = PisteIndex([w]);
       final places = whereToPlaces(index, me: const MyPosition(45.30, 6.50), places: const []);
       final bottom = places.firstWhere((p) => !p.isTop);

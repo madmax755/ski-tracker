@@ -19,17 +19,21 @@ class SceneWay {
   final bool isArea;
   final bool isLift;
 
-  /// Difficulty rank 0..5 for pistes (0 for lifts).
-  final int rank;
-  final bool freeride;
+  /// A piste's difficulty; null for a lift, or when the map does not say.
+  final Difficulty? difficulty;
+
+  /// How a lift carries people; null for a piste.
   final LiftClass? lift;
 
   SceneWay._(this.way, this.xy, this.minX, this.minY, this.maxX, this.maxY, this.length)
       : isArea = way.isArea,
-        isLift = way.kind == MapWayKind.lift,
-        rank = way.kind == MapWayKind.piste ? difficultyRank(way.detail) : 0,
-        freeride = way.kind == MapWayKind.piste && way.detail == 'freeride',
-        lift = way.kind == MapWayKind.lift ? liftClass(way.detail) : null;
+        isLift = way is Lift,
+        difficulty = switch (way) { Piste(:final difficulty) => difficulty, Lift() => null },
+        lift = switch (way) { Lift(:final type) => type.liftClass, Piste() => null };
+
+  /// Difficulty rank 0..5 for pistes (0 for lifts).
+  int get rank => difficultyRank(difficulty);
+  bool get freeride => difficulty == Difficulty.freeride;
 
   factory SceneWay(MapWay way) {
     final n = way.pointCount;

@@ -138,7 +138,7 @@ void main() {
       int n = 0;
       return LiftLines([
         for (final s in clean.lifts)
-          MapWay(id: ++n, kind: MapWayKind.lift, name: 'Lift $n', detail: 'chair_lift', coords: [
+          Lift(id: ++n, name: 'Lift $n', type: LiftType.chairLift, coords: [
             clean.points[s.startIndex].lat, clean.points[s.startIndex].lon, //
             clean.points[s.endIndex].lat, clean.points[s.endIndex].lon,
           ]),

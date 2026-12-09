@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'distance.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +8,7 @@ import '../../core/format.dart';
 import '../../core/friends/models.dart';
 import '../../core/pistes.dart';
 import '../theme.dart';
+import 'distance.dart';
 import 'friend_view.dart';
 
 /// Friends on the piste map, as layers to drop into a `FlutterMap`:

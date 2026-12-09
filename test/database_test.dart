@@ -98,7 +98,10 @@ void main() {
           onConfigure: (db) async => db.rawQuery('PRAGMA journal_mode=WAL'),
           onCreate: (db, _) => createV1(db),
         ));
-    Future<void> add(int sid, TrackPoint q) => db.insert('points', {
+    // One batch per recording: a thousand separate inserts time out on a
+    // busy machine.
+    var batch = db.batch();
+    void add(int sid, TrackPoint q) => batch.insert('points', {
           'session_id': sid,
           'day': dayKey(DateTime.fromMillisecondsSinceEpoch(q.t)),
           't': q.t,
@@ -111,18 +114,23 @@ void main() {
         });
     final s1 = await db.insert('sessions', {'started_at': day1.millisecondsSinceEpoch});
     for (int i = 0; i < 500; i++) {
-      await add(s1, pt(day1, i));
+      add(s1, pt(day1, i));
     }
+    await batch.commit(noResult: true);
+    batch = db.batch();
     await db.update('sessions', {'ended_at': day1.millisecondsSinceEpoch + 500000}, where: 'id = ?', whereArgs: [s1]);
     final s2 = await db.insert('sessions', {'started_at': day2.millisecondsSinceEpoch});
     for (int i = 0; i < 300; i++) {
-      await add(s2, pt(day2, i));
+      add(s2, pt(day2, i));
     }
+    await batch.commit(noResult: true);
+    batch = db.batch();
     await db.update('sessions', {'ended_at': day2.millisecondsSinceEpoch + 300000}, where: 'id = ?', whereArgs: [s2]);
     final s3 = await db.insert('sessions', {'started_at': day2.millisecondsSinceEpoch + 3600000});
     for (int i = 0; i < 200; i++) {
-      await add(s3, pt(day2.add(const Duration(hours: 1)), i));
+      add(s3, pt(day2.add(const Duration(hours: 1)), i));
     }
+    await batch.commit(noResult: true);
     await db.insert('day_summaries', {'day': dayKey(day1), 'point_count': 500, 'stats': jsonEncode(statsA.toJson())});
     await db.close();
   }

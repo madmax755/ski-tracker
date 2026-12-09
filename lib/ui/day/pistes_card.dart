@@ -12,7 +12,7 @@ import 'day_style.dart';
 /// One piste skied during the day, however many runs it was part of.
 class PisteSkied {
   final String name;
-  final String? difficulty;
+  final Difficulty? difficulty;
 
   /// Numbers of the runs that went down it, in order.
   final List<int> runs;
@@ -28,7 +28,7 @@ class PisteSkied {
 /// ("Jerusalem · Biolley") counts for each of them.
 List<PisteSkied> pistesSkied(DayProfile profile) {
   final index = App.instance.pistes.index;
-  final byName = <String, ({String? difficulty, List<int> runs, double lat, double lon})>{};
+  final byName = <String, ({Difficulty? difficulty, List<int> runs, double lat, double lon})>{};
   for (int r = 0; r < profile.runs.length; r++) {
     final run = profile.runs[r];
     final name = run.name;
@@ -36,15 +36,15 @@ List<PisteSkied> pistesSkied(DayProfile profile) {
     if (name == null || name.isEmpty || a == null) continue;
     final parts = [for (final p in name.split(' · ')) if (p.trim().isNotEmpty) p.trim()];
     // What the map says each piece is, from a few fixes along the run.
-    final votes = <String, Map<String, int>>{};
+    final votes = <String, Map<Difficulty?, int>>{};
     final where = <String, TrackPoint>{};
     final step = ((run.endIndex - run.startIndex) ~/ 24).clamp(1, 1 << 30);
     for (int i = run.startIndex; i <= run.endIndex; i += step) {
       final p = a.points[i];
       final w = index?.nearest(p.lat, p.lon, MapWayKind.piste, maxDistanceM: 60);
-      if (w == null || !parts.contains(w.name)) continue;
+      if (w is! Piste || !parts.contains(w.name)) continue;
       final v = votes.putIfAbsent(w.name, () => {});
-      v[w.detail] = (v[w.detail] ?? 0) + 1;
+      v[w.difficulty] = (v[w.difficulty] ?? 0) + 1;
       where.putIfAbsent(w.name, () => p);
     }
     final mid = a.points[(run.startIndex + run.endIndex) ~/ 2];
@@ -146,45 +146,25 @@ class _PistesCardState extends State<PistesCard> {
 
 /// Vertical skied by the colour of each run (its hardest piste).
 class _ColourMix {
-  final List<({String? difficulty, double vertical, int runs})> parts;
+  final List<({Difficulty? difficulty, double vertical})> parts;
   final double total;
-  const _ColourMix(this.parts, this.total);
+
+  _ColourMix.of(List<Segment> runs) : this._(verticalByColour(runs));
+  _ColourMix._(this.parts) : total = parts.fold(0.0, (a, p) => a + p.vertical);
 
   bool get isEmpty => parts.isEmpty;
-
-  static const _order = ['novice', 'easy', 'intermediate', 'advanced', 'expert'];
-
-  factory _ColourMix.of(List<Segment> runs) {
-    final vertical = <String?, double>{};
-    final count = <String?, int>{};
-    bool anyKnown = false;
-    for (final r in runs) {
-      var d = r.difficulty;
-      if (d == 'freeride' || d == 'extreme') d = 'expert';
-      if (difficultyName(d).isEmpty) d = null;
-      anyKnown |= d != null;
-      vertical[d] = (vertical[d] ?? 0) + r.verticalDropM;
-      count[d] = (count[d] ?? 0) + 1;
-    }
-    if (!anyKnown) return const _ColourMix([], 0);
-    final parts = [
-      for (final d in [..._order, null])
-        if ((vertical[d] ?? 0) > 0) (difficulty: d, vertical: vertical[d]!, runs: count[d]!),
-    ];
-    return _ColourMix(parts, parts.fold(0.0, (a, p) => a + p.vertical));
-  }
 }
 
 class _MixBar extends StatelessWidget {
   final _ColourMix mix;
   const _MixBar({required this.mix});
 
-  static Color _colour(String? d) => d == 'advanced' ? const Color(0xFF5A6470) : difficultyColor(d);
+  static Color _colour(Difficulty? d) => d == Difficulty.advanced ? const Color(0xFF5A6470) : difficultyColor(d);
 
   @override
   Widget build(BuildContext context) {
     String pct(double v) => '${(v / mix.total * 100).round()}%';
-    String name(String? d) => d == null ? 'Unknown' : difficultyName(d);
+    String name(Difficulty? d) => d == null ? 'Unknown' : difficultyName(d);
     return Semantics(
       label: 'Vertical by piste colour: ${mix.parts.map((p) => '${name(p.difficulty)} ${pct(p.vertical)}').join(', ')}',
       excludeSemantics: true,

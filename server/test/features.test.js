@@ -16,7 +16,7 @@ test('member lists say what the server can do', async (t) => {
   t.after(() => ctx.app.stop());
   const g = await createAndJoin(ctx);
   const list = await g.members();
-  assert.deepEqual(list.json.features, ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone', 'liftspeeds']);
+  assert.deepEqual(list.json.features, ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone', 'liftspeeds', 'pistes']);
   assert.deepEqual(list.json.features, FEATURES);
   assert.equal(list.json.meetup, null);
   assert.equal(list.json.members[0].stats, null);

@@ -295,7 +295,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
     final fix = App.instance.tracking.lastFix;
     final camera = _controller.camera;
     final LatLng at;
-    if (fix != null && !pistes.covers(fix.lat, fix.lon)) {
+    if (fix != null && (!pistes.covers(fix.lat, fix.lon) || _auto.regions.savedRegionAt(fix.lat, fix.lon) == null)) {
       at = LatLng(fix.lat, fix.lon);
     } else if (camera.zoom >= 12) {
       at = camera.center;
@@ -638,7 +638,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       coordinates: points,
       // Friend labels sit above their dots: leave them room, and keep clear
       // of the legend (taller when open).
-      padding: EdgeInsets.fromLTRB(70, top + 130, 70, MapPrefs.instance.legendOpen ? 230 : 120),
+      padding: EdgeInsets.fromLTRB(70, top + 130, 70, MapPrefs.instance.legendOpen ? 230 : 92),
       maxZoom: 16,
     ));
   }
@@ -677,6 +677,10 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         final route = dir.showsRoute ? dir.route : null;
         final pin = route == null && dir.phase != DirectionsPhase.none ? dir.destination?.point : null;
         final offerPistes = !_covered && app.settings.showPisteOverlay && selected == null && !guiding;
+        // The friend server is fetching the pistes of the middle of the view.
+        final centre = _ready ? _controller.camera.center : null;
+        final serverFetching = offerPistes && centre != null && app.pistes.pendingAt(centre.latitude, centre.longitude);
+        final gettingPistes = serverFetching || _auto.busy || OfflineRegions.of().isDownloading;
         // How much of the valley in view is open, where the card of a
         // selected run is not.
         final valley = _valley;
@@ -764,6 +768,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               initialCenter: _me,
               // The directions panel takes the legend's corner.
               showLegend: !panel,
+              offlineShownByHost: _groupState == MapGroupState.offline,
               live: recording,
               rememberCamera: true,
               highlight: selected,
@@ -890,8 +895,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                       MapPill(
                         icon: Icons.download_for_offline_outlined,
                         iconColor: AppColors.accent,
-                        label: _auto.busy || OfflineRegions.of().isDownloading ? 'Getting piste map…' : 'Get piste map',
-                        busy: _auto.busy || OfflineRegions.of().isDownloading,
+                        label: gettingPistes ? 'Getting piste map…' : 'Get piste map',
+                        busy: gettingPistes,
                         maxLabelWidth: 200,
                         onTap: _openOfflineMaps,
                       ),

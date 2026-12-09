@@ -28,6 +28,10 @@ class RunChart extends StatefulWidget {
 
   const RunChart({super.key, required this.profile, required this.scrub, required this.flatStart});
 
+  /// The time now (tests set it): how fresh a run is decides whether a heart
+  /// rate that ends early is still on its way from the watch.
+  static DateTime Function() clock = DateTime.now;
+
   @override
   State<RunChart> createState() => _RunChartState();
 }
@@ -44,6 +48,10 @@ class _RunChartState extends State<RunChart> {
   Float32List _heart = Float32List(0);
   _HeartScale? _heartScale;
 
+  /// The watch has not reported the end of this run yet, and the run is
+  /// fresh enough that it still may.
+  bool _heartPending = false;
+
   SegmentProfile? _heartProfile;
 
   void _reduceHeart(HeartSeries series) {
@@ -53,6 +61,7 @@ class _RunChartState extends State<RunChart> {
     _heartFor = series;
     _heart = Float32List(0);
     _heartScale = null;
+    _heartPending = false;
     final p = widget.profile;
     if (series.isEmpty || p.length < 2) return;
     final a = p.analysis;
@@ -75,6 +84,9 @@ class _RunChartState extends State<RunChart> {
       count++;
     }
     if (count < 2) return;
+    final end = a.points[s + p.length - 1].t, lastHeard = series.lastTime;
+    final age = RunChart.clock().millisecondsSinceEpoch - end;
+    _heartPending = lastHeard != null && lastHeard < end - 45000 && age >= 0 && age < const Duration(hours: 6).inMilliseconds;
     _heart = out;
     _heartScale = _HeartScale(lo: lo, hi: hi, avg: (sum / count).round(), peakDistance: out[2 * peakAt]);
   }
@@ -167,6 +179,7 @@ class _RunChartState extends State<RunChart> {
                             speed: _speed,
                             heart: _heart,
                             heartScale: _heartScale,
+                            heartPending: _heartPending,
                             plotHeight: plotHeight,
                             laneHeight: laneHeight,
                             scaler: scaler,
@@ -321,6 +334,9 @@ class _RunChartPainter extends CustomPainter {
   final Float32List speed;
   final Float32List heart;
   final _HeartScale? heartScale;
+
+  /// The end of the heart rate is still to come from the watch.
+  final bool heartPending;
   final double plotHeight;
 
   /// Room for the heart-rate lane under the plot; 0 without one.
@@ -334,6 +350,7 @@ class _RunChartPainter extends CustomPainter {
     required this.speed,
     required this.heart,
     required this.heartScale,
+    this.heartPending = false,
     required this.plotHeight,
     required this.laneHeight,
     required this.scaler,
@@ -453,6 +470,7 @@ class _RunChartPainter extends CustomPainter {
         Paint()..color = heartColor.withValues(alpha: 0.05));
     final line = Path(), fill = Path();
     double? first, last;
+    Offset? end;
     void close() {
       if (first == null || last == null) return;
       fill
@@ -478,6 +496,7 @@ class _RunChartPainter extends CustomPainter {
         fill.lineTo(o.dx, o.dy);
       }
       last = o.dx;
+      end = o;
     }
     close();
     canvas.drawPath(
@@ -496,6 +515,22 @@ class _RunChartPainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round
           ..strokeCap = StrokeCap.round
           ..color = heartColor);
+    // Still to come from the watch: the line thins out into dots that fade,
+    // and says so where there is room.
+    final e = end;
+    if (heartPending && e != null && w - e.dx > 12) {
+      final tail = w - e.dx;
+      final note = layoutText('waiting for your watch', base.copyWith(fontSize: 10.5, color: AppColors.textDim), scaler);
+      final said = tail >= note.width + 56;
+      final dots = math.min(90.0, said ? tail - note.width - 16 : tail);
+      final fade = Paint()
+        ..shader = LinearGradient(colors: [heartColor.withValues(alpha: 0.7), heartColor.withValues(alpha: 0)])
+            .createShader(Rect.fromLTWH(e.dx, top, dots, h));
+      for (double dx = 5; dx < dots; dx += 6) {
+        canvas.drawCircle(Offset(e.dx + dx, e.dy), 1.1, fade);
+      }
+      if (said) note.paint(canvas, Offset(w - note.width - 6, top + (h - note.height) / 2));
+    }
     // The peak: a dot on the line, its figure beside it.
     final px = x(hs.peakDistance), py = hs.y(hs.hi, plotHeight);
     canvas.drawCircle(Offset(px, py), 2.5, Paint()..color = Colors.white);
@@ -514,6 +549,7 @@ class _RunChartPainter extends CustomPainter {
       !identical(old.alt, alt) ||
       !identical(old.speed, speed) ||
       !identical(old.heart, heart) ||
+      old.heartPending != heartPending ||
       old.laneHeight != laneHeight ||
       old.scaler != scaler;
 }

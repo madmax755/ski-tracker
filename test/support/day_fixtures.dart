@@ -1,5 +1,6 @@
 // Days and seasons to render and test the Day and History screens with.
 import 'package:skitracker/core/format.dart';
+import 'package:skitracker/core/map_way.dart';
 import 'package:skitracker/core/motion_classifier.dart';
 import 'package:skitracker/core/track_point.dart';
 import 'package:skitracker/data/database.dart';
@@ -15,11 +16,11 @@ DayAnalysis syntheticDay({int seed = 3}) {
 }
 
 const _pisteNames = [
-  ('Jerusalem · Biolley', 'intermediate'),
-  ('Grand Lac · Pelozet · Gros Tougne', 'easy'),
-  ('Petit Creux', 'novice'),
-  ('Léo Lacroix', 'advanced'),
-  ('Combe de Caron', 'expert'),
+  ('Jerusalem · Biolley', Difficulty.intermediate),
+  ('Grand Lac · Pelozet · Gros Tougne', Difficulty.easy),
+  ('Petit Creux', Difficulty.novice),
+  ('Léo Lacroix', Difficulty.advanced),
+  ('Combe de Caron', Difficulty.expert),
 ];
 const _liftNames = ['Télésiège des Granges', 'Télécabine de la Masse 1', 'Téléski du Stade', null];
 
