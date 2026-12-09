@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 import '../core/analysis_version.dart';
 import '../core/day_import.dart';
 import '../core/format.dart';
+import '../core/gnss_fix.dart';
 import '../core/motion_classifier.dart';
 import '../core/track_point.dart';
 
@@ -61,9 +62,12 @@ class SessionSummary {
   final int? lastTime;
   final int withPressure;
   final double? altOffset;
+
+  /// Fixes of the satellite receiver itself kept beside it (`gnss_fixes`).
+  final int rawFixes;
   const SessionSummary(
       this.id, this.startedAt, this.endedAt, this.pointCount, this.firstTime, this.lastTime, this.withPressure,
-      {this.altOffset});
+      {this.altOffset, this.rawFixes = 0});
 }
 
 /// What a deletion took away, kept in the recently deleted tables until it is
@@ -111,10 +115,14 @@ class AppDatabase {
   /// 2: points.pressure, day_summaries.analysis_version, events.
   /// 3: sessions.alt_offset.
   /// 4: deleted, deleted_sessions, deleted_points (recently deleted).
-  static const int schemaVersion = 4;
+  /// 5: gnss_fixes (fixes as each source delivered them, for comparing sources).
+  static const int schemaVersion = 5;
 
   /// How long a deleted recording or day can still be restored.
   static const Duration keepDeleted = Duration(days: 30);
+
+  /// How long the fixes kept for comparing sources stay (`gnss_fixes`).
+  static const Duration keepGnssFixes = Duration(days: 30);
 
   /// The diagnostics log is cut back to this many lines.
   static const int maxEvents = 4000;
@@ -265,6 +273,37 @@ class AppDatabase {
           pressure REAL NOT NULL
         )''');
       await db.execute('CREATE INDEX IF NOT EXISTS idx_deleted_points ON deleted_points(deletion_id)');
+    }
+    if (oldVersion < 5) {
+      // Fixes as a source delivered them, beside the recording they were
+      // taken during. NULL is "the source did not say"; `alt` is above the
+      // ellipsoid, uncorrected. Nothing reads these but the comparison export.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS gnss_fixes(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          session_id INTEGER NOT NULL,
+          day INTEGER NOT NULL,
+          source TEXT NOT NULL,
+          t INTEGER NOT NULL,
+          received_at INTEGER NOT NULL,
+          lat REAL NOT NULL,
+          lon REAL NOT NULL,
+          alt REAL,
+          accuracy REAL,
+          v_accuracy REAL,
+          speed REAL,
+          speed_accuracy REAL,
+          bearing REAL,
+          bearing_accuracy REAL,
+          msl_alt REAL,
+          msl_accuracy REAL,
+          satellites INTEGER,
+          cn0_mean INTEGER,
+          cn0_max INTEGER,
+          elapsed_ms INTEGER,
+          provider TEXT
+        )''');
+      await db.execute('CREATE INDEX IF NOT EXISTS idx_gnss_fixes ON gnss_fixes(session_id, day, source)');
     }
   }
 
@@ -470,6 +509,7 @@ class AppDatabase {
         if (kept == null) {
           // A recording without a single fix: nothing worth keeping.
           await txn.delete('sessions', where: 'id = ?', whereArgs: [id]);
+          await txn.delete('gnss_fixes', where: 'session_id = ?', whereArgs: [id]);
           return null;
         }
         await txn.delete('points', where: 'session_id = ?', whereArgs: [id]);
@@ -523,14 +563,32 @@ class AppDatabase {
       });
 
   /// Delete deletion [id] for good, without waiting for [purgeDeleted].
-  Future<void> forgetDeleted(int id) => db.transaction((txn) => _dropDeleted(txn, 'id = ?', [id]));
+  Future<void> forgetDeleted(int id) => db.transaction((txn) async {
+        await _dropGnssOfDeleted(txn, 'id = ?', [id]);
+        await _dropDeleted(txn, 'id = ?', [id]);
+      });
 
   /// Delete for good what was deleted more than [keepDeleted] before [now].
   /// Returns how many deletions went.
   Future<int> purgeDeleted({int? now}) => db.transaction((txn) async {
         final cutoff = (now ?? DateTime.now().millisecondsSinceEpoch) - keepDeleted.inMilliseconds;
+        await _dropGnssOfDeleted(txn, 'deleted_at < ?', [cutoff]);
         return _dropDeleted(txn, 'deleted_at < ?', [cutoff]);
       });
+
+  /// The fixes kept for comparing sources stay while what they were recorded
+  /// beside can still be restored. They go with it when it goes for good.
+  static Future<void> _dropGnssOfDeleted(Transaction txn, String where, List<Object?> args) async {
+    final gone = await txn.rawQuery(
+        'SELECT DISTINCT session_id, day FROM deleted_points WHERE deletion_id IN (SELECT id FROM deleted WHERE $where)',
+        args);
+    for (final r in gone) {
+      await txn.rawDelete(
+          'DELETE FROM gnss_fixes WHERE session_id = ? AND day = ? '
+          'AND NOT EXISTS (SELECT 1 FROM points p WHERE p.session_id = ? AND p.day = ?)',
+          [r['session_id'], r['day'], r['session_id'], r['day']]);
+    }
+  }
 
   static Future<int> _dropDeleted(Transaction txn, String where, List<Object?> args) async {
     await txn.rawDelete('DELETE FROM deleted_points WHERE deletion_id IN (SELECT id FROM deleted WHERE $where)', args);
@@ -564,12 +622,108 @@ class AppDatabase {
              (SELECT MAX(t) FROM points p WHERE p.session_id = s.id) AS last,
              (SELECT COUNT(*) FROM points p WHERE p.session_id = s.id AND p.pressure >= 0) AS np
       FROM sessions s ORDER BY s.id DESC LIMIT ?''', [limit]);
+    final raw = <int, int>{};
+    try {
+      for (final r in await db.rawQuery(
+          'SELECT session_id AS id, COUNT(*) AS n FROM gnss_fixes WHERE source = ? GROUP BY session_id',
+          [GnssSource.gps])) {
+        raw[r['id'] as int] = r['n'] as int;
+      }
+    } catch (_) {
+      // The recordings are worth listing without it.
+    }
     return [
       for (final r in rows)
         SessionSummary(r['id'] as int, r['t0'] as int, r['t1'] as int?, r['n'] as int, r['first'] as int?,
             r['last'] as int?, r['np'] as int,
-            altOffset: (r['off'] as num?)?.toDouble()),
+            altOffset: (r['off'] as num?)?.toDouble(), rawFixes: raw[r['id'] as int] ?? 0),
     ];
+  }
+
+  /// Keep [f] as its source delivered it, beside recording [sessionId].
+  Future<void> insertGnssFix(int sessionId, GnssFix f) {
+    return db.insert('gnss_fixes', {
+      'session_id': sessionId,
+      'day': dayKey(DateTime.fromMillisecondsSinceEpoch(f.receivedAt)),
+      'source': f.source,
+      't': f.t,
+      'received_at': f.receivedAt,
+      'lat': f.lat,
+      'lon': f.lon,
+      'alt': f.alt,
+      'accuracy': f.accuracy,
+      'v_accuracy': f.verticalAccuracy,
+      'speed': f.speed,
+      'speed_accuracy': f.speedAccuracy,
+      'bearing': f.bearing,
+      'bearing_accuracy': f.bearingAccuracy,
+      'msl_alt': f.mslAlt,
+      'msl_accuracy': f.mslAccuracy,
+      'satellites': f.satellites,
+      'cn0_mean': f.cn0Mean,
+      'cn0_max': f.cn0Max,
+      'elapsed_ms': f.elapsedMs,
+      'provider': f.provider,
+    });
+  }
+
+  /// Only the fixes kept beside a recording that still has points on the day
+  /// count: those of a deleted recording wait, unseen, to be restored with it.
+  static const _gnssOfDay =
+      'day = ? AND session_id IN (SELECT DISTINCT session_id FROM points WHERE day = ?)';
+
+  /// How many fixes of [source] are kept for [day] (by the phone's clock when
+  /// they arrived).
+  Future<int> gnssFixCount(int day, {String source = GnssSource.gps}) async {
+    final rows = await db
+        .rawQuery('SELECT COUNT(*) AS n FROM gnss_fixes WHERE $_gnssOfDay AND source = ?', [day, day, source]);
+    return rows.first['n'] as int;
+  }
+
+  /// The fixes kept for [day], every source, recording by recording in the
+  /// order they arrived.
+  Future<List<({int sessionId, GnssFix fix})>> gnssFixesForDay(int day) async {
+    final rows = await db.query('gnss_fixes',
+        where: _gnssOfDay, whereArgs: [day, day], orderBy: 'session_id, received_at, id');
+    return [
+      for (final r in rows)
+        (
+          sessionId: r['session_id'] as int,
+          fix: GnssFix(
+            source: r['source'] as String,
+            t: r['t'] as int,
+            receivedAt: r['received_at'] as int,
+            lat: (r['lat'] as num).toDouble(),
+            lon: (r['lon'] as num).toDouble(),
+            alt: (r['alt'] as num?)?.toDouble(),
+            accuracy: (r['accuracy'] as num?)?.toDouble(),
+            verticalAccuracy: (r['v_accuracy'] as num?)?.toDouble(),
+            speed: (r['speed'] as num?)?.toDouble(),
+            speedAccuracy: (r['speed_accuracy'] as num?)?.toDouble(),
+            bearing: (r['bearing'] as num?)?.toDouble(),
+            bearingAccuracy: (r['bearing_accuracy'] as num?)?.toDouble(),
+            mslAlt: (r['msl_alt'] as num?)?.toDouble(),
+            mslAccuracy: (r['msl_accuracy'] as num?)?.toDouble(),
+            satellites: r['satellites'] as int?,
+            cn0Mean: r['cn0_mean'] as int?,
+            cn0Max: r['cn0_max'] as int?,
+            elapsedMs: r['elapsed_ms'] as int?,
+            provider: r['provider'] as String?,
+          ),
+        ),
+    ];
+  }
+
+  /// Delete the fixes kept for comparing sources that arrived more than
+  /// [keepGnssFixes] before [now]. Returns how many went.
+  Future<int> pruneGnssFixes({int? now}) => db.rawDelete('DELETE FROM gnss_fixes WHERE received_at < ?',
+      [(now ?? DateTime.now().millisecondsSinceEpoch) - keepGnssFixes.inMilliseconds]);
+
+  /// The altitude correction of each recording that has points on [day].
+  Future<Map<int, double?>> altOffsetsForDay(int day) async {
+    final rows = await db.rawQuery(
+        'SELECT id, alt_offset FROM sessions WHERE id IN (SELECT DISTINCT session_id FROM points WHERE day = ?)', [day]);
+    return {for (final r in rows) r['id'] as int: (r['alt_offset'] as num?)?.toDouble()};
   }
 
   /// What each recording has stored on [day], oldest first.

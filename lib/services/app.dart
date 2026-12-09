@@ -101,6 +101,8 @@ class App {
     // Phone, permissions and battery settings as they are right now; several
     // platform calls, so startup does not wait for them.
     unawaited(diagnostics.prune().then((_) => diagnostics.logEnvironment()));
+    // The fixes kept for comparing GPS sources go after 30 days.
+    unawaited(db.pruneGnssFixes().then((_) {}, onError: (_) {}));
     final support = await getApplicationSupportDirectory();
     final tiles = TileStore(Directory(p.join(support.path, 'tiles')));
     // Piste tiles come from the friend server set in Settings.

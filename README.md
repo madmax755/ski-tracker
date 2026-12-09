@@ -56,6 +56,11 @@ optional accounts in `server/`.
   six-digit code sent to it, no password) backs each finished ski day up to the server, and a new
   or reinstalled phone that signs in gets the days back. Only on a server that has accounts
   switched on. See [Accounts and backup](#accounts-and-backup).
+- **Raw GPS as well (Android):** beside each recording the app keeps the satellite receiver's own
+  fixes (Android's GPS provider, one a second) and the fused fixes exactly as they were delivered,
+  for 30 days. A day's menu → **Export GPS comparison** shares one zip: the day's GPX, both
+  sources as CSV and the diagnostics. Nothing uses them yet; they are there to find out which
+  source to trust on which phone. Switch: Settings → Advanced → *Record raw GPS as well*.
 - A first-run introduction (never shown to an existing install) and a background-recording
   checklist with steps for the phone in hand (OnePlus/Oppo/Realme, Xiaomi, Samsung, Huawei/Honor,
   generic Android, iPhone).
@@ -219,7 +224,7 @@ lib/core/        pure Dart, unit tested: classifier, lift lines, stats, season, 
                  piste data and matching, tile maths, geoid, weather, friends (API client,
                  persistent queue, sync engine, whereabouts, leaderboard, invites), account
                  (account/: sign-in and the backup of recorded days)
-lib/data/        SQLite (sqflite, schema v3) and settings (shared_preferences)
+lib/data/        SQLite (sqflite, schema v5) and settings (shared_preferences)
 lib/services/    recorder (GPS → SQLite → sharing), its Android service and the UI's link to it,
                  barometer, diagnostics log, export, friends, tile cache, offline regions,
                  piste data, weather, the lift warnings' notifications, the account and its
@@ -228,6 +233,7 @@ lib/ui/design/   the design system: tokens, panels, stats, buttons, rows, sheets
 lib/ui/          screens: Track, Map (map/), History and Day (history/, day/), Friends (friends/),
                  Settings (settings/), background checklist (setup/), introduction (onboarding/),
                  the account and backup screens
+packages/raw_gnss/  Android-only plugin: the fixes of LocationManager's GPS provider as a stream
 server/          Node 20 server for friend groups and optional accounts (zero dependencies),
                  tests, simulator
 docs/            how detection works and how it was evaluated, the privacy policy (and its
@@ -379,6 +385,10 @@ run `./gradlew --stop` in `android/` after building.
   (Les Menuires, 9 Dec 2026), with what was really ridden beside it. The limits that remain (gentle gondolas ridden down, lifts under
   25 m of gain away from a mapped line, two lifts back to back) are listed in
   [docs/detection.md](docs/detection.md).
+- **Raw GPS has not run on a phone yet.** It is compiled into the Android build and tested with a
+  stand-in source; what the receiver really delivers is what the first day with it will show. It
+  adds about 5 to 10 MB to the database per ski day (dropped after 30 days), which brings Android's
+  25 MB backup limit closer.
 - **The notification and the screen can count differently** for a while when an area's piste data
   is saved during a recording: the screen uses the lift lines at once, the recording service from
   its next start. Stored totals always come from the full classification.

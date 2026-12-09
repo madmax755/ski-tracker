@@ -2,7 +2,9 @@ import 'dart:io' show Platform;
 
 import 'package:fl_location/fl_location.dart' as fl;
 import 'package:geolocator/geolocator.dart' as geo;
+import 'package:raw_gnss/raw_gnss.dart';
 
+import '../core/gnss_fix.dart';
 import 'recorder.dart';
 
 /// Android, inside the recording service: Google's fused provider at high
@@ -21,8 +23,18 @@ Stream<RawFix> androidServiceLocationSource() {
         speed: l.speed,
         heading: l.heading,
         accuracy: l.accuracy,
+        speedAccuracy: l.speedAccuracy,
       ));
 }
+
+/// Android, inside the recording service: the satellite receiver's own fixes
+/// (`LocationManager`'s GPS provider through the `raw_gnss` plugin), one a
+/// second whether moving or not. Kept beside the recording to compare with
+/// the fused fixes above; it needs no Activity either.
+Stream<GnssFix> androidRawGnssSource() => RawGnss.fixes()
+    .map((m) => GnssFix.fromPlatform(m, receivedAt: DateTime.now().millisecondsSinceEpoch))
+    .where((f) => f != null)
+    .cast<GnssFix>();
 
 /// iOS: standard background location updates.
 Stream<RawFix> appleLocationSource() {

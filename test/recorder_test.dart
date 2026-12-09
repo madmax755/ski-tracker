@@ -8,6 +8,7 @@ import 'package:skitracker/core/format.dart';
 import 'package:skitracker/core/friends/api.dart';
 import 'package:skitracker/core/friends/models.dart';
 import 'package:skitracker/core/geoid.dart';
+import 'package:skitracker/core/gnss_fix.dart';
 import 'package:skitracker/core/lift_alert.dart';
 import 'package:skitracker/core/lift_lines.dart';
 import 'package:skitracker/core/motion_classifier.dart';
@@ -17,6 +18,7 @@ import 'package:skitracker/data/database.dart';
 import 'package:skitracker/data/settings.dart';
 import 'package:skitracker/services/barometer.dart';
 import 'package:skitracker/services/diagnostics.dart';
+import 'package:skitracker/services/gnss_log.dart';
 import 'package:skitracker/services/recorder.dart';
 import 'package:skitracker/services/recorder_link.dart';
 import 'package:skitracker/services/tracking_service.dart';
@@ -71,6 +73,16 @@ class FakeDb implements AppDatabase {
   @override
   Future<int?> lastPointTime(int sessionId) async => points[sessionId]!.isEmpty ? null : points[sessionId]!.last.t;
 
+  /// The fixes kept for comparing sources, by recording.
+  final Map<int, List<GnssFix>> gnss = {};
+  bool failGnss = false;
+
+  @override
+  Future<void> insertGnssFix(int sessionId, GnssFix f) async {
+    if (failGnss) throw StateError('no such table: gnss_fixes');
+    (gnss[sessionId] ??= []).add(f);
+  }
+
   bool failInserts = false;
 
   @override
@@ -98,6 +110,12 @@ class FakeDb implements AppDatabase {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A database from before raw fixes: it has no way to keep them.
+class _NoGnssDb extends FakeDb {
+  @override
+  Future<void> insertGnssFix(int sessionId, GnssFix f) => throw UnimplementedError('insertGnssFix');
 }
 
 class CountingApi implements FriendsApi {
@@ -170,6 +188,7 @@ void main() {
   GeoidModel? geoid;
   Future<LiftLines?> Function()? liftLines;
   void Function(LiftAlertDue due)? onLiftAlert;
+  RawGnssSource? rawGnssSource;
   late CountingApi api;
   late int t0;
 
@@ -195,6 +214,7 @@ void main() {
         geoid: geoid,
         liftLines: liftLines,
         onLiftAlert: onLiftAlert,
+        rawGnssSource: rawGnssSource,
       );
 
   Future<void> feed(Iterable<RawFix> fixes) async {
@@ -216,6 +236,7 @@ void main() {
     geoid = null;
     liftLines = null;
     onLiftAlert = null;
+    rawGnssSource = null;
     api = CountingApi();
     // Recent timestamps: the recorder refuses fixes replayed from long ago.
     t0 = DateTime.now().millisecondsSinceEpoch - 100000;
@@ -451,6 +472,273 @@ void main() {
       await feed([fix(0), fix(1)]);
       expect(db.points[r.sessionId!], hasLength(2));
       expect(db.logged(DiagKind.dbError).single, contains('altitude correction'));
+      await r.stop();
+    });
+  });
+
+  group('Raw GPS beside the recording', () {
+    late StreamController<GnssFix> raw;
+
+    setUp(() => raw = StreamController<GnssFix>.broadcast());
+
+    GnssFix rawFix(int i) => GnssFix(
+          source: GnssSource.gps,
+          t: t0 + i * 1000,
+          receivedAt: t0 + i * 1000 + 40,
+          lat: 45.30 + i * 0.00008,
+          lon: 6.54,
+          alt: 2551.4 - i * 3,
+          accuracy: 4,
+          verticalAccuracy: 6.5,
+          satellites: 19,
+          provider: 'gps',
+        );
+
+    Future<void> feedRaw(Iterable<GnssFix> fixes) async {
+      for (final f in fixes) {
+        raw.add(f);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+
+    /// A stored point, field by field.
+    List<Object> fields(TrackPoint p) => [p.t, p.lat, p.lon, p.alt, p.speed, p.accuracy, p.heading, p.pressure];
+
+    /// One morning as the fused provider delivers it: good fixes, a wild
+    /// one, one out of order.
+    List<RawFix> morning() => [fix(0), fix(1), fix(2, accuracy: 80), fix(1), for (int i = 3; i < 30; i++) fix(i)];
+
+    /// Records [morning] and returns everything the recording left behind:
+    /// its stored points, the events the UI got and the state of its session.
+    Future<({List<List<Object>> points, List<Map<String, Object?>> events, bool ended, List<String> rawLog, String stop})>
+        record({Future<void> Function()? meanwhile}) async {
+      db = FakeDb();
+      final events = <Map<String, Object?>>[];
+      final r = recorder(events.add);
+      await r.start();
+      final sid = r.sessionId!;
+      await feed(morning().take(10));
+      await meanwhile?.call();
+      await feed(morning().skip(10));
+      await r.tick(batteryPercent: 80);
+      await r.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      return (
+        points: [for (final p in db.points[sid]!) fields(p)],
+        events: events,
+        ended: db.ended[sid] != null,
+        rawLog: db.logged(DiagKind.rawGps).toList(),
+        stop: db.logged(DiagKind.recStop).single,
+      );
+    }
+
+    test('both sources are stored: the recording as ever, and every fix of each as it was delivered', () async {
+      rawGnssSource = () => raw.stream;
+      final events = <Map<String, Object?>>[];
+      final r = recorder(events.add);
+      await r.start();
+      final sid = r.sessionId!;
+      expect(raw.hasListener, isTrue);
+      await feed([fix(0), fix(1), fix(2, accuracy: 80)]);
+      await feedRaw([for (int i = 0; i < 5; i++) rawFix(i)]);
+
+      // The recording: the two good fused fixes, altitude corrected.
+      final offset = db.altOffsets[sid]!;
+      expect(db.points[sid]!.map((p) => p.alt), [2500.0 - offset, 2497.0 - offset]);
+      // Beside it, the receiver's five...
+      final kept = db.gnss[sid]!;
+      final gps = kept.where((f) => f.source == GnssSource.gps).toList();
+      expect(gps.map((f) => f.t), [for (int i = 0; i < 5; i++) t0 + i * 1000]);
+      expect(gps.map((f) => f.alt), [for (int i = 0; i < 5; i++) 2551.4 - i * 3]);
+      expect(gps.first.verticalAccuracy, 6.5);
+      expect(gps.first.satellites, 19);
+      expect(gps.first.provider, 'gps');
+      // ...and the three fused fixes as they came: the rejected one too,
+      // heights as the platform gave them.
+      final fused = kept.where((f) => f.source == GnssSource.fused).toList();
+      expect(fused.map((f) => f.alt), [2500.0, 2497.0, 2494.0]);
+      expect(fused.map((f) => f.accuracy), [5, 5, 80]);
+      expect(fused.every((f) => f.verticalAccuracy == null && f.satellites == null && f.provider == null), isTrue);
+      expect(fused.every((f) => (f.receivedAt - DateTime.now().millisecondsSinceEpoch).abs() < 5000), isTrue);
+      // The UI hears of the recording only.
+      expect(events.where((e) => e['e'] == RecorderEvents.fix), hasLength(3));
+      expect(db.logged(DiagKind.rawGps).single, 'Raw GPS working, first fix at 4 m accuracy');
+
+      await r.tick();
+      await r.stop();
+      expect(raw.hasListener, isFalse);
+      expect(db.logged(DiagKind.recStop).single,
+          matches(RegExp(r'; 5 raw GPS fixes stored, the last \d s ago, 3 fused fixes kept as delivered$')));
+      expect(db.ended[sid], isNotNull);
+      // Nothing arrives after the end.
+      await feedRaw([rawFix(9)]);
+      expect(db.gnss[sid], hasLength(8));
+    });
+
+    test('a zero the fused plugin gives for what it was not told is kept as unknown', () async {
+      rawGnssSource = () => raw.stream;
+      final r = recorder((_) {});
+      await r.start();
+      await feed([
+        RawFix(t: t0, lat: 45.3, lon: 6.54, alt: 0, speed: 0, heading: 0, accuracy: 0, speedAccuracy: 0),
+        RawFix(t: t0 + 1000, lat: 45.3, lon: 6.54, alt: 2400, speed: 7, heading: 90, accuracy: 6, speedAccuracy: 0.5),
+        RawFix(t: t0 + 2000, lat: double.nan, lon: 6.54, alt: 2400, speed: 7, heading: 90, accuracy: 6),
+      ]);
+      final fused = db.gnss[r.sessionId!]!;
+      expect(fused, hasLength(2));
+      expect([fused[0].alt, fused[0].accuracy, fused[0].speedAccuracy], [null, null, null]);
+      expect([fused[1].alt, fused[1].accuracy, fused[1].speed, fused[1].speedAccuracy, fused[1].bearing], [2400, 6, 7, 0.5, 90]);
+      await r.stop();
+    });
+
+    test('whatever the second source does, the recording is exactly what it is without one', () async {
+      final without = await record();
+      expect(without.points, hasLength(29));
+      expect(without.ended, isTrue);
+      // No second source (iOS): no trace of one anywhere.
+      expect(without.rawLog, isEmpty);
+      expect(without.stop, isNot(contains('raw GPS')));
+      expect(db.gnss, isEmpty);
+
+      void same(({List<List<Object>> points, List<Map<String, Object?>> events, bool ended, List<String> rawLog, String stop}) got,
+          String why) {
+        expect(got.points, without.points, reason: why);
+        expect(got.events, without.events, reason: why);
+        expect(got.ended, isTrue, reason: why);
+        // The same line of counters, with the raw ones after it.
+        String shape(String line) => line.replaceAll(RegExp(r'\d+ s\b'), 'N s');
+        expect(shape(got.stop), startsWith(shape(without.stop)), reason: why);
+      }
+
+      // Working: nothing of the recording changes either.
+      raw = StreamController<GnssFix>.broadcast();
+      rawGnssSource = () => raw.stream;
+      var got = await record(meanwhile: () => feedRaw([for (int i = 0; i < 20; i++) rawFix(i)]));
+      same(got, 'working');
+      expect(db.gnss.values.single.where((f) => f.source == GnssSource.gps), hasLength(20));
+
+      // It cannot even be started (no such plugin in this engine).
+      rawGnssSource = () => throw StateError('MissingPluginException(No implementation found)');
+      got = await record();
+      same(got, 'throws at start');
+      expect(got.rawLog.single, contains('Raw GPS unavailable: Bad state: MissingPluginException'));
+      expect(got.stop, contains('; 0 raw GPS fixes stored'));
+
+      // It reports an error straight away (permission taken away) and ends.
+      rawGnssSource = () => Stream<GnssFix>.error(Exception('PERMISSION_DENIED'));
+      got = await record();
+      same(got, 'error at start');
+      expect(got.rawLog.single, 'Raw GPS unavailable: Exception: PERMISSION_DENIED');
+
+      // It works for a while, then fails.
+      raw = StreamController<GnssFix>.broadcast();
+      rawGnssSource = () => raw.stream;
+      got = await record(meanwhile: () async {
+        await feedRaw([rawFix(0), rawFix(1)]);
+        raw.addError(Exception('provider died'));
+        await feedRaw([rawFix(2)]);
+      });
+      same(got, 'error mid-stream');
+      expect(got.rawLog, ['Raw GPS working, first fix at 4 m accuracy', 'Raw GPS unavailable: Exception: provider died']);
+      expect(got.stop, contains('; 2 raw GPS fixes stored'));
+
+      // It ends by itself.
+      final ending = StreamController<GnssFix>();
+      rawGnssSource = () => ending.stream;
+      got = await record(meanwhile: ending.close);
+      same(got, 'stream ends');
+      expect(got.rawLog.single, 'Raw GPS unavailable: stream ended');
+
+      // It never says anything.
+      rawGnssSource = () => StreamController<GnssFix>().stream;
+      got = await record();
+      same(got, 'silent');
+      expect(got.rawLog, isEmpty);
+      expect(got.stop, contains('; 0 raw GPS fixes stored'));
+
+      // Its table cannot be written (or is not there).
+      raw = StreamController<GnssFix>.broadcast();
+      rawGnssSource = () => raw.stream;
+      got = await record(meanwhile: () async {
+        db.failGnss = true;
+        await feedRaw([for (int i = 0; i < 30; i++) rawFix(i)]);
+      });
+      same(got, 'writes fail');
+      expect(got.rawLog.where((l) => l.contains('cannot be saved')).single,
+          'Raw GPS fixes cannot be saved: Bad state: no such table: gnss_fixes');
+      expect(got.rawLog.last, 'Raw GPS given up: 20 fixes in a row could not be saved');
+      expect(got.stop, endsWith('20 COULD NOT BE SAVED, given up'));
+      // The recording's own storage problem counter is not touched by it.
+      expect(got.stop, isNot(contains('POINTS COULD NOT BE SAVED')));
+
+      // A database that knows nothing of raw fixes at all.
+      rawGnssSource = () => raw.stream;
+      final r = Recorder(
+        db: _NoGnssDb(),
+        settings: settings,
+        source: () => gps.stream,
+        emit: (_) {},
+        supportDir: dir,
+        apiFactory: () => api,
+        rawGnssSource: rawGnssSource,
+      );
+      await r.start();
+      await feed([fix(0), fix(1)]);
+      await feedRaw([rawFix(0)]);
+      expect((r.db as FakeDb).points[r.sessionId!], hasLength(2));
+      await r.stop();
+    });
+
+    test('the setting switches it off, and on again in the middle of a recording', () async {
+      rawGnssSource = () => raw.stream;
+      expect(settings.recordRawGps, isTrue);
+      await settings.setRecordRawGps(false);
+      final r = recorder((_) {});
+      await r.start();
+      final sid = r.sessionId!;
+      await feed([fix(0)]);
+      await feedRaw([rawFix(0)]);
+      expect(raw.hasListener, isFalse);
+      expect(db.gnss, isEmpty);
+      expect(db.logged(DiagKind.rawGps), isEmpty);
+
+      // Switched on in the app; the recorder reads its settings again.
+      await settings.setRecordRawGps(true);
+      await r.reloadSettings();
+      expect(raw.hasListener, isTrue);
+      await feed([fix(1)]);
+      await feedRaw([rawFix(1), rawFix(2)]);
+      expect(db.gnss[sid]!.map((f) => f.source), ['fused', 'gps', 'gps']);
+      // Reading them again for another reason starts nothing twice.
+      await r.reloadSettings();
+      await feedRaw([rawFix(3)]);
+      expect(db.gnss[sid]!.where((f) => f.source == GnssSource.gps), hasLength(3));
+
+      await settings.setRecordRawGps(false);
+      await r.reloadSettings();
+      expect(raw.hasListener, isFalse);
+      await feed([fix(2)]);
+      await feedRaw([rawFix(4)]);
+      expect(db.gnss[sid], hasLength(4));
+      expect(db.logged(DiagKind.rawGps).last, startsWith('Raw GPS switched off: 3 raw GPS fixes stored'));
+      expect(db.points[sid], hasLength(3));
+      await r.stop();
+      expect(db.logged(DiagKind.recStop).single, endsWith('; raw GPS switched off'));
+    });
+
+    test('a recorder that Android restarted carries on beside the same recording', () async {
+      rawGnssSource = () => raw.stream;
+      var r = recorder((_) {});
+      await r.start();
+      final sid = r.sessionId!;
+      await feedRaw([rawFix(0), rawFix(1)]);
+      await r.stop(endSession: false);
+      expect(raw.hasListener, isFalse);
+      r = recorder((_) {});
+      await r.start();
+      expect(r.sessionId, sid);
+      await feedRaw([rawFix(2)]);
+      expect(db.gnss[sid]!.map((f) => f.t), [t0, t0 + 1000, t0 + 2000]);
       await r.stop();
     });
   });

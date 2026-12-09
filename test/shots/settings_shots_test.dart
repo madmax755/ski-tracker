@@ -163,5 +163,8 @@ void main() {
     await tester.runAsync(() => app.app.settings.setGeoidOffset(51));
     await pumpShot(tester, const AdvancedSettingsScreen());
     await shot(tester, 'settings_advanced');
+    // The raw GPS switch is below the three cards.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -1000));
+    await shot(tester, 'settings_advanced_end');
   }, skip: skipShots != null);
 }
