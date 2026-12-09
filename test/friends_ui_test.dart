@@ -113,7 +113,8 @@ void main() {
     await tester.tap(find.text('Lunch'));
     await settle(tester);
     expect(mine()?.text, 'Lunch');
-    expect(mine()!.expiresAt - mine()!.setAt, 60 * 60000);
+    // The two clock readings can fall a millisecond apart.
+    expect(mine()!.expiresAt - mine()!.setAt, closeTo(60 * 60000, 5));
     expect(find.textContaining('1 h left', findRichText: true), findsOneWidget);
 
     await tester.tap(find.byTooltip('Clear my status'));
