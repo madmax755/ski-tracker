@@ -12,7 +12,7 @@ Public URL: `https://ski-tracker.maxkendall.com` (Cloudflare-proxied HTTPS).
 | systemd unit | `ski-tracker.service` |
 | Service user | `ski-tracker` (group `ski-tracker`; `max-kendall` is a member) |
 | Environment / secrets | `/etc/ski-tracker.env` (root-only, mode 600; systemd `EnvironmentFile`) |
-| Data directory | `/var/lib/ski-tracker` (writable by the service; `state.json` holds groups) |
+| Data directory | `/var/lib/ski-tracker` (writable by the service; `state.json` holds groups; once accounts are switched on, `accounts.json` and `accounts/` hold the accounts and their backed-up ski days) |
 | Listen address | `127.0.0.1:3077` |
 | Node | `/usr/bin/node` (v20 on server1) |
 | nginx site | `/etc/nginx/sites-available/ski-tracker.maxkendall.com` |
@@ -21,7 +21,7 @@ Public URL: `https://ski-tracker.maxkendall.com` (Cloudflare-proxied HTTPS).
 | DNS | CNAME `ski-tracker.maxkendall.com` → `ms.maxkendall.com`, proxied (orange cloud). `ms` is the A record updated by `cloudflare-ddns`. |
 | Health monitor | Uptime Kuma on `https://status.maxkendall.com`, monitor 59, `Public | ski-tracker /health` |
 | Deploy script | `/usr/local/sbin/ski-tracker-deploy` (source in this repo: `server/tools/ski-tracker-deploy.sh`) |
-| Code backups | `/var/backups/ski-tracker-server/<UTC stamp>/` (plus a copy of `state.json` beside it, for disaster recovery only) |
+| Code backups | `/var/backups/ski-tracker-server/<UTC stamp>/` (plus a copy of `state.json` beside it, for disaster recovery only; not of `accounts.json` or `accounts/`, which need a backup of `/var/lib/ski-tracker` of their own, see "Accounts" in [README.md](README.md)) |
 | GitHub runner | `server1-ski-tracker` (user `ski-tracker-gha`, `/opt/ski-tracker-gha`), labels `self-hosted`, `server1`, `ski-tracker` |
 
 ## Automatic deploys
@@ -32,7 +32,7 @@ A green push to a `claude/**` branch is merged into `main` by the **Tests** work
 
 The job runs on a **repo-scoped self-hosted runner** on server1. It never opens SSH to the internet and there is no deploy key or Tailscale key in GitHub secrets. The runner user can only `sudo /usr/local/sbin/ski-tracker-deploy` (see `/etc/sudoers.d/ski-tracker-deploy`).
 
-The deploy script is idempotent: it backs up `/opt/ski-tracker-server`, copies the new `server/` tree, restarts `ski-tracker.service`, waits for `GET /health` to return `{"ok":true}`, and **rolls the code back** if health fails or group identities change. It never writes into `/var/lib/ski-tracker` on a successful deploy, so existing groups survive.
+The deploy script is idempotent: it backs up `/opt/ski-tracker-server`, copies the new `server/` tree, restarts `ski-tracker.service`, waits for `GET /health` to return `{"ok":true}`, and **rolls the code back** if health fails or group identities change. It never writes into `/var/lib/ski-tracker` on a successful deploy, so existing groups survive; the accounts' files there (`accounts.json`, `accounts/`) are not touched by a deploy or a rollback at all.
 
 To ship a server change:
 
