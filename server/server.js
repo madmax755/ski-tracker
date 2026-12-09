@@ -1,6 +1,6 @@
 'use strict';
 // Fall Line: Ski Tracker friend-location server.
-// Zero npm dependencies: node:http, node:crypto, node:fs, node:path only. Node 20+.
+// Zero npm dependencies: node:http, node:crypto, node:fs, node:path, node:zlib only. Node 20+.
 //
 // See README.md for the HTTP API.
 
@@ -8,6 +8,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -68,6 +69,25 @@ const DEFAULTS = {
   stravaPendingMs: 15 * MIN,
   stravaMaxPending: 500,
   rateStrava: [60, 10 * MIN],
+  // Piste tiles (GET /api/pistes/9/{x}/{y}): see createPistes.
+  pistes: true,
+  // Fill Europe's ski areas by itself. Off unless asked for (main() turns
+  // it on unless PISTE_SEED=0), so tests never do it.
+  pisteSeed: false,
+  pisteSeedAreas: null, // [[name, s, w, n, e], ...]; null: EUROPE_SKI_AREAS
+  pisteSpacingMs: 10 * 1000, // between two Overpass requests
+  pisteBackoffMs: MIN, // first wait after a 429/504, doubled each time
+  pisteMaxBackoffMs: 30 * MIN,
+  pisteRetryFailedMs: 30 * MIN, // a tile that failed is not tried again before
+  pisteRefreshMs: 30 * DAY, // older tiles are fetched again, after everything else
+  pisteRescanMs: 6 * HOUR, // how often old tiles are looked for and seeding resumes
+  pisteMaxQueue: 300, // tiles asked for and waiting
+  ratePisteAsk: [120, 10 * MIN], // new tiles queued per IP
+  pisteMaxAgeS: 7 * 24 * 3600, // Cache-Control max-age of a tile
+  overpassEndpoints: null, // null: OVERPASS_ENDPOINTS
+  overpassTimeoutMs: 200 * 1000,
+  pisteUserAgent: 'FallLine-SkiTracker-server/1.0 (piste tiles; one request at a time)',
+  pisteFetch: null, // stands in for fetch in tests
   now: () => Date.now(),
   log: (msg) => console.log(`${new Date().toISOString()} ${msg}`),
 };
@@ -77,7 +97,7 @@ const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const STATES = new Set(['idle', 'skiing', 'lift', 'unknown']);
 // Sent with every member list so a client can tell what this server can do
 // (a server from before this list existed sends none).
-const FEATURES = ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone', 'liftspeeds'];
+const FEATURES = ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone', 'liftspeeds', 'pistes'];
 
 function randomCode(len = 8) {
   const bytes = crypto.randomBytes(len);
@@ -814,12 +834,571 @@ function createStrava(cfg, limiter, pageHeaders) {
   return { handle, sweep, pending };
 }
 
+// ---------------------------------------------------------------------------
+// Piste tiles: OpenStreetMap pistes, lifts and places on a fixed grid of
+// slippy-map tiles at zoom 9 (about 50 km square), fetched from Overpass by
+// one polite worker and kept as one gzipped file per tile under
+// DATA_DIR/pistes/9/<x>/<y>.json.gz. Nothing of it is held in memory or in
+// state.json. The body is the app's own stored piste format
+// ({v:1, bounds, ways:[{id,k,n,d,c}], places:[{n,t,la,lo}]}), so the app
+// reads a tile with the code that reads a saved region.
+
+const PISTE_ZOOM = 9;
+const PISTE_TILES = 1 << PISTE_ZOOM;
+
+/** The public Overpass servers the app itself tries, in the same order. */
+const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.openstreetmap.fr/api/interpreter',
+];
+
+/**
+ * Where Europe skis: [name, south, west, north, east]. Seeding fills the zoom
+ * 9 tiles that touch these boxes; anywhere else is fetched when first asked for.
+ */
+const EUROPE_SKI_AREAS = [
+  ['Western Alps', 43.7, 5.3, 46.6, 7.9],
+  ['Central Alps', 45.7, 7.9, 47.6, 10.5],
+  ['Eastern Alps', 46.2, 10.5, 47.9, 16.0],
+  ['Jura', 46.2, 5.6, 47.3, 7.2],
+  ['Vosges', 47.7, 6.7, 48.5, 7.4],
+  ['Black Forest', 47.6, 7.7, 48.4, 8.4],
+  ['Massif Central', 44.9, 2.4, 45.7, 3.3],
+  ['Pyrenees', 42.2, -1.2, 43.1, 2.6],
+  ['Sierra Nevada', 36.95, -3.5, 37.2, -3.25],
+  ['Sistema Central and Serra da Estrela', 40.2, -7.8, 41.3, -3.4],
+  ['Cantabrian Mountains', 42.2, -7.4, 43.2, -4.0],
+  ['Sistema Iberico', 40.0, -3.2, 42.4, -0.5],
+  ['Northern Apennines', 44.0, 10.2, 44.4, 11.0],
+  ['Central Apennines', 41.6, 13.0, 42.6, 14.3],
+  ['Etna', 37.65, 14.9, 37.85, 15.1],
+  ['Southern Norway', 59.0, 6.0, 62.5, 12.5],
+  ['Central Sweden', 61.0, 12.5, 63.6, 14.5],
+  ['Northern Scandinavia', 67.5, 16.5, 69.8, 20.5],
+  ['Finnish Lapland', 66.0, 24.0, 68.5, 27.6],
+  ['Ruka and Syote', 65.5, 27.4, 66.3, 29.4],
+  ['Scottish Highlands', 56.4, -5.2, 57.4, -3.0],
+  ['German uplands', 50.3, 8.2, 51.9, 13.5],
+  ['Bohemian Forest', 48.7, 12.9, 49.2, 13.8],
+  ['Krkonose', 50.6, 15.3, 50.9, 16.0],
+  ['Tatras and Beskids', 48.8, 18.8, 49.8, 20.4],
+  ['Ukrainian Carpathians', 48.2, 24.1, 48.5, 24.5],
+  ['Romanian Carpathians', 45.3, 24.5, 45.7, 25.8],
+  ['Bulgaria', 41.5, 23.3, 42.3, 24.9],
+  ['Dinaric Alps', 42.8, 18.1, 43.9, 19.7],
+  ['Kopaonik', 43.2, 20.7, 43.4, 20.9],
+  ['Mavrovo', 41.6, 20.6, 41.8, 20.8],
+  ['Greece', 38.5, 21.8, 40.95, 22.6],
+  ['Caucasus', 42.4, 40.2, 43.7, 44.6],
+  ['Uludag', 40.05, 29.05, 40.15, 29.25],
+  ['Kartalkaya', 40.55, 31.6, 40.65, 31.8],
+  ['Erciyes', 38.45, 35.4, 38.6, 35.6],
+  ['Palandoken and Sarikamis', 39.8, 41.2, 40.4, 42.6],
+  ['Jeseniky', 49.9, 16.8, 50.3, 17.4],
+  ['Blafjoll', 63.95, -21.75, 64.05, -21.55],
+  ['North Iceland', 65.6, -18.7, 66.0, -18.0],
+];
+
+/** The box a tile covers: [south, west, north, east]. */
+function pisteTileBounds(x, y, z = PISTE_ZOOM) {
+  const n = 1 << z;
+  const lat = (row) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * row) / n))) * 180) / Math.PI;
+  return [lat(y + 1), (x / n) * 360 - 180, lat(y), ((x + 1) / n) * 360 - 180];
+}
+
+function lonToTile(lon, z = PISTE_ZOOM) {
+  const n = 1 << z;
+  return Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360) * n)));
+}
+
+function latToTile(lat, z = PISTE_ZOOM) {
+  const n = 1 << z;
+  const r = (lat * Math.PI) / 180;
+  const y = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+  return Math.min(n - 1, Math.max(0, Math.floor(y)));
+}
+
+/** Every tile of a list of [name, s, w, n, e] boxes, once each, in list order. */
+function pisteSeedTiles(boxes = EUROPE_SKI_AREAS) {
+  const out = [];
+  const seen = new Set();
+  for (const [, s, w, n, e] of boxes) {
+    for (let y = latToTile(n); y <= latToTile(s); y++) {
+      for (let x = lonToTile(w); x <= lonToTile(e); x++) {
+        const k = `${x}/${y}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({ x, y });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The app's piste query (overpassQuery in lib/core/pistes.dart) for one
+ * tile, with the places in an output of their own so they come as centres.
+ */
+function pisteQuery([s, w, n, e]) {
+  const bbox = `${s},${w},${n},${e}`;
+  return '[out:json][timeout:180];'
+    + `(way["piste:type"="downhill"](${bbox});way["aerialway"](${bbox});way["railway"="funicular"](${bbox}););`
+    + 'out tags geom;'
+    + `(node["place"~"^(town|village|hamlet|suburb|neighbourhood|locality)$"]["name"](${bbox});`
+    + `nwr["amenity"~"^(restaurant|cafe|bar|pub|fast_food)$"]["name"](${bbox});`
+    + `nwr["tourism"~"^(alpine_hut|wilderness_hut)$"]["name"](${bbox}););`
+    + 'out tags center;';
+}
+
+/**
+ * Overpass's own account of a query it did not finish (it still answers 200,
+ * usually with nothing), or null. As PisteService.overpassFailure in the app.
+ */
+function overpassFailure(text) {
+  const tail = text.slice(text.lastIndexOf(']') + 1);
+  const m = /"remark"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(tail);
+  if (!m) return null;
+  const lower = m[1].toLowerCase();
+  return lower.includes('error') || lower.includes('timed out') || lower.includes('out of memory') ? m[1] : null;
+}
+
+const LIFT_TYPES = new Set([
+  'cable_car', 'gondola', 'mixed_lift', 'chair_lift', 'drag_lift', 't-bar', 'j-bar', 'platter',
+  'rope_tow', 'magic_carpet', 'funicular',
+]);
+const FOOD = new Set(['restaurant', 'cafe', 'bar', 'pub', 'fast_food']);
+const VILLAGE = new Set(['town', 'village', 'hamlet', 'suburb', 'neighbourhood', 'locality']);
+
+const round6 = (v) => Math.round(v * 1e6) / 1e6;
+const tagText = (v) => (v === undefined || v === null ? null : String(v));
+
+/**
+ * Overpass elements to the app's stored form, by the rules of the app's
+ * parseOverpass and parsePlaces (lib/core/pistes.dart, route_places.dart).
+ * Coordinates are rounded to 6 decimals (10 cm) and a point repeated by that
+ * is dropped. Places more than about 2 km from every piste and lift are left
+ * out: a 50 km tile holds whole towns, whose cafés are no use on a ski map.
+ */
+function encodePisteTile(elements, bounds) {
+  const ways = [];
+  const cells = new Set();
+  const CELL = 0.02;
+  for (const e of elements) {
+    if (!e || e.type !== 'way' || !Array.isArray(e.geometry) || e.geometry.length < 2) continue;
+    const tags = e.tags && typeof e.tags === 'object' ? e.tags : {};
+    const c = [];
+    for (const g of e.geometry) {
+      if (!g || typeof g.lat !== 'number' || typeof g.lon !== 'number') continue;
+      const lat = round6(g.lat);
+      const lon = round6(g.lon);
+      if (c.length >= 2 && c[c.length - 2] === lat && c[c.length - 1] === lon) continue;
+      c.push(lat, lon);
+    }
+    if (c.length < 4 || !Number.isSafeInteger(e.id)) continue;
+    const aerialway = typeof tags.aerialway === 'string' ? tags.aerialway : (tags.railway === 'funicular' ? 'funicular' : null);
+    if (aerialway !== null && LIFT_TYPES.has(aerialway)) {
+      ways.push({ id: e.id, k: 'l', n: tagText(tags.name ?? tags.ref) ?? '', d: aerialway, c });
+    } else if (tags['piste:type'] === 'downhill') {
+      const name = tagText(tags['piste:name'] ?? tags.name ?? tags['piste:ref'] ?? tags.ref) ?? '';
+      ways.push({ id: e.id, k: 'p', n: name, d: tagText(tags['piste:difficulty']) ?? '', c });
+    } else {
+      continue;
+    }
+    for (let i = 0; i < c.length; i += 2) cells.add(`${Math.floor(c[i] / CELL)},${Math.floor(c[i + 1] / CELL)}`);
+  }
+  const nearWays = (lat, lon) => {
+    const r = Math.floor(lat / CELL);
+    const q = Math.floor(lon / CELL);
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dq = -1; dq <= 1; dq++) if (cells.has(`${r + dr},${q + dq}`)) return true;
+    }
+    return false;
+  };
+  const places = [];
+  const byName = new Map();
+  for (const e of elements) {
+    if (!e || !e.tags || typeof e.tags !== 'object') continue;
+    const name = String(e.tags.name ?? '').trim();
+    if (!name) continue;
+    const { place, amenity, tourism } = e.tags;
+    let kind;
+    if (tourism === 'alpine_hut' || tourism === 'wilderness_hut') kind = 'hut';
+    else if (FOOD.has(amenity)) kind = 'food';
+    else if (VILLAGE.has(place) && e.type === 'node') kind = 'village';
+    else continue;
+    let lat = null;
+    let lon = null;
+    if (typeof e.lat === 'number' && typeof e.lon === 'number') {
+      lat = e.lat;
+      lon = e.lon;
+    } else if (e.center && typeof e.center.lat === 'number' && typeof e.center.lon === 'number') {
+      lat = e.center.lat;
+      lon = e.center.lon;
+    } else if (Array.isArray(e.geometry)) {
+      let la = 0;
+      let lo = 0;
+      let n = 0;
+      for (const g of e.geometry) {
+        if (g && typeof g.lat === 'number' && typeof g.lon === 'number') {
+          la += g.lat;
+          lo += g.lon;
+          n++;
+        }
+      }
+      if (n > 0) {
+        lat = la / n;
+        lon = lo / n;
+      }
+    }
+    if (lat === null || !nearWays(lat, lon)) continue;
+    const key = `${kind}|${name.toLowerCase()}`;
+    const same = byName.get(key) || [];
+    if (same.some((p) => Math.abs(p.la - lat) < 0.0014 && Math.abs(p.lo - lon) < 0.002)) continue;
+    const p = { n: name, t: kind, la: round6(lat), lo: round6(lon) };
+    same.push(p);
+    byName.set(key, same);
+    places.push(p);
+  }
+  return { v: 1, bounds: bounds.map(round6), ways, places };
+}
+
+/** A response body sent as it is, with its own headers. */
+class Raw {
+  constructor(body, headers = {}) {
+    this.body = typeof body === 'string' ? Buffer.from(body) : body;
+    this.headers = headers;
+  }
+}
+
+/**
+ * The tile files, the Overpass worker that fills them and the
+ * GET /api/pistes/9/{x}/{y} route. [cfg.pisteFetch] stands in for fetch in
+ * tests, which therefore never reach Overpass.
+ */
+function createPistes(cfg, limiter) {
+  const doFetch = cfg.pisteFetch || ((...a) => fetch(...a));
+  const endpoints = cfg.overpassEndpoints || OVERPASS_ENDPOINTS;
+  const root = path.join(cfg.dataDir, 'pistes', String(PISTE_ZOOM));
+  const requested = new Map(); // "x/y" -> {x, y}: asked for by an app, first in first out
+  const refresh = new Map(); // "x/y" -> {x, y}: held but old
+  const failedUntil = new Map(); // "x/y" -> ms: not tried again before then
+  const seed = cfg.pisteSeed ? pisteSeedTiles(cfg.pisteSeedAreas || EUROPE_SKI_AREAS) : [];
+  let seedPos = seed.length; // start() begins the pass
+  let current = null; // the tile being fetched
+  let running = false;
+  let timer = null;
+  let rescanTimer = null;
+  let lastEnd = 0; // real time the previous Overpass request ended
+  let backoffMs = 0;
+  let idleWaiters = [];
+  const stats = { fetched: 0, failed: 0, seeded: 0 };
+
+  const key = (x, y) => `${x}/${y}`;
+  const fileOf = (x, y) => path.join(root, String(x), `${y}.json.gz`);
+
+  function has(x, y) {
+    try {
+      fs.accessSync(fileOf(x, y));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function writeTile(x, y, gz) {
+    const file = fileOf(x, y);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, gz);
+    // A tile's age is on the server's clock (the test's clock in tests).
+    const t = cfg.now() / 1000;
+    fs.utimesSync(tmp, t, t);
+    fs.renameSync(tmp, file);
+  }
+
+  async function overpass(query) {
+    let last = null;
+    for (const url of endpoints) {
+      const host = new URL(url).host;
+      try {
+        const res = await doFetch(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            accept: 'application/json',
+            'user-agent': cfg.pisteUserAgent,
+          },
+          body: new URLSearchParams({ data: query }).toString(),
+          signal: AbortSignal.timeout(cfg.overpassTimeoutMs),
+        });
+        const text = await res.text();
+        if (res.status !== 200) {
+          const err = new Error(`${host} answered HTTP ${res.status}`);
+          err.status = res.status;
+          throw err;
+        }
+        if (!text.trimStart().startsWith('{')) throw new Error(`${host} did not answer with JSON`);
+        const remark = overpassFailure(text);
+        if (remark) {
+          const err = new Error(`${host} gave up: ${remark.slice(0, 120)}`);
+          err.status = 504;
+          throw err;
+        }
+        const json = JSON.parse(text);
+        if (!json || !Array.isArray(json.elements)) throw new Error(`${host} sent no elements`);
+        return json.elements;
+      } catch (e) {
+        // A busy server is what decides the backoff: keep that error.
+        if (!last || e.status === 429 || e.status === 504) last = e;
+      }
+    }
+    throw last || new Error('no Overpass server');
+  }
+
+  async function fetchTile({ x, y }) {
+    const bounds = pisteTileBounds(x, y);
+    const elements = await overpass(pisteQuery(bounds));
+    const body = encodePisteTile(elements, bounds);
+    const gz = await new Promise((resolve, reject) => {
+      zlib.gzip(JSON.stringify(body), { level: 9 }, (err, out) => (err ? reject(err) : resolve(out)));
+    });
+    writeTile(x, y, gz);
+    return body;
+  }
+
+  const hasWork = () => requested.size > 0 || seedPos < seed.length || refresh.size > 0;
+
+  /** The next tile to fetch: asked for first, then seeding, then old ones. */
+  function next() {
+    const now = cfg.now();
+    for (const [k, t] of requested) {
+      requested.delete(k);
+      return { ...t, why: 'asked' };
+    }
+    while (seedPos < seed.length) {
+      const t = seed[seedPos++];
+      if ((failedUntil.get(key(t.x, t.y)) || 0) > now || has(t.x, t.y)) continue;
+      return { ...t, why: 'seed' };
+    }
+    for (const [k, t] of refresh) {
+      refresh.delete(k);
+      if ((failedUntil.get(k) || 0) > now) continue;
+      return { ...t, why: 'refresh' };
+    }
+    return null;
+  }
+
+  function schedule(ms) {
+    if (!running || timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      pump();
+    }, Math.max(0, ms));
+    timer.unref();
+  }
+
+  function settleIdle() {
+    if (current || hasWork()) return;
+    const waiters = idleWaiters;
+    idleWaiters = [];
+    for (const w of waiters) w();
+  }
+
+  async function pump() {
+    if (!running || current) return;
+    if (!hasWork()) return settleIdle();
+    const wait = lastEnd + cfg.pisteSpacingMs + backoffMs - Date.now();
+    if (wait > 0) return schedule(wait);
+    const t = next();
+    if (!t) return settleIdle();
+    current = t;
+    const k = key(t.x, t.y);
+    try {
+      const body = await fetchTile(t);
+      failedUntil.delete(k);
+      // Fetched now, whoever else had it down as old meanwhile.
+      refresh.delete(k);
+      backoffMs = 0;
+      stats.fetched++;
+      if (t.why === 'seed') {
+        stats.seeded++;
+        if (stats.seeded % 100 === 0) cfg.log(`pistes: ${stats.seeded} tiles seeded, ${seed.length - seedPos} left to look at`);
+        if (seedPos >= seed.length) cfg.log(`pistes: seeding pass done, ${stats.seeded} tiles fetched`);
+      } else if (t.why === 'asked' && stats.fetched <= 20) {
+        cfg.log(`pistes: fetched tile ${k} (${body.ways.length} ways)`);
+      }
+    } catch (e) {
+      stats.failed++;
+      const busyServer = !!e && (e.status === 429 || e.status === 504);
+      if (busyServer) backoffMs = Math.min(Math.max(backoffMs * 2, cfg.pisteBackoffMs), cfg.pisteMaxBackoffMs);
+      failedUntil.set(k, cfg.now() + cfg.pisteRetryFailedMs);
+      if (stats.failed <= 5 || stats.failed % 50 === 0) {
+        const why = e && e.message ? e.message : String(e);
+        cfg.log(`pistes: tile ${k} failed (${why})${busyServer ? `, next request in ${Math.round(backoffMs / 1000)} s` : ''}, ${stats.failed} failures so far`);
+      }
+    } finally {
+      current = null;
+      lastEnd = Date.now();
+    }
+    schedule(0);
+  }
+
+  /** Restart the seeding pass and queue the tiles held for too long. */
+  async function rescan() {
+    seedPos = 0;
+    const now = cfg.now();
+    let xs = [];
+    try {
+      xs = await fs.promises.readdir(root);
+    } catch (_) {
+      xs = [];
+    }
+    for (const xName of xs) {
+      if (!/^\d+$/.test(xName)) continue;
+      let ys = [];
+      try {
+        ys = await fs.promises.readdir(path.join(root, xName));
+      } catch (_) {
+        continue;
+      }
+      for (const f of ys) {
+        const m = /^(\d+)\.json\.gz$/.exec(f);
+        if (!m) continue;
+        try {
+          const st = await fs.promises.stat(path.join(root, xName, f));
+          if (now - st.mtimeMs > cfg.pisteRefreshMs) refresh.set(key(+xName, +m[1]), { x: +xName, y: +m[1] });
+        } catch (_) { /* gone meanwhile */ }
+      }
+    }
+    if (refresh.size > 0) cfg.log(`pistes: ${refresh.size} tiles older than ${Math.round(cfg.pisteRefreshMs / DAY)} days to fetch again`);
+    pump();
+  }
+
+  /** Ask for a tile not held: [status, seconds to wait]. */
+  function ask(x, y, ip) {
+    const k = key(x, y);
+    const now = cfg.now();
+    const failed = failedUntil.get(k) || 0;
+    if (failed > now) return [202, Math.min(3600, Math.ceil((failed - now) / 1000))];
+    let ahead;
+    if (current && current.x === x && current.y === y) {
+      ahead = 0;
+    } else if (requested.has(k)) {
+      ahead = [...requested.keys()].indexOf(k) + 1;
+    } else {
+      if (requested.size >= cfg.pisteMaxQueue) return [503, 120];
+      if (!limiter.hit('pisteask', ip, cfg.ratePisteAsk)) return [429, 600];
+      requested.set(k, { x, y });
+      ahead = requested.size;
+      pump();
+    }
+    // A tile takes the spacing plus a few seconds of Overpass.
+    const perTile = cfg.pisteSpacingMs + 8000;
+    return [202, Math.min(600, Math.max(2, Math.ceil((ahead * perTile + backoffMs) / 1000)))];
+  }
+
+  function etagMatches(req, etag) {
+    const inm = req.headers['if-none-match'];
+    if (typeof inm !== 'string') return false;
+    // A proxy that recompresses the body (Cloudflare) sends the ETag back weak.
+    return inm.split(',').some((v) => {
+      const t = v.trim();
+      return t === '*' || t.replace(/^W\//, '') === etag;
+    });
+  }
+
+  /** GET /api/pistes/9/{x}/{y}; null for a path that is not under /api/pistes. */
+  async function handle(req, ip, parts) {
+    if (parts[0] !== 'api' || parts[1] !== 'pistes') return null;
+    const ok = parts.length === 5 && parts[2] === String(PISTE_ZOOM) && /^\d{1,3}$/.test(parts[3]) && /^\d{1,3}$/.test(parts[4]);
+    const x = ok ? Number(parts[3]) : -1;
+    const y = ok ? Number(parts[4]) : -1;
+    if (!ok || x >= PISTE_TILES || y >= PISTE_TILES) throw new HttpError(404, 'not_found', 'no such tile');
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method_not_allowed');
+    const file = fileOf(x, y);
+    let gz = null;
+    let st = null;
+    try {
+      st = await fs.promises.stat(file);
+      gz = await fs.promises.readFile(file);
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+    if (!gz) {
+      const [status, retry] = ask(x, y, ip);
+      const code = status === 202 ? 'queued' : status === 503 ? 'busy' : 'rate_limited';
+      return [status, new Raw(JSON.stringify({ status: code, retryAfter: retry }), {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Retry-After': String(retry),
+      })];
+    }
+    if (cfg.now() - st.mtimeMs > cfg.pisteRefreshMs && !refresh.has(key(x, y))) {
+      refresh.set(key(x, y), { x, y });
+      pump();
+    }
+    const etag = `"${crypto.createHash('sha1').update(gz).digest('base64url').slice(0, 22)}"`;
+    const headers = {
+      ETag: etag,
+      'Cache-Control': `public, max-age=${Math.round(cfg.pisteMaxAgeS)}`,
+      Vary: 'Accept-Encoding',
+      'Last-Modified': new Date(st.mtimeMs).toUTCString(),
+    };
+    if (etagMatches(req, etag)) return [304, new Raw(Buffer.alloc(0), headers)];
+    const gzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+    return [200, new Raw(gzip ? gz : zlib.gunzipSync(gz), {
+      ...headers,
+      'Content-Type': 'application/json; charset=utf-8',
+      ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
+    })];
+  }
+
+  return {
+    handle,
+    stats,
+    get queued() {
+      return requested.size;
+    },
+    start() {
+      running = true;
+      if (seed.length) cfg.log(`pistes: seeding ${seed.length} tiles of Europe's ski areas (tiles already held are skipped)`);
+      if (cfg.pisteRescanMs > 0) {
+        rescanTimer = setInterval(() => { rescan().catch(() => {}); }, cfg.pisteRescanMs);
+        rescanTimer.unref();
+      }
+      this.ready = rescan().catch(() => {});
+    },
+    /** Resolves once the look at the tiles on disk made at start is done. */
+    ready: Promise.resolve(),
+    stop() {
+      running = false;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (rescanTimer) clearInterval(rescanTimer);
+      rescanTimer = null;
+      const waiters = idleWaiters;
+      idleWaiters = [];
+      for (const w of waiters) w();
+    },
+    /** Resolves once nothing is queued or being fetched (for tests). */
+    idle() {
+      if (!current && !hasWork()) return Promise.resolve();
+      return new Promise((resolve) => idleWaiters.push(resolve));
+    },
+    rescan,
+  };
+}
+
 function createApp(options = {}) {
   const cfg = { ...DEFAULTS, ...options };
   const store = new Store(cfg);
   const limiter = new RateLimiter(cfg.now);
   const invitePage = buildInvitePage(cfg.appUrl);
   const stravaRoutes = createStrava(cfg, limiter, invitePage.headers);
+  const pistes = cfg.pistes ? createPistes(cfg, limiter) : null;
+  // A server with piste tiles switched off does not offer them.
+  const features = pistes ? FEATURES : FEATURES.filter((f) => f !== 'pistes');
 
   function clientIp(req) {
     if (cfg.trustProxy) {
@@ -944,7 +1523,7 @@ function createApp(options = {}) {
     const now = cfg.now();
     return {
       serverTime: now,
-      features: FEATURES,
+      features,
       group: { code: formatCode(group.code), name: group.name },
       meetup: publicMeetup(group, now),
       members: Array.from(group.members.values())
@@ -1320,6 +1899,10 @@ function createApp(options = {}) {
       if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'method_not_allowed');
       return handleInvite(ip, parts[1]);
     }
+    if (parts[0] === 'api' && parts[1] === 'pistes' && pistes) {
+      const out = await pistes.handle(req, ip, parts);
+      if (out) return out;
+    }
     if (parts[0] === 'strava' && stravaRoutes) {
       const out = await stravaRoutes.handle(req, ip, parts, url, readBody, authFail);
       if (out) return out;
@@ -1377,6 +1960,15 @@ function createApp(options = {}) {
   }
 
   function send(res, status, obj) {
+    if (obj instanceof Raw) {
+      res.writeHead(status, {
+        ...obj.headers,
+        ...(status === 304 ? {} : { 'Content-Length': obj.body.length }),
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(status === 304 ? undefined : obj.body);
+      return;
+    }
     if (obj instanceof Html) {
       res.writeHead(status, {
         'Content-Type': 'text/html; charset=utf-8',
@@ -1443,12 +2035,14 @@ function createApp(options = {}) {
   return {
     cfg,
     store,
+    pistes,
     server,
     purge: maintenance,
     snapshot,
     /** Load state, start timers and listen. Resolves with the bound port. */
     start() {
       const n = store.load();
+      if (pistes) pistes.start();
       maintenance();
       if (cfg.purgeIntervalMs > 0) timers.push(setInterval(maintenance, cfg.purgeIntervalMs));
       if (cfg.snapshotIntervalMs > 0) timers.push(setInterval(snapshot, cfg.snapshotIntervalMs));
@@ -1466,6 +2060,7 @@ function createApp(options = {}) {
     /** Stop timers, write a final snapshot and close the listener. */
     stop() {
       for (const t of timers) clearInterval(t);
+      if (pistes) pistes.stop();
       timers.length = 0;
       snapshot();
       return new Promise((resolve) => {
@@ -1495,6 +2090,10 @@ function main() {
     strava: process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET
       ? { clientId: process.env.STRAVA_CLIENT_ID, clientSecret: process.env.STRAVA_CLIENT_SECRET }
       : null,
+    pistes: process.env.PISTES !== '0',
+    pisteSeed: process.env.PISTE_SEED !== '0',
+    // Never closer than 10 s apart, whatever the environment says.
+    pisteSpacingMs: Math.max(10, envInt('PISTE_SPACING_S', DEFAULTS.pisteSpacingMs / 1000)) * 1000,
   });
   let stopping = false;
   const shutdown = (sig) => {
@@ -1517,4 +2116,5 @@ if (require.main === module) main();
 
 module.exports = {
   createApp, normaliseCode, formatCode, cleanPosition, cleanStats, buildInvitePage, DEFAULTS, FEATURES,
+  encodePisteTile, pisteSeedTiles, pisteTileBounds, pisteQuery, EUROPE_SKI_AREAS, OVERPASS_ENDPOINTS,
 };

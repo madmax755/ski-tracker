@@ -82,9 +82,13 @@ void main() {
 
     test('prune keeps the log bounded', () async {
       final d = Diagnostics(db, source: 'app');
+      // In one go: four thousand separate writes took over 30 s on a busy
+      // build machine.
+      final batch = db.db.batch();
       for (int i = 0; i < AppDatabase.maxEvents + 50; i++) {
-        await db.insertEvent(i, 'app', 'k', '$i');
+        batch.insert('events', {'t': i, 'src': 'app', 'kind': 'k', 'msg': '$i'});
       }
+      await batch.commit(noResult: true);
       await d.prune();
       final events = await db.events();
       expect(events, hasLength(AppDatabase.maxEvents));

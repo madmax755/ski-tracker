@@ -1,6 +1,6 @@
 # Fall Line: Ski Tracker privacy policy
 
-_Last updated: 8 December 2026_
+_Last updated: 9 December 2026_
 
 Fall Line: Ski Tracker records your ski days on your phone. There are no accounts, no advertising and no
 analytics. This page says what the app collects, where it is kept, and what leaves the phone.
@@ -33,7 +33,8 @@ screen.
 | What for | Sent to | What is sent | How to stop it |
 |---|---|---|---|
 | Map background | OpenStreetMap tile servers | The map squares being looked at or downloaded | Use downloaded maps offline |
-| Piste and lift lines | An OpenStreetMap Overpass server | The area a piste map is fetched for | Do not download piste maps; switch off "Piste maps as you go" |
+| Piste and lift lines | The friend server set in the app | Which squares of about 50 km the map is looking at, and those of an area you save. Nothing else: no name, group or position | Switch off "Piste maps as you go" (saving an area still asks for its squares) |
+| Piste and lift lines, where the friend server has none | An OpenStreetMap Overpass server | The area a piste map is fetched for | Do not download piste maps; switch off "Piste maps as you go" |
 | Terrain relief and heights | A terrain tile server (Mapzen terrain tiles on AWS) | The map squares being looked at | — |
 | Mountain weather | Open-Meteo | The ski area's position rounded to about 1 km and its base and top heights | Switch off "Mountain weather" |
 | Open lifts and pistes | A lift status service and les3vallees.com | Which resort to report on. No position | Switch off "Open lifts and pistes" |

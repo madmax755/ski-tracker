@@ -106,6 +106,48 @@ void main() {
     expect(auto.busy, isFalse);
   });
 
+  test('where the friend server has piste tiles, the base map around them is saved with no search; an older server changes nothing',
+      () async {
+    final pistes = regions.pistes;
+    final overpass = pistes.client;
+    var tileAnswer = 200;
+    final tileRequests = <String>[];
+    pistes.serverUrl = () => 'https://friends.example.org';
+    pistes.client = MockClient((req) async {
+      if (req.method == 'POST') return overpass.post(req.url, body: req.body);
+      tileRequests.add(req.url.path);
+      if (tileAnswer == 404) return http.Response('{"error":"not_found"}', 404);
+      return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'v': 1,
+            'bounds': [45.0, 6.3, 45.6, 7.0],
+            'ways': [
+              {'id': 1, 'k': 'p', 'n': 'Jérusalem', 'd': 'intermediate', 'c': [45.325, 6.54, 45.322, 6.539]},
+            ],
+            'places': [],
+          })),
+          200);
+    });
+    expect(await auto.consider(45.322, 6.539), isTrue);
+    expect(tileRequests.toSet(), {'/api/pistes/9/265/183'});
+    expect(asked, isEmpty, reason: 'no Overpass search');
+    expect(pistes.covers(45.322, 6.539), isTrue);
+    // The base map and relief of the cell around the pistes are kept.
+    expect(regions.regions.single.bounds.contains(45.322, 6.539), isTrue);
+    expect(tiles.fetched, greaterThan(0));
+    final saved = tiles.fetched;
+    expect(await auto.consider(45.323, 6.54), isFalse, reason: 'saved already');
+    expect(tiles.fetched, saved);
+
+    // Somewhere else, with a server from before piste tiles: saved as before.
+    tileAnswer = 404;
+    resorts = [_resort('Chamonix', 45.90, 6.85, 45.94, 6.90)];
+    expect(await auto.consider(45.92, 6.87), isTrue);
+    expect(tileRequests.last, '/api/pistes/9/265/182');
+    expect(asked, isNotEmpty);
+    expect(regions.regions.map((r) => r.name), contains('Chamonix'));
+  });
+
   test('switched off, it asks nobody', () async {
     await settings.setAutoPisteMaps(false);
     expect(await auto.consider(45.322, 6.539), isFalse);

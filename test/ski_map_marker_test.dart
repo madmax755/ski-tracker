@@ -135,6 +135,8 @@ void main() {
       final s = await makeApp(tester, size: size);
       s.tracking.day = day;
       await show(tester, DayScreen(day: day.day));
+      // Under the day's card, which on a small phone fills the screen.
+      await tester.scrollUntilVisible(find.bySemanticsLabel('Map of the day'), 120, scrollable: find.byType(Scrollable).first);
       await tester.tap(find.bySemanticsLabel('Map of the day'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 700));
