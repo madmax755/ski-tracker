@@ -1,3 +1,4 @@
+import 'day/time_split.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1215,11 +1216,7 @@ class _Today extends StatelessWidget {
                   // Close under the ribbon: the bar totals what it shows.
                   const SizedBox(height: Space.sm),
                 ],
-                SplitBar(parts: [
-                  SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
-                  SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
-                  SplitPart(label: 'Stopped', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
-                ]),
+                TimeSplit(stats: s),
               ],
             ),
           ),

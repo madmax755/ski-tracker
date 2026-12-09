@@ -1,3 +1,4 @@
+import 'time_split.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -110,12 +111,7 @@ class DayHero extends StatelessWidget {
             ),
           ),
           const SizedBox(height: Space.lg),
-          SplitBar(parts: [
-            SplitPart(label: 'Skiing', amount: s.skiMs.toDouble(), text: formatDuration(s.skiMs), color: AppColors.skiing),
-            // The words of the Track tab's same bar.
-            SplitPart(label: 'On lifts', amount: s.liftMs.toDouble(), text: formatDuration(s.liftMs), color: AppColors.lift),
-            SplitPart(label: 'Stopped', amount: s.idleMs.toDouble(), text: formatDuration(s.idleMs), color: AppColors.textFaint),
-          ]),
+          TimeSplit(stats: s),
         ],
       ),
     );

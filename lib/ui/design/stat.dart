@@ -333,7 +333,12 @@ class SplitPart {
   /// The amount as text ("1h 12m").
   final String text;
   final Color color;
-  const SplitPart({required this.label, required this.amount, required this.text, required this.color});
+
+  /// What this part is made of, when that is worth showing: the bar draws
+  /// these in its place, and they are named in a smaller line under the
+  /// legend. Those without an amount are left out.
+  final List<SplitPart> of;
+  const SplitPart({required this.label, required this.amount, required this.text, required this.color, this.of = const []});
 }
 
 /// How a whole divides into parts: a segmented bar with a legend underneath
@@ -347,12 +352,23 @@ class SplitBar extends StatelessWidget {
     final total = parts.fold<double>(0, (a, p) => a + (p.amount > 0 ? p.amount : 0));
     final shown = [
       for (final p in parts)
-        if (p.amount > 0) p,
+        if (p.of.any((c) => c.amount > 0)) ...[
+          for (final c in p.of)
+            if (c.amount > 0) c,
+        ] else if (p.amount > 0)
+          p,
+    ];
+    // Named under the legend only when a part divides into more than one.
+    final detail = [
+      for (final p in parts)
+        if (p.of.where((c) => c.amount > 0).length > 1)
+          for (final c in p.of)
+            if (c.amount > 0) c,
     ];
     const gap = 3.0;
     return ReadoutScale(
       child: Semantics(
-        label: parts.map((p) => '${p.label} ${p.text}').join(', '),
+        label: [...parts, ...detail].map((p) => '${p.label} ${p.text}').join(', '),
         excludeSemantics: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -419,6 +435,30 @@ class SplitBar extends StatelessWidget {
                   ),
               ],
             )),
+            if (detail.isNotEmpty) ...[
+              const SizedBox(height: Space.sm),
+              Wrap(
+                spacing: Space.md,
+                runSpacing: Space.xs,
+                children: [
+                  for (final c in detail)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(width: 6, height: 6, decoration: BoxDecoration(color: c.color, shape: BoxShape.circle)),
+                        const SizedBox(width: 5),
+                        Text.rich(
+                          TextSpan(children: [
+                            TextSpan(text: '${c.label} ', style: const TextStyle(color: AppColors.textDim)),
+                            TextSpan(text: c.text, style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w700)),
+                          ]),
+                          style: const TextStyle(fontSize: 13, height: 1.2),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
