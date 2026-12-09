@@ -62,7 +62,8 @@ List<DataCredit> dataCredits({required String baseTileUrl}) => [
       const DataCredit(
         use: 'Pistes and lifts',
         credit: '© OpenStreetMap contributors',
-        detail: 'Lines and names under the Open Database Licence, fetched through the Overpass API.',
+        detail: 'Lines and names under the Open Database Licence, fetched through the Overpass API, by the app '
+            'or by its friend server.',
       ),
       const DataCredit(
         use: 'Piste overlay',
@@ -138,10 +139,15 @@ List<DataFlow> dataFlows(AppSettings s) => [
       DataFlow(
         icon: Icons.signpost_outlined,
         purpose: 'Pistes and lifts',
-        hosts: [for (final url in PisteService.overpassEndpoints) _host(url), _host(pisteTileUrl)],
-        tells: 'The corners of an area you save in Offline maps, and the middle of the map when you look for '
-            'resorts. With "Piste maps as you go" on, the map does this by itself for an unsaved ski area, '
-            'rounded to about 5 km. Elsewhere the piste overlay is fetched square by square, like the map.',
+        hosts: [_host(s.serverUrl), for (final url in PisteService.overpassEndpoints) _host(url), _host(pisteTileUrl)],
+        tells: 'With "Piste maps as you go" on, the friend server is asked for the pistes of the squares of about '
+            '50 km the map is looking at, with nothing else: no name, group or position. Saving an area in Offline '
+            'maps asks it too. Where it has none, OpenStreetMap is asked: the corners of an area you save, the middle '
+            'of the map when you look for resorts, and by itself for an unsaved ski area, rounded to about 5 km. '
+            'Elsewhere the piste overlay is fetched square by square, like the map.',
+        off: s.autoPisteMaps
+            ? 'Switch off "Piste maps as you go" in Settings.'
+            : 'Switched off in Settings: the map asks for no pistes by itself.',
       ),
       DataFlow(
         icon: Icons.cloud_outlined,

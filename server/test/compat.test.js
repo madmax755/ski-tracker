@@ -208,6 +208,10 @@ test('new app -> old server: new request shapes are harmless, new routes say not
   const invite = await ctx.call('GET', `/j/${created.code}`);
   assert.equal(invite.status, 404);
   assert.equal(invite.json.error, 'not_found');
+  // Nor piste tiles: the app keeps to Overpass, as before.
+  const tile = await ctx.call('GET', '/api/pistes/9/266/181');
+  assert.equal(tile.status, 404);
+  assert.equal(tile.json.error, 'not_found');
   // None of that counted as a failed login or damaged the session.
   assert.equal((await ctx.call('GET', `/api/groups/${created.code}/members`, { token })).status, 200);
 });
@@ -282,7 +286,7 @@ test('a hand-written snapshot in the old format loads (no new keys anywhere)', a
   assert.equal(list.status, 200);
   assert.deepEqual(list.json, {
     serverTime: now,
-    features: ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone', 'liftspeeds'],
+    features: ['trail', 'stats', 'meetup', 'status', 'invite', 'groupname', 'statsalone', 'liftspeeds', 'pistes'],
     group: { code: '7KQ2-M4XD', name: 'Menuires crew' },
     meetup: null,
     members: [{

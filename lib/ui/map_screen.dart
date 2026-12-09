@@ -677,6 +677,10 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         final route = dir.showsRoute ? dir.route : null;
         final pin = route == null && dir.phase != DirectionsPhase.none ? dir.destination?.point : null;
         final offerPistes = !_covered && app.settings.showPisteOverlay && selected == null && !guiding;
+        // The friend server is fetching the pistes of the middle of the view.
+        final centre = _ready ? _controller.camera.center : null;
+        final serverFetching = offerPistes && centre != null && app.pistes.pendingAt(centre.latitude, centre.longitude);
+        final gettingPistes = serverFetching || _auto.busy || OfflineRegions.of().isDownloading;
         // How much of the valley in view is open, where the card of a
         // selected run is not.
         final valley = _valley;
@@ -890,8 +894,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                       MapPill(
                         icon: Icons.download_for_offline_outlined,
                         iconColor: AppColors.accent,
-                        label: _auto.busy || OfflineRegions.of().isDownloading ? 'Getting piste map…' : 'Get piste map',
-                        busy: _auto.busy || OfflineRegions.of().isDownloading,
+                        label: gettingPistes ? 'Getting piste map…' : 'Get piste map',
+                        busy: gettingPistes,
                         maxLabelWidth: 200,
                         onTap: _openOfflineMaps,
                       ),

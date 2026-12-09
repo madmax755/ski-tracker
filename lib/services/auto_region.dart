@@ -11,7 +11,8 @@ import 'offline_regions.dart';
 
 /// Saves the ski area you are looking at without being asked: where the map
 /// has no pistes of its own, the resort around that spot is found and
-/// downloaded like any area saved by hand in Offline maps.
+/// downloaded like any area saved by hand in Offline maps. Where the friend
+/// server has piste tiles, those cover the spot and nothing is saved here.
 ///
 /// Privacy: the search names the spot rounded to about 5 km and asks the same
 /// servers a manual download does. Only from the map on screen, never from
@@ -124,6 +125,10 @@ class AutoRegion extends ChangeNotifier {
       final pistes = regions.pistes;
       if (!pistes.loaded) await pistes.load();
       if (pistes.covers(lat, lon) || regions.isDownloading || regions.downloader.isRunning) return false;
+      // The friend server's piste tiles first: they need no Overpass search
+      // and no download. Only without them (no server, offline, an older
+      // server) is the area saved as before.
+      if (await pistes.fromServer(lat, lon)) return false;
       // An area begun here by hand (or by us, cut short) is theirs to resume.
       if (regions.savedRegionAt(lat, lon) != null) return false;
       final cell = _cell(lat, lon);

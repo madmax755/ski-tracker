@@ -11,6 +11,7 @@ import '../core/motion_classifier.dart';
 import '../core/piste_chain.dart';
 import '../core/pistes.dart';
 import '../core/slope_status.dart';
+import '../core/tile_math.dart';
 import '../data/settings.dart';
 import '../services/app.dart';
 import '../services/terrain_heights.dart';
@@ -211,7 +212,9 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _recovered = _store.networkRecovered.listen((_) {
       _reloadDue = true;
       _sync();
+      _askForPistes();
     });
+    App.instance.pistes.addListener(_onPistes);
   }
 
   @override
@@ -221,6 +224,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     if (visible == _visible) return;
     _visible = visible;
     scheduleMicrotask(_sync);
+    _askForPistes();
   }
 
   @override
@@ -230,6 +234,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _foreground = foreground;
     if (!foreground && widget.rememberCamera) MapPrefs.instance.persist();
     _sync();
+    _askForPistes();
   }
 
   /// "Use saved maps only" lives in the map's preferences; the tile store
@@ -334,6 +339,8 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     _store.status.removeListener(_onStore);
     widget.showWay?.removeListener(_onShowWay);
     _recovered?.cancel();
+    App.instance.pistes.removeListener(_onPistes);
+    _pistesTimer?.cancel();
     _probeTimer?.cancel();
     _statusTimer?.cancel();
     _reload.close();
@@ -390,6 +397,31 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
     }, onError: (Object _) {
       // Without heights the card keeps to the length.
     });
+  }
+
+  Timer? _pistesTimer;
+
+  /// Once the camera has settled, ask the friend server for the piste tiles
+  /// of what the map shows (it fetches only what is missing or old, and only
+  /// zoomed in far enough for pistes to be drawn).
+  void _askForPistes() {
+    if (widget.preview) return;
+    _pistesTimer?.cancel();
+    _pistesTimer = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted || !_ready || !_visible || !_foreground) return;
+      final settings = App.instance.settings;
+      if (!settings.showPisteOverlay || !settings.autoPisteMaps || MapPrefs.instance.savedMapsOnly) return;
+      final camera = widget.controller.camera;
+      final b = camera.visibleBounds;
+      unawaited(App.instance.pistes
+          .coverView(GeoBounds(south: b.south, west: b.west, north: b.north, east: b.east), zoom: camera.zoom));
+    });
+  }
+
+  /// New piste data may cover the middle of the view now.
+  void _onPistes() {
+    if (!mounted || !_ready) return;
+    _reportCoverage(widget.controller.camera);
   }
 
   void _reportCoverage(MapCamera camera) {
@@ -505,6 +537,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 onMapReady: () {
                   _ready = true;
                   _reportCoverage(widget.controller.camera);
+                  _askForPistes();
                   _refreshStatus();
                   widget.onMapReady?.call();
                 },
@@ -518,6 +551,7 @@ class _SkiMapState extends State<SkiMap> with SingleTickerProviderStateMixin, Wi
                 onPositionChanged: (camera, hasGesture) {
                   if (widget.rememberCamera) prefs.rememberCamera(camera.center, camera.zoom);
                   _reportCoverage(camera);
+                  _askForPistes();
                   _forgetHoles(camera);
                   if (hasGesture) {
                     _animator.stop();
