@@ -11,7 +11,8 @@ name: Build
 # Release with them, uploads the AAB to the Play internal track (skipped while
 # PLAY_SERVICE_ACCOUNT_JSON is missing), then starts the separate "iOS release"
 # workflow, which builds the unsigned IPA, attaches it to the Release and updates
-# the SideStore feed.
+# the SideStore feed. Untick "ios" on a manual run for an Android-only release:
+# the iOS workflow is then not started (run it by hand later with the tag).
 # Manual run with a tag, or a published GitHub Release: does the same for that
 # tag. If the Release already exists, the assets are added to it (replaced with
 # --clobber if present). A Release whose tag is not vX.Y.Z fails in "Version and plan".
@@ -31,6 +32,11 @@ on:
         required: false
         default: ""
         type: string
+      ios:
+        description: "Also build the iOS IPA and update the SideStore feed. Untick for an Android-only release."
+        required: false
+        default: true
+        type: boolean
   release:
     types: [published]
 
@@ -324,6 +330,7 @@ jobs:
       always() &&
       !cancelled() &&
       needs.prepare.result == 'success' &&
+      (github.event_name != 'workflow_dispatch' || inputs.ios) &&
       (needs.release.result == 'success' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 5
