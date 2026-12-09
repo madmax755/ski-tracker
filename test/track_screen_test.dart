@@ -22,6 +22,7 @@ import 'shots/support.dart' show ShotApp;
 import 'support/lift_scenarios.dart';
 import 'support/track_scenarios.dart';
 import 'support/weather_answers.dart';
+import 'support/app_host.dart';
 
 /// The Track screen and the shell around it, driven through the states of a
 /// synthetic ski day (no plugins, no GPS).
@@ -35,7 +36,7 @@ void main() {
     // Everything granted, unless the test has already set up its own phone.
     if (Permissions.fake == null) mockLocationReady(tester);
     final app = await makeTrackApp(tester, fonts: false);
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const HomeShell()));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: const HomeShell())));
     await tester.pump(const Duration(milliseconds: 300));
     return app;
   }
@@ -120,7 +121,7 @@ void main() {
     mockLocationReady(tester);
     final app = await makeTrackApp(tester,
         fonts: false, forecast: powderMorningAnswer(), forecastNow: DateTime.utc(2026, 12, 5, 6, 40));
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const HomeShell()));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: const HomeShell())));
     await settle(tester);
     // Whereabouts unknown: shown, and it says where it is for.
     expect(find.byType(ConditionsCard), findsOneWidget);

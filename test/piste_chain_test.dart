@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skitracker/core/geo.dart';
 import 'package:skitracker/core/piste_chain.dart';
 import 'package:skitracker/core/pistes.dart';
 
@@ -208,7 +209,7 @@ void main() {
         }
       }
       expect(sw.elapsedMilliseconds, lessThan(3000));
-      final w = index.ways.firstWhere((w) => w.name == 'Bettex' && w.kind == MapWayKind.piste);
+      final w = index.ways.firstWhere((w) => w.name == 'Bettex' && w is Piste);
       expect(identical(chains.chainFor(w), chains.chainFor(w)), isTrue);
       expect(identical(PisteChains.of(index), chains), isTrue);
       expect(identical(PisteChains.of(PisteIndex(index.ways)), chains), isFalse);

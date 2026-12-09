@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'geo.dart';
 import 'pistes.dart';
 import 'slope_status.dart';
 
@@ -68,13 +69,6 @@ class PisteChain {
   String toString() => pieces.join(' ');
 }
 
-/// Distance between two nearby points along the ground, in metres.
-double groundDistanceM(double lat1, double lon1, double lat2, double lon2) {
-  final k = math.cos((lat1 + lat2) / 2 * math.pi / 180);
-  final dy = (lat2 - lat1) * 111320, dx = (lon2 - lon1) * 111320 * k;
-  return math.sqrt(dx * dx + dy * dy);
-}
-
 /// Length of a polyline (flat lat, lon list) along the ground, in metres.
 double polylineLengthM(List<double> c) {
   double total = 0;
@@ -99,7 +93,7 @@ bool samePiste(MapWay a, MapWay b) =>
 /// or a piece without a name is a chain of itself.
 PisteChain chainThrough(MapWay tapped, Iterable<MapWay> ways) {
   final alone = PisteChain([ChainPiece.whole(tapped)], polylineLengthM(tapped.coords));
-  if (tapped.kind != MapWayKind.piste || tapped.isArea || tapped.pointCount < 2 || slopeNameKey(tapped.name).isEmpty) {
+  if (tapped is! Piste || tapped.isArea || tapped.pointCount < 2 || slopeNameKey(tapped.name).isEmpty) {
     return alone;
   }
   final box = _Box.of(tapped.coords);
@@ -128,7 +122,7 @@ class _Box {
   }
 
   bool near(_Box o, double metres) {
-    final dLat = metres / 111320, dLon = dLat / math.cos(south * math.pi / 180);
+    final dLat = metres / metresPerDegree, dLon = dLat / math.cos(south * math.pi / 180);
     return o.south <= north + dLat && o.north >= south - dLat && o.west <= east + dLon && o.east >= west - dLon;
   }
 }
@@ -352,7 +346,7 @@ class PisteChains {
   PisteChain chainFor(MapWay way) {
     final hit = _chains[way.id];
     if (hit != null && hit.pieces.any((p) => identical(p.way, way))) return hit;
-    final key = way.kind == MapWayKind.piste ? slopeNameKey(way.name) : '';
+    final key = way is Piste ? slopeNameKey(way.name) : '';
     final candidates = key.isEmpty ? const <MapWay>[] : (_groups()[key] ?? const <MapWay>[]);
     return _chains[way.id] = chainThrough(way, candidates);
   }
@@ -362,7 +356,7 @@ class PisteChains {
     if (known != null) return known;
     final out = <String, List<MapWay>>{};
     for (final w in index.ways) {
-      if (w.kind != MapWayKind.piste || w.name.isEmpty || w.isArea) continue;
+      if (w is! Piste || w.name.isEmpty || w.isArea) continue;
       final key = slopeNameKey(w.name);
       if (key.isNotEmpty) (out[key] ??= []).add(w);
     }

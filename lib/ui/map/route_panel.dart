@@ -1,20 +1,23 @@
-import 'package:flutter/rendering.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/format.dart' show formatAgo;
+import '../../core/geo.dart';
 import '../../core/map_way.dart';
-import '../../core/piste_chain.dart' show groundDistanceM;
 import '../../core/route_guide.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../friends/distance.dart';
-import '../friends/meetup_eta.dart' show etaText;
 import '../theme.dart';
 import '../widgets.dart';
 import 'chrome.dart';
 import 'directions.dart';
 import 'route_layer.dart';
+import 'route_parts.dart';
 import 'route_words.dart';
+import 'step_list.dart';
+
+export 'guidance_banner.dart';
+export 'route_parts.dart';
+export 'step_list.dart';
 
 /// What directions put over the map: a panel at the bottom (a dropped pin,
 /// the ways there, why there is none, arrival) and a banner at the top while
@@ -52,23 +55,6 @@ class DirectionsPanel extends StatelessWidget {
   }
 }
 
-/// A round close button that is easy to hit with a glove.
-class _Close extends StatelessWidget {
-  final String tooltip;
-  final VoidCallback onPressed;
-  const _Close({required this.onPressed, this.tooltip = 'Close directions'});
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    onPressed: onPressed,
-    tooltip: tooltip,
-    constraints: const BoxConstraints(minWidth: Sizes.tap, minHeight: Sizes.tap),
-    icon: const Icon(Icons.close, size: Sizes.icon, color: AppColors.textDim),
-  );
-}
-
-TextStyle get _small => AppType.mono.copyWith(fontSize: 13, height: 1.3);
-
 class _PinPanel extends StatelessWidget {
   final DirectionsController controller;
   const _PinPanel({required this.controller});
@@ -81,7 +67,7 @@ class _PinPanel extends StatelessWidget {
     final estimate = c.estimateToPoint(d.lat, d.lon);
     final away = me == null ? null : groundDistanceM(me.lat, me.lon, d.lat, d.lon);
     const color = routeInk;
-    final home = App.instance.settings.home;
+    final home = AppScope.of(context).settings.home;
     final isHome = home != null && groundDistanceM(home.lat, home.lon, d.lat, d.lon) < 30;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -115,7 +101,7 @@ class _PinPanel extends StatelessWidget {
                 ),
               ),
             ),
-            _Close(onPressed: c.clear, tooltip: 'Remove the pin'),
+            RouteCloseButton(onPressed: c.clear, tooltip: 'Remove the pin'),
           ],
         ),
         const SizedBox(height: Space.md),
@@ -160,7 +146,7 @@ class _OverviewPanel extends StatefulWidget {
   State<_OverviewPanel> createState() => _OverviewPanelState();
 }
 
-class _OverviewPanelState extends State<_OverviewPanel> {
+class _OverviewPanelState extends State<_OverviewPanel> with AppState<_OverviewPanel> {
   bool _steps = false;
 
   @override
@@ -191,7 +177,7 @@ class _OverviewPanelState extends State<_OverviewPanel> {
     final notes = <(IconData, String, Color)>[
       if (leave != null) leaveNote(leave, c.clock(), unofficial: short),
       if (friendAge != null) friendNote(d.name, friendAge, stale: c.destinationStale),
-      if (unknownHours > 0 && !App.instance.slopeStatus.board.isEmpty && !short)
+      if (unknownHours > 0 && !app.slopeStatus.board.isEmpty && !short)
         (
           Icons.help_outline_rounded,
           unknownHours == 1
@@ -239,7 +225,7 @@ class _OverviewPanelState extends State<_OverviewPanel> {
                     const SizedBox(height: Space.xxs),
                     Text(
                       joinParts(['Arrive ${hm.format(arrive)}', routeDistance(r), if (!short) liftCount(r)]),
-                      style: _value,
+                      style: routeValueText,
                     ),
                     if (!_steps && !short && climb.isNotEmpty) Text(joinParts(climb), style: AppType.caption),
                     if (!_steps)
@@ -268,7 +254,7 @@ class _OverviewPanelState extends State<_OverviewPanel> {
                 ),
               ),
             ),
-            _Close(onPressed: c.clear),
+            RouteCloseButton(onPressed: c.clear),
           ],
         ),
         // What to choose and know: scrolls when it does not fit (a small
@@ -402,17 +388,6 @@ class _OverviewPanelState extends State<_OverviewPanel> {
   }
 }
 
-/// Numbers said in a line: proportional, figures in columns.
-TextStyle get _value =>
-    AppType.body.copyWith(fontSize: 15, height: 1.3, fontWeight: FontWeight.w600, fontFeatures: AppType.tabular);
-
-/// "Where Samantha was 2 min ago", warned when it is old.
-(IconData, String, Color) friendNote(String name, int ageMs, {required bool stale}) => (
-  Icons.person_pin_circle_outlined,
-  'Where $name was ${formatAgo(ageMs)}${stale ? ': may have moved' : ''}',
-  stale ? AppColors.warning : AppColors.textDim,
-);
-
 /// "● red", "up to ● red": a piste colour as a dot and its word, one piece.
 class _Hardest extends StatelessWidget {
   final Difficulty difficulty;
@@ -431,31 +406,6 @@ class _Hardest extends StatelessWidget {
       ],
     );
   }
-}
-
-/// "Leave by 15:55 to make Plein Sud (closes 16:30)", toned by how soon.
-(IconData, String, Color) leaveNote(LeaveBy leave, DateTime now, {bool unofficial = false}) {
-  final mins = leave.at.difference(now).inMinutes;
-  final what = 'to make ${leave.liftName} (closes ${leave.closes}${unofficial ? ', unofficial' : ''})';
-  if (mins < 2) return (Icons.directions_run_rounded, 'Leave now $what', AppColors.stop);
-  return (
-    Icons.schedule_rounded,
-    'Leave by ${DateFormat('HH:mm').format(leave.at)} $what',
-    mins <= 10 ? AppColors.stop : (mins <= 30 ? AppColors.warning : AppColors.textDim),
-  );
-}
-
-/// While on the way: how much slack is left before the last lift closes.
-(IconData, String, Color) spareNote(LeaveBy leave, DateTime now) {
-  final mins = leave.at.difference(now).inMinutes;
-  final closes = '${leave.liftName} ${keepTogether('closes ${leave.closes}')}';
-  if (mins < 2) return (Icons.directions_run_rounded, 'Hurry: $closes', AppColors.stop);
-  // The dot stays with the lift: never a line starting "· 6 min".
-  return (
-    Icons.schedule_rounded,
-    '$closes · ${keepTogether('$mins min to spare')}',
-    mins <= 10 ? AppColors.stop : AppColors.warning,
-  );
 }
 
 /// One line of what to know about a route, with its icon: bold in [color]
@@ -591,177 +541,6 @@ class _RouteOption extends StatelessWidget {
   }
 }
 
-/// "25 min", "1 h 05".
-String etaWords(double seconds) => etaText(seconds);
-
-/// The steps of [route] in order; [focus] highlighted. With [controller],
-/// lifts that close within the hour of reaching them say when.
-class StepList extends StatelessWidget {
-  final PlannedRoute route;
-  final int? focus;
-  final ValueChanged<int> onTap;
-  final String destination;
-  final DirectionsController? controller;
-  const StepList({
-    super.key,
-    required this.route,
-    required this.onTap,
-    required this.destination,
-    this.focus,
-    this.controller,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final steps = route.steps;
-    return ListView.builder(
-      shrinkWrap: true,
-      padding: EdgeInsets.zero,
-      itemCount: steps.length + 1,
-      itemBuilder: (context, i) {
-        if (i == steps.length) {
-          return _StepRow(icon: Icons.flag_rounded, color: routeInk, title: destination, meta: 'arrive', last: true);
-        }
-        final s = steps[i];
-        final colour = colourOf(s);
-        final closes = controller?.closesSoon(route, i);
-        return _StepRow(
-          icon: stepIcon(s),
-          color: stepColor(s),
-          title: stepTitle(s),
-          meta: s.kind == LegKind.piste ? '↓ ${etaText(s.seconds)}' : stepMeta(s),
-          chip: s.kind == LegKind.piste && colour.isNotEmpty ? colour.toUpperCase() : null,
-          chipColor: stepColor(s),
-          note: closes == null ? null : 'closes $closes',
-          selected: focus == i,
-          onTap: () => onTap(i),
-        );
-      },
-    );
-  }
-}
-
-class _StepRow extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String meta;
-
-  /// A piste's colour, as a small tag before [meta].
-  final String? chip;
-  final Color? chipColor;
-
-  /// Said after [meta] in the warning colour ("closes 16:30").
-  final String? note;
-  final bool selected;
-  final bool last;
-  final VoidCallback? onTap;
-  const _StepRow({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.meta,
-    this.chip,
-    this.chipColor,
-    this.note,
-    this.selected = false,
-    this.last = false,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: onTap != null,
-      selected: selected,
-      label: [title, ?chip?.toLowerCase(), meta, ?note].join(', '),
-      excludeSemantics: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Radii.sm),
-          onTap: onTap == null
-              ? null
-              : () {
-                  Haptics.tick();
-                  onTap!();
-                },
-          child: AnimatedContainer(
-            duration: Motion.of(context, Motion.fast),
-            constraints: const BoxConstraints(minHeight: 54),
-            padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs),
-            decoration: BoxDecoration(
-              color: selected ? AppColors.surfaceHigh : Colors.transparent,
-              borderRadius: BorderRadius.circular(Radii.sm),
-            ),
-            child: Row(
-              children: [
-                IconDisc(icon: icon, color: color, size: 36),
-                const SizedBox(width: Space.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppType.body.copyWith(fontSize: 16, fontWeight: FontWeight.w700, height: 1.2),
-                      ),
-                      if (!last)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 2,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              if (chip != null) ColourChip(label: chip!, color: chipColor ?? color),
-                              Text(meta, style: _small),
-                              if (note != null)
-                                Text(
-                                  note!,
-                                  style: _small.copyWith(color: AppColors.warning, fontWeight: FontWeight.w700),
-                                ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                // Tap: shown on the map.
-                if (onTap != null) Icon(Icons.map_outlined, size: 20, color: selected ? routeInk : AppColors.textFaint),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A piste's colour as a small solid tag: "RED".
-class ColourChip extends StatelessWidget {
-  final String label;
-  final Color color;
-  const ColourChip({super.key, required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = color.computeLuminance() > 0.45 ? AppColors.onBright : Colors.white;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(Radii.pill),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 0.8),
-      ),
-      child: Text(label, style: AppType.monoLabel.copyWith(fontSize: 10.5, color: fg, height: 1.25)),
-    );
-  }
-}
-
 class _ProblemPanel extends StatelessWidget {
   final DirectionsController controller;
   const _ProblemPanel({required this.controller});
@@ -818,7 +597,7 @@ class _ProblemPanel extends StatelessWidget {
         Icons.do_not_disturb_on_outlined,
         AppColors.warning,
         'No way there by piste and lift',
-        'Not from where you are${App.instance.slopeStatus.board.isEmpty ? '' : ', with the lifts open today'}. '
+        'Not from where you are${AppScope.of(context).slopeStatus.board.isEmpty ? '' : ', with the lifts open today'}. '
             'Pistes drawn only as an area are left out.',
       ),
     };
@@ -844,7 +623,7 @@ class _ProblemPanel extends StatelessWidget {
             ),
           ),
         ),
-        _Close(onPressed: c.clear),
+        RouteCloseButton(onPressed: c.clear),
       ],
     );
   }
@@ -880,184 +659,3 @@ class _ArrivedPanel extends StatelessWidget {
   }
 }
 
-/// While guiding, at the top: what to do now and next, and how long is left.
-class GuidanceBanner extends StatelessWidget {
-  final DirectionsController controller;
-
-  /// Tapped: show the current step on the map.
-  final VoidCallback? onTap;
-  const GuidanceBanner({super.key, required this.controller, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final r = c.route;
-    final p = c.progress;
-    if (r == null || p == null || r.steps.isEmpty) return const SizedBox.shrink();
-    final dest = c.destination?.name ?? 'the end';
-    final words = guidanceWords(r, p, dest);
-    final step = words.step;
-    final left = p.remainingS;
-    final arrive = c.arriveAt;
-    final hm = DateFormat('HH:mm');
-    final toGo = friendDistance((r.lengthM - p.alongM).clamp(0, double.infinity));
-    final status = guidanceStatus(c);
-    const color = routeInk;
-    final rerouted = c.reroutedAt != null;
-    final friendAge = c.destinationAgeMs;
-    final friend = friendAge == null ? null : friendNote(c.destination!.name, friendAge, stale: c.destinationStale);
-    final leave = c.spareAhead();
-    final leaveSoon = leave != null && leave.at.difference(c.clock()).inMinutes <= 30 ? spareNote(leave, c.clock()) : null;
-    return Semantics(
-      container: true,
-      liveRegion: true,
-      label:
-          '${words.now}, ${words.then}. ${aboutTime(left)} left${arrive == null ? '' : ', arriving about ${hm.format(arrive)}'}'
-          '${rerouted ? '. Re-routed${c.rerouteReason == null ? '' : ': ${c.rerouteReason}'}' : ''}',
-      child: MapPanel(
-        radius: Radii.xl,
-        tint: color,
-        onTap: onTap,
-        padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.xs, Space.sm),
-        child: ExcludeSemantics(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(color: stepColor(step), shape: BoxShape.circle),
-                    child: Icon(stepIcon(step), size: 28, color: _onColor(stepColor(step))),
-                  ),
-                  const SizedBox(width: Space.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Read at arm's length: big; a long one a little smaller, never cut short.
-                        Text(
-                          words.now,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.title.copyWith(fontSize: words.now.length > 22 ? 20 : 23, height: 1.12),
-                        ),
-                        const SizedBox(height: 2),
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              // The next piste's colour, early, as it comes up.
-                              if (words.nextSoon && words.next != null)
-                                WidgetSpan(
-                                  alignment: PlaceholderAlignment.middle,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(right: 6),
-                                    child: Container(
-                                      width: 14,
-                                      height: 14,
-                                      decoration: BoxDecoration(
-                                        color: stepColor(words.next!),
-                                        shape: BoxShape.circle,
-                                        border: Border.all(color: Colors.white.withValues(alpha: 0.7), width: 1),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              TextSpan(text: words.then),
-                            ],
-                          ),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.body.copyWith(
-                            fontSize: 16,
-                            height: 1.3,
-                            color: words.nextSoon ? AppColors.text : AppColors.textDim,
-                            fontWeight: words.nextSoon ? FontWeight.w700 : FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _Close(onPressed: c.endGuidance, tooltip: 'End guidance'),
-                ],
-              ),
-              const SizedBox(height: Space.sm),
-              Padding(
-                padding: const EdgeInsets.only(right: Space.sm),
-                child: Text(
-                  joinParts([aboutTime(left), if (arrive != null) 'arrive ${hm.format(arrive)}', toGo]),
-                  style: _value,
-                ),
-              ),
-              // Said once, in words: a closed lift is a warning, a new way
-              // from where I am only news.
-              if (rerouted)
-                _BannerLine(
-                  c.rerouteReason == null ? 'Re-routed from where you are' : 'Re-routed: ${c.rerouteReason}',
-                  c.rerouteReason == null ? color : AppColors.warning,
-                ),
-              if (leaveSoon != null) _BannerLine(leaveSoon.$2, leaveSoon.$3),
-              if (friend != null) _BannerLine(friend.$2, friend.$3),
-              if (status != null) _BannerLine(status, AppColors.warning),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// What is wrong with following the position, if anything: "Waiting for
-/// your position…".
-String? guidanceStatus(DirectionsController c) {
-  final at = c.fixAt;
-  final stale = at == null || c.clock().difference(at) > const Duration(seconds: 60);
-  if (!stale) return null;
-  if (App.instance.tracking.isRecording || c.findingPosition) return 'Waiting for your position…';
-  if (c.watchingPosition) return 'No position from the phone: check that location is on';
-  return 'Location is off for the app: allow it, or start recording';
-}
-
-class _BannerLine extends StatelessWidget {
-  final String text;
-  final Color color;
-  const _BannerLine(this.text, this.color);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: Space.xxs, right: Space.sm),
-    child: Text(text, style: AppType.body.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.25, color: color)),
-  );
-}
-
-Color _onColor(Color c) => c.computeLuminance() > 0.45 ? AppColors.onBright : AppColors.text;
-
-/// Reports its child's size after layout, when it changes.
-class MeasureSize extends SingleChildRenderObjectWidget {
-  final ValueChanged<Size> onSize;
-  const MeasureSize({super.key, required this.onSize, required super.child});
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => RenderMeasure(onSize);
-
-  @override
-  void updateRenderObject(BuildContext context, RenderMeasure renderObject) => renderObject.onSize = onSize;
-}
-
-class RenderMeasure extends RenderProxyBox {
-  ValueChanged<Size> onSize;
-  Size? _last;
-  RenderMeasure(this.onSize);
-
-  @override
-  void performLayout() {
-    super.performLayout();
-    final s = size;
-    if (s == _last) return;
-    _last = s;
-    WidgetsBinding.instance.addPostFrameCallback((_) => onSize(s));
-  }
-}

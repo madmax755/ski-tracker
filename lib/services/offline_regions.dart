@@ -184,9 +184,8 @@ class OfflineRegions extends ChangeNotifier {
 
   static final Expando<OfflineRegions> _instances = Expando();
 
-  /// The regions of [app] (the running app when omitted).
-  static OfflineRegions of([App? app]) {
-    final a = app ?? App.instance;
+  /// The regions of the app [a].
+  static OfflineRegions of(App a) {
     return _instances[a] ??= OfflineRegions(
       store: a.tiles,
       downloader: a.downloader,

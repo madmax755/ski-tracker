@@ -20,7 +20,7 @@ class RouteHereAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = DirectionsScope.maybeOf(context);
-    if (c == null || destinationOf(way) == null) return const SizedBox.shrink();
+    if (c == null || destinationOf(way, index: c.app.pistes.index) == null) return const SizedBox.shrink();
     final estimate = c.estimateTo(way);
     return Padding(
       padding: const EdgeInsets.only(top: Space.sm, right: Space.xs),

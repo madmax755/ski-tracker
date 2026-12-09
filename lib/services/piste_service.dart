@@ -164,8 +164,8 @@ class PisteService extends ChangeNotifier {
   /// How many server tiles are held.
   int get tileCount => _tiles.length;
 
-  int get pisteCount => index?.ways.where((w) => w.kind == MapWayKind.piste).length ?? 0;
-  int get liftCount => index?.ways.where((w) => w.kind == MapWayKind.lift).length ?? 0;
+  int get pisteCount => index?.ways.whereType<Piste>().length ?? 0;
+  int get liftCount => index?.ways.whereType<Lift>().length ?? 0;
 
   /// Ids of the regions with piste data ([legacyRegionId] for the old file).
   /// Server tiles are not regions and are not listed.
@@ -177,7 +177,7 @@ class PisteService extends ChangeNotifier {
   ({int pistes, int lifts}) countsOf(String id) {
     int pistes = 0, lifts = 0;
     for (final w in _regions[id] ?? const <MapWay>[]) {
-      w.kind == MapWayKind.piste ? pistes++ : lifts++;
+      w is Piste ? pistes++ : lifts++;
     }
     return (pistes: pistes, lifts: lifts);
   }

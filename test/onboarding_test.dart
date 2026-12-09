@@ -16,6 +16,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/fake_phone.dart';
 import 'support/settings_app.dart';
+import 'support/app_host.dart';
 
 /// Stands in for the app's shell: counts how often its state is created.
 class _Shell extends StatefulWidget {
@@ -74,7 +75,7 @@ void main() {
     usePhoneSize(tester);
     final app = await makeTestApp(tester, prefs: prefs, db: db);
     usePhone(phone ?? fakePhone(manufacturer: 'OnePlus', granted: false, notifications: false, battery: false));
-    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: const OnboardingGate(child: _Shell())));
+    await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: const OnboardingGate(child: _Shell()))));
     return app;
   }
 
@@ -164,7 +165,7 @@ void main() {
       expect(stored.getString('displayName'), 'Max');
       final carried = {for (final k in stored.getKeys()) k: stored.get(k)!};
 
-      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(inApp(const SizedBox()));
       await launch(tester, prefs: carried, db: db);
       await settleFiles(tester);
       expect(find.byType(OnboardingScreen), findsOneWidget, reason: 'a name was stored, but the flag decides');

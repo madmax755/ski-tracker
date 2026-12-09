@@ -8,7 +8,7 @@ import '../core/friends/leaderboard.dart';
 import '../core/friends/models.dart';
 import '../core/friends/whereabouts.dart';
 import '../core/motion_classifier.dart' show Activity;
-import '../services/app.dart';
+import 'app_scope.dart';
 import 'friends/friend_map_layers.dart' show meetupCaption;
 import 'friends/friend_view.dart';
 import 'friends/group_sheets.dart';
@@ -49,7 +49,7 @@ class FriendsScreen extends StatefulWidget {
   State<FriendsScreen> createState() => _FriendsScreenState();
 }
 
-class _FriendsScreenState extends State<FriendsScreen> {
+class _FriendsScreenState extends State<FriendsScreen> with AppState<FriendsScreen> {
   bool _busy = false;
   LeaderboardMetric _metric = LeaderboardMetric.vertical;
 
@@ -79,7 +79,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
   /// My position for "how far and which way": the recorder's last fix while
   /// it is fresh, else what the group last saw of me.
   MyPosition? _myPosition() {
-    final app = App.instance;
     final fix = app.tracking.lastFix;
     final at = app.tracking.lastFixAt;
     if (fix != null && (app.tracking.isRecording || (at != null && DateTime.now().difference(at).inMinutes < 15))) {
@@ -94,7 +93,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 
   List<FriendView> _views() {
-    final app = App.instance;
     final engine = app.friends.engine;
     return buildFriendViews(
       members: engine.members,
@@ -116,14 +114,14 @@ class _FriendsScreenState extends State<FriendsScreen> {
   /// Everyone's distance to the meet-up point, and how long by piste and
   /// lift where the piste map knows a way.
   List<Arrival> _arrivals(MeetPoint meetup, List<FriendView> views, MyPosition? me) {
-    final tracking = App.instance.tracking;
+    final tracking = app.tracking;
     return arrivalsAt(
       meetup,
       views,
       myPosition: me,
       meOnLift: tracking.isRecording && tracking.activity == Activity.lift,
       etaOf: (lat, lon, {required isMe, required onLift}) =>
-          meetupEta(meetup, lat: lat, lon: lon, onLift: onLift, me: isMe),
+          meetupEta(app, meetup, lat: lat, lon: lon, onLift: onLift, me: isMe),
     );
   }
 
@@ -161,17 +159,17 @@ class _FriendsScreenState extends State<FriendsScreen> {
         action: 'Leave',
         destructive: true);
     if (!ok) return;
-    await _run(App.instance.friends.leaveGroup, done: 'You left the group.');
+    await _run(app.friends.leaveGroup, done: 'You left the group.');
   }
 
   /// The server forgot us (idle for 3 days): join the same group again.
-  Future<void> _rejoin(String code) => _run(() => App.instance.friends.joinGroup(code), done: 'You are back in the group.');
+  Future<void> _rejoin(String code) => _run(() => app.friends.joinGroup(code), done: 'You are back in the group.');
 
   Future<void> _setStatus(String text, Duration ttl) async {
     if (_pendingStatus != null) return;
     setState(() => _pendingStatus = text);
     try {
-      await App.instance.friends.setStatus(text, ttl: ttl);
+      await app.friends.setStatus(text, ttl: ttl);
       Haptics.confirm();
     } catch (e) {
       Haptics.reject();
@@ -183,7 +181,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
   Future<void> _clearStatus() async {
     try {
-      await App.instance.friends.clearStatus();
+      await app.friends.clearStatus();
       Haptics.tick();
     } catch (e) {
       if (mounted) showSnack(context, friendlyFriendsError(e));
@@ -191,8 +189,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 
   Future<void> _customStatus() async {
-    final me = App.instance.friends.engine.me;
-    final current = me == null ? null : App.instance.friends.engine.statusOf(me)?.text;
+    final me = app.friends.engine.me;
+    final current = me == null ? null : app.friends.engine.statusOf(me)?.text;
     final isPreset = statusPresets.any((p) => p.text == current);
     await showCustomStatusSheet(context, initial: isPreset ? null : current);
   }
@@ -231,7 +229,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 
   void _details(String id) {
-    final app = App.instance;
     final first = _viewOf(id);
     if (first == null) return;
     showMemberSheet(
@@ -256,9 +253,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([app.friends, app.settings, app.tracking, app.pistes, app.slopeStatus, SkiRoutes.instance]),
+      listenable: Listenable.merge([app.friends, app.settings, app.tracking, app.pistes, app.slopeStatus, app.routes]),
       builder: (context, _) {
         final creds = app.friends.engine.credentials;
         return SafeArea(
@@ -271,7 +267,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 
   Widget _group(GroupCredentials creds) {
-    final app = App.instance;
     final engine = app.friends.engine;
     final tracking = app.tracking;
     final views = _views();
@@ -471,7 +466,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
   /// The group's name, and the way to change it for everyone.
   Widget _renameRow() {
-    final friends = App.instance.friends;
+    final friends = app.friends;
     final note = renameGroupNote(friends);
     return ListRow(
       card: true,
@@ -486,7 +481,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
   /// Group name, how fresh the picture is, and the way to invite.
   Widget _header(GroupCredentials creds, int people) {
-    final engine = App.instance.friends.engine;
+    final engine = app.friends.engine;
     final last = engine.lastSyncAt;
     final ago = last == null ? null : formatAgo(DateTime.now().difference(last).inMilliseconds);
     final String line;
@@ -554,7 +549,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
   /// Said only when there is something to say: offline, or dropped from the
   /// group. Online and connecting are covered by the header's one line.
   List<Widget> _connectionBanner(GroupCredentials creds) {
-    final app = App.instance;
     final engine = app.friends.engine;
     // The button sits beside the words where there is room, and under them
     // on a narrow phone or with large text, where it would squeeze them into

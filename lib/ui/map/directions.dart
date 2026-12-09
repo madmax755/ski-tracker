@@ -6,8 +6,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/friends/models.dart';
+import '../../core/geo.dart';
 import '../../core/motion_classifier.dart';
-import '../../core/piste_chain.dart';
 import '../../core/pistes.dart';
 import '../../core/route_guide.dart';
 import '../../core/route_places.dart';
@@ -20,7 +20,10 @@ import '../../services/ski_router.dart';
 import '../../services/terrain_heights.dart';
 import '../design/haptics.dart';
 import '../friends/friend_view.dart' show staleAfterMs;
+import 'destination.dart';
 import 'slope_view.dart';
+
+export 'destination.dart';
 
 /// Directions: where to, the ways there, and following one.
 ///
@@ -30,128 +33,13 @@ import 'slope_view.dart';
 /// for what is under it (a piste's card). Everything is worked out on the
 /// phone from the piste map, by the app's one router ([SkiRoutes]).
 
-enum DirectionsPhase {
-  /// Nothing asked for.
-  none,
-
-  /// A place picked by a long press, not yet asked for a way to.
-  pinned,
-
-  /// The ways there, before setting off.
-  overview,
-
-  /// Following one, step by step.
-  guiding,
-
-  /// There.
-  arrived,
-}
-
-/// Why there is no route to show.
-enum RouteProblem {
-  /// Where I am is not known (or not lately).
-  noPosition,
-
-  /// No piste map saved for here.
-  noMap,
-
-  /// The piste map is still being turned into a graph.
-  building,
-
-  /// The piste map could not be turned into a graph.
-  unreadable,
-
-  /// The router found no way.
-  noRoute,
-
-  /// Already there.
-  here,
-}
-
-enum RouteChoice { fastest, easiest }
-
-/// What a destination is, for its icon and for how it is followed.
-enum DestinationKind { pin, lift, liftTop, piste, village, food, hut, friend, meetup, home }
-
-/// Where to: a point and what to call it.
-class Destination {
-  final double lat, lon;
-  final String name;
-  final DestinationKind kind;
-
-  /// A friend gone to: their member id. The point follows them.
-  final String? memberId;
-  const Destination(this.lat, this.lon, this.name, {this.kind = DestinationKind.pin, this.memberId});
-  LatLng get point => LatLng(lat, lon);
-
-  /// As said in a sentence: "the pin", "Roc 1 gondola".
-  String get phrase => name == 'Dropped pin' ? 'the pin' : name;
-
-  /// It moves: a friend, or the meet-up point (which can be changed).
-  bool get follows => kind == DestinationKind.friend || kind == DestinationKind.meetup;
-
-  Destination movedTo(double lat, double lon, {String? name}) =>
-      Destination(lat, lon, name ?? this.name, kind: kind, memberId: memberId);
-
-  SavedPlace get saved => SavedPlace(lat, lon, name, kind: kind.name);
-
-  static Destination fromSaved(SavedPlace p, {DestinationKind? kind}) => Destination(p.lat, p.lon, p.name,
-      kind: kind ?? DestinationKind.values.where((k) => k.name == p.kind).firstOrNull ?? DestinationKind.pin);
-
-  Map<String, dynamic> toJson() => {'lat': lat, 'lon': lon, 'name': name, 'kind': kind.name, 'member': ?memberId};
-
-  static Destination? fromJson(Object? j) {
-    if (j is! Map) return null;
-    final lat = j['lat'], lon = j['lon'], name = j['name'];
-    if (lat is! num || lon is! num || name is! String) return null;
-    final kind = DestinationKind.values.where((k) => k.name == j['kind']).firstOrNull ?? DestinationKind.pin;
-    return Destination(lat.toDouble(), lon.toDouble(), name, kind: kind, memberId: j['member'] as String?);
-  }
-}
-
-/// A fix older than this is not "where I am" any more.
-const Duration fixMaxAge = Duration(minutes: 5);
-
-/// Guidance needs a fix at least this fresh to set off with.
-const Duration startFixMaxAge = Duration(minutes: 2);
-
-/// At most one re-plan in this long.
-const Duration replanEvery = Duration(seconds: 20);
-
-/// A friend's way is planned again at most this often as they move.
-const Duration followEvery = Duration(seconds: 30);
-
-/// Guidance left when the app stopped is offered again for this long.
-const Duration resumeFor = Duration(hours: 4);
-
-/// The time to set off by to make every lift on the way before it closes.
-class LeaveBy {
-  /// On the phone's clock.
-  final DateTime at;
-
-  /// The lift that decides it, and its closing time (resort time).
-  final Lift lift;
-  final String closes;
-  const LeaveBy(this.at, this.lift, this.closes);
-
-  String get liftName => lift.name.isEmpty ? 'the ${lift.type.label.toLowerCase()}' : lift.name;
-}
-
-/// Up and down along a route, from the heights stored for the relief.
-class RouteHeights {
-  /// Metres climbed on lifts and descended on pistes; null when not known.
-  final double? climbM, descentM;
-  const RouteHeights(this.climbM, this.descentM);
-}
-
 class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   /// [positions]: a foreground position stream for when nothing records
   /// (see [GuidePosition]); none by default.
-  DirectionsController({Stream<RawFix> Function()? positions, DateTime Function()? clock})
+  DirectionsController(this.app, {Stream<RawFix> Function()? positions, DateTime Function()? clock})
       : clock = clock ?? DateTime.now {
     _guide = GuidePosition(source: positions, clock: () => this.clock());
-    SkiRoutes.instance.addListener(_onGraph);
-    final app = App.instance;
+    app.routes.addListener(_onGraph);
     choice = app.settings.routeEasy ? RouteChoice.easiest : RouteChoice.fastest;
     avoidBlack = app.settings.routeAvoidBlack;
     app.settings.addListener(_onSettings);
@@ -165,6 +53,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     _readResume();
   }
 
+  final App app;
   late final GuidePosition _guide;
 
   /// The time the phone shows (tests set it).
@@ -215,14 +104,14 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   bool get guiding => phase == DirectionsPhase.guiding;
 
   /// The pace times are worked out at.
-  Pace get pace => myPace();
+  Pace get pace => myPace(app);
 
   // ---- where I am ----
 
   /// The newest position there is: the recorder's, or the one directions
   /// listen to by themselves when nothing records.
   ({double lat, double lon, DateTime at})? get _newest {
-    final t = App.instance.tracking;
+    final t = app.tracking;
     final a = t.lastFix, aAt = t.lastFixAt;
     final b = _guide.fix, bAt = _guide.at;
     final useB = b != null && bAt != null && (a == null || aAt == null || bAt.isAfter(aAt));
@@ -256,7 +145,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   bool get findingPosition => _guide.running && !_guide.slow;
 
   bool get _onLift {
-    final t = App.instance.tracking;
+    final t = app.tracking;
     return t.isRecording && t.activity == Activity.lift;
   }
 
@@ -301,14 +190,14 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     focusStep = null;
     resumeOffer = null;
     _lastFollow = clock();
-    if (!d.follows && d.kind != DestinationKind.pin) unawaited(App.instance.settings.addRouteRecent(d.saved));
+    if (!d.follows && d.kind != DestinationKind.pin) unawaited(app.settings.addRouteRecent(d.saved));
     _plan();
   }
 
   /// Ways to the start of [way]: a lift is boarded at its bottom, a piste
   /// skied from its top.
   void directionsToWay(MapWay way) {
-    final d = destinationOf(way);
+    final d = destinationOf(way, index: app.pistes.index);
     if (d != null) goTo(d);
   }
 
@@ -322,7 +211,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// To the group's meet-up point.
   bool directionsToMeetup() {
-    final m = App.instance.friends.engine.meetup;
+    final m = app.friends.engine.meetup;
     if (m == null) return false;
     goTo(Destination(m.lat, m.lon, m.label ?? 'the meet-up point', kind: DestinationKind.meetup));
     return true;
@@ -330,7 +219,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// To the saved home, if there is one.
   bool directionsHome() {
-    final h = App.instance.settings.home;
+    final h = app.settings.home;
     if (h == null) return false;
     goTo(Destination.fromSaved(h, kind: DestinationKind.home));
     return true;
@@ -358,7 +247,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> saveAsHome({String name = 'Home'}) async {
     final d = destination;
     if (d == null) return;
-    await App.instance.settings.setHome(SavedPlace(d.lat, d.lon, name, kind: DestinationKind.home.name));
+    await app.settings.setHome(SavedPlace(d.lat, d.lon, name, kind: DestinationKind.home.name));
     Haptics.confirm();
     notifyListeners();
   }
@@ -366,7 +255,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   void choose(RouteChoice c) {
     if (c == choice) return;
     choice = c;
-    unawaited(App.instance.settings.setRouteEasy(c == RouteChoice.easiest));
+    unawaited(app.settings.setRouteEasy(c == RouteChoice.easiest));
     focusStep = null;
     revision++;
     notifyListeners();
@@ -375,13 +264,13 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   void setAvoidBlack(bool v) {
     if (v == avoidBlack) return;
     avoidBlack = v;
-    unawaited(App.instance.settings.setRouteAvoidBlack(v));
+    unawaited(app.settings.setRouteAvoidBlack(v));
     focusStep = null;
     _plan();
   }
 
   void _onSettings() {
-    final s = App.instance.settings;
+    final s = app.settings;
     // Changed in Settings: the overview follows.
     if (s.routeAvoidBlack != avoidBlack) setAvoidBlack(s.routeAvoidBlack);
     final c = s.routeEasy ? RouteChoice.easiest : RouteChoice.fastest;
@@ -454,7 +343,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     progress = null;
     reroutedAt = null;
     rerouteReason = null;
-    unawaited(App.instance.settings.setRouteResume(null));
+    unawaited(app.settings.setRouteResume(null));
   }
 
   // ---- resuming after a restart ----
@@ -462,14 +351,14 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   void _saveResume() {
     final d = destination;
     if (d == null) return;
-    unawaited(App.instance.settings.setRouteResume(jsonEncode({
+    unawaited(app.settings.setRouteResume(jsonEncode({
       ...d.toJson(),
       'at': clock().millisecondsSinceEpoch,
     })));
   }
 
   void _readResume() {
-    final s = App.instance.settings.routeResume;
+    final s = app.settings.routeResume;
     if (s == null) return;
     try {
       final j = jsonDecode(s);
@@ -479,8 +368,10 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
         resumeOffer = d;
         return;
       }
-    } catch (_) {}
-    unawaited(App.instance.settings.setRouteResume(null));
+    } catch (_) {
+      // Not what this version wrote: forgotten below.
+    }
+    unawaited(app.settings.setRouteResume(null));
   }
 
   /// The way to where guidance was going before the app stopped.
@@ -497,7 +388,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   void dismissResume() {
     if (resumeOffer == null) return;
     resumeOffer = null;
-    unawaited(App.instance.settings.setRouteResume(null));
+    unawaited(app.settings.setRouteResume(null));
     notifyListeners();
   }
 
@@ -519,7 +410,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   bool _wasRecording = false;
 
   void _onTracking() {
-    final rec = App.instance.tracking.isRecording;
+    final rec = app.tracking.isRecording;
     if (rec != _wasRecording) {
       _wasRecording = rec;
       _guide.recording = rec;
@@ -548,7 +439,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   /// opened.
   SlopeBoard? _board;
   void _onStatus() {
-    final board = App.instance.slopeStatus.board;
+    final board = app.slopeStatus.board;
     if (identical(board, _board)) return;
     _board = board;
     if (phase == DirectionsPhase.overview && destination != null) {
@@ -576,7 +467,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   GroupMember? _member(String id) {
-    for (final m in App.instance.friends.engine.members) {
+    for (final m in app.friends.engine.members) {
       if (m.id == id) return m;
     }
     return null;
@@ -595,13 +486,13 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
       lat = p.lat;
       lon = p.lon;
     } else {
-      final m = App.instance.friends.engine.meetup;
+      final m = app.friends.engine.meetup;
       if (m == null) return;
       lat = m.lat;
       lon = m.lon;
       name = m.label ?? 'the meet-up point';
     }
-    final moved = _metres(lat, lon, d.lat, d.lon);
+    final moved = groundDistanceM(lat, lon, d.lat, d.lon);
     if (moved < 1) {
       notifyListeners(); // how old their position is
       return;
@@ -640,7 +531,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     if (d?.kind != DestinationKind.friend) return null;
     final m = _member(d!.memberId ?? '');
     if (m == null) return null;
-    return App.instance.friends.engine.lastSeenAgeMs(m);
+    return app.friends.engine.lastSeenAgeMs(m);
   }
 
   /// The friend gone to has not been heard from lately: the way leads to
@@ -658,9 +549,9 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   RouteWays _ways(Destination d, ({double lat, double lon})? from) {
-    final graph = SkiRoutes.instance.graphFor(App.instance.pistes.index);
+    final graph = app.routes.graphFor(app.pistes.index);
     if (from == null || graph == null) return const RouteWays(null, null, false);
-    return SkiRoutes.instance.ways(graph,
+    return app.routes.ways(graph,
         fromLat: from.lat,
         fromLon: from.lon,
         toLat: d.lat,
@@ -668,8 +559,8 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
         avoidBlack: avoidBlack,
         onLift: _onLift,
         pace: pace,
-        board: App.instance.slopeStatus.board,
-        nowMinutes: SlopeClock.minutes());
+        board: app.slopeStatus.board,
+        nowMinutes: SlopeClock.minutes(app.slopeStatus));
   }
 
   /// The overview from where I am, again: after a re-plan the old one is gone.
@@ -684,18 +575,18 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
       _apply(why == null ? _ways(d, from) : null, why);
       if (why == null && fastest == null) problem = RouteProblem.noRoute;
     }
-    _board = App.instance.slopeStatus.board;
+    _board = app.slopeStatus.board;
     if (notify) notifyListeners();
   }
 
   RouteProblem? _problem(Destination to, ({double lat, double lon})? from) {
     if (from == null) return RouteProblem.noPosition;
-    final index = App.instance.pistes.index;
+    final index = app.pistes.index;
     if (index == null || index.isEmpty) return RouteProblem.noMap;
-    if (_metres(from.lat, from.lon, to.lat, to.lon) <= arrivedM) return RouteProblem.here;
-    if (SkiRoutes.instance.unreadable(index)) return RouteProblem.unreadable;
-    if (SkiRoutes.instance.graphFor(index) == null) {
-      return SkiRoutes.instance.unreadable(index) ? RouteProblem.unreadable : RouteProblem.building;
+    if (groundDistanceM(from.lat, from.lon, to.lat, to.lon) <= arrivedM) return RouteProblem.here;
+    if (app.routes.unreadable(index)) return RouteProblem.unreadable;
+    if (app.routes.graphFor(index) == null) {
+      return app.routes.unreadable(index) ? RouteProblem.unreadable : RouteProblem.building;
     }
     return null;
   }
@@ -723,7 +614,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     final follower = _follower;
     if (follower == null) return;
     int? liftId;
-    final index = App.instance.pistes.index;
+    final index = app.pistes.index;
     if (_onLift && index != null) {
       liftId = index.nearest(f.lat, f.lon, MapWayKind.lift, maxDistanceM: 40, namedOnly: false)?.id;
     }
@@ -742,7 +633,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
       Haptics.transition();
     } else if (p.offRoute && (_lastPlan == null || now.difference(_lastPlan!) >= replanEvery)) {
       _replan();
-    } else if (p.newStep && App.instance.settings.routeStepHaptics) {
+    } else if (p.newStep && app.settings.routeStepHaptics) {
       Haptics.tick();
     }
     notifyListeners();
@@ -771,7 +662,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     if (f != null) progress = _follower!.update(f.lat, f.lon);
     reroutedAt = clock();
     rerouteReason = null;
-    if (App.instance.settings.routeStepHaptics) Haptics.tick();
+    if (app.settings.routeStepHaptics) Haptics.tick();
   }
 
   /// The overview, planned again when I have moved a fair way from where it
@@ -781,7 +672,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     final f = myFix();
     final from = _plannedFrom;
     if (f == null && from == null) return;
-    final moved = f == null || from == null ? double.infinity : _metres(f.lat, f.lon, from.lat, from.lon);
+    final moved = f == null || from == null ? double.infinity : groundDistanceM(f.lat, f.lon, from.lat, from.lon);
     if (moved < 150 && !(problem == RouteProblem.noPosition && f != null)) return;
     if (_lastPlan != null && clock().difference(_lastPlan!) < replanEvery && problem != RouteProblem.noPosition) return;
     _plan();
@@ -793,11 +684,11 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   /// today's (unofficial) closing times; null when none is known, or when
   /// the time has passed already (the route then names the late lift).
   LeaveBy? leaveByOf(PlannedRoute r) {
-    final board = App.instance.slopeStatus.board;
+    final board = app.slopeStatus.board;
     if (board.isEmpty) return null;
     final latest = latestDeparture(r.route, board.forWay);
     if (latest == null) return null;
-    final slack = latest.minutes - SlopeClock.minutes();
+    final slack = latest.minutes - SlopeClock.minutes(app.slopeStatus);
     if (slack <= 0) return null;
     return LeaveBy(clock().add(Duration(seconds: (slack * 60).floor())), latest.lift, latest.closes);
   }
@@ -807,10 +698,10 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   /// by. Null when not guiding, nothing known, or the time has passed.
   LeaveBy? spareAhead() {
     final r = route, p = progress;
-    final board = App.instance.slopeStatus.board;
+    final board = app.slopeStatus.board;
     if (!guiding || r == null || p == null || board.isEmpty) return null;
     final nowS = r.remainingS(p.alongM);
-    final nowMin = SlopeClock.minutes();
+    final nowMin = SlopeClock.minutes(app.slopeStatus);
     LeaveBy? best;
     double? bestSlack;
     for (var k = p.step; k < r.steps.length; k++) {
@@ -836,7 +727,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// The lifts on [r] with no closing time known, while some are known.
   int liftsWithoutHoursOn(PlannedRoute r) {
-    final board = App.instance.slopeStatus.board;
+    final board = app.slopeStatus.board;
     return board.isEmpty ? r.route.lifts.length : liftsWithoutHours(r.route, board.forWay);
   }
 
@@ -845,9 +736,9 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   String? closesSoon(PlannedRoute r, int step) {
     final s = r.steps[step];
     if (!s.isLift) return null;
-    final board = App.instance.slopeStatus.board;
+    final board = app.slopeStatus.board;
     if (board.isEmpty) return null;
-    final index = App.instance.pistes.index;
+    final index = app.pistes.index;
     MapWay? way;
     for (final w in index?.ways ?? const <MapWay>[]) {
       if (s.wayIds.contains(w.id)) way = w;
@@ -859,7 +750,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     for (var i = 0; i < step; i++) {
       t += r.steps[i].seconds;
     }
-    final reach = SlopeClock.minutes() + t / 60;
+    final reach = SlopeClock.minutes(app.slopeStatus) + t / 60;
     return c - reach <= 60 ? closes : null;
   }
 
@@ -877,7 +768,6 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   /// closing time on it. Worked out again at most every minute, or after
   /// moving 200 m.
   LeaveBy? get homeLeaveBy {
-    final app = App.instance;
     final home = app.settings.home;
     if (home == null || !app.tracking.isRecording) return null;
     final checked = app.slopeStatus.checkedAt;
@@ -887,14 +777,14 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     if (f == null) return null;
     final key = (home.lat, home.lon, identityHashCode(board), avoidBlack, choice);
     final from = _homeFrom;
-    final moved = from == null ? double.infinity : _metres(f.lat, f.lon, from.lat, from.lon);
+    final moved = from == null ? double.infinity : groundDistanceM(f.lat, f.lon, from.lat, from.lon);
     if (key == _homeKey && _homeAt != null && clock().difference(_homeAt!) < const Duration(minutes: 1) && moved < 200) {
       return _homeLeave;
     }
     _homeKey = key;
     _homeAt = clock();
     _homeFrom = f;
-    if (_metres(f.lat, f.lon, home.lat, home.lon) <= arrivedM) return _homeLeave = null;
+    if (groundDistanceM(f.lat, f.lon, home.lat, home.lon) <= arrivedM) return _homeLeave = null;
     final r = _ways(Destination.fromSaved(home, kind: DestinationKind.home), f).chosen(easy: choice == RouteChoice.easiest);
     return _homeLeave = r == null ? null : leaveByOf(r);
   }
@@ -909,7 +799,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   void _measure(PlannedRoute r) {
     if (_heights[r] != null || _measuring[r] == true) return;
     _measuring[r] = true;
-    final heights = TerrainHeights.of(App.instance.tiles);
+    final heights = TerrainHeights.of(app.tiles);
     () async {
       double climb = 0, descent = 0;
       var known = true;
@@ -939,22 +829,21 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   /// About how long from here to [way] the quickest way; null when not
   /// known (no recent position, no graph yet, no way).
   SkiRoute? estimateTo(MapWay way) {
-    final d = destinationOf(way);
+    final d = destinationOf(way, index: app.pistes.index);
     return d == null ? null : estimateToPoint(d.lat, d.lon);
   }
 
   /// [estimateTo] for a point: the way directions would take.
   SkiRoute? estimateToPoint(double lat, double lon) {
     final f = myFix();
-    if (f == null || _metres(f.lat, f.lon, lat, lon) <= arrivedM) return null;
+    if (f == null || groundDistanceM(f.lat, f.lon, lat, lon) <= arrivedM) return null;
     return _ways(Destination(lat, lon, ''), f).chosen(easy: choice == RouteChoice.easiest)?.route;
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    SkiRoutes.instance.removeListener(_onGraph);
-    final app = App.instance;
+    app.routes.removeListener(_onGraph);
     app.tracking.removeListener(_onTracking);
     app.tracking.beforeStart.remove(_guide.pause);
     app.settings.removeListener(_onSettings);
@@ -966,33 +855,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   }
 }
 
-String _wayName(MapWay w) => w.name.isEmpty ? 'A ${w.kind == MapWayKind.lift ? 'lift' : 'piste'} on the way' : w.name;
-
-/// Where a way is gone to: a lift's bottom station (or its top, with
-/// [top]), a piste's top. Null for a piste drawn as an area (the router does
-/// not use those).
-Destination? destinationOf(MapWay way, {bool top = false}) {
-  if (way.pointCount < 2 || way.isArea) return null;
-  if (way is Lift) {
-    final type = way.type.label.toLowerCase();
-    final name = way.name.isEmpty ? 'the $type' : '${way.name} $type';
-    if (top) {
-      return Destination(way.coords[way.coords.length - 2], way.coords.last, 'the top of $name', kind: DestinationKind.liftTop);
-    }
-    return Destination(way.coords[0], way.coords[1], name, kind: DestinationKind.lift);
-  }
-  final index = App.instance.pistes.index;
-  final chain = index == null ? null : PisteChains.of(index).chainFor(way);
-  final lat = chain?.startLat ?? way.coords[0], lon = chain?.startLon ?? way.coords[1];
-  return Destination(lat, lon, way.name.isEmpty ? 'the top of this piste' : 'the top of ${way.name}',
-      kind: DestinationKind.piste);
-}
-
-double _metres(double lat1, double lon1, double lat2, double lon2) {
-  final dy = (lat2 - lat1) * 111320;
-  final dx = (lon2 - lon1) * 111320 * math.cos(lat1 * math.pi / 180);
-  return math.sqrt(dx * dx + dy * dy);
-}
+String _wayName(MapWay w) => w.name.isEmpty ? 'A ${w is Lift ? 'lift' : 'piste'} on the way' : w.name;
 
 /// Hands the [DirectionsController] to what is under the map.
 class DirectionsScope extends InheritedNotifier<DirectionsController> {

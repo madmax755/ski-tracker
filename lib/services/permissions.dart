@@ -96,14 +96,18 @@ class Permissions {
       if (perm == LocationPermission.always || perm == LocationPermission.whileInUse) {
         precise = await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.precise;
       }
-    } catch (_) {}
+    } catch (_) {
+      // No answer from the platform: reported as off, which is what Setup then asks about.
+    }
     bool notifications = true;
     bool battery = true;
     if (Platform.isAndroid) {
       try {
         notifications = await ph.Permission.notification.isGranted;
         battery = await ph.Permission.ignoreBatteryOptimizations.isGranted;
-      } catch (_) {}
+      } catch (_) {
+        // No answer from the platform: taken as granted rather than nagging.
+      }
     }
     return ReliabilityStatus(
       locationServiceOn: serviceOn,
@@ -199,7 +203,9 @@ class Permissions {
       } else {
         await Geolocator.requestPermission();
       }
-    } catch (_) {}
+    } catch (_) {
+      // The system would not show it: Setup still says what is missing.
+    }
   }
 
   /// Location is allowed, but only approximately. Android offers the upgrade
@@ -212,7 +218,9 @@ class Permissions {
         if (await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.precise) return;
       }
       await Geolocator.openAppSettings();
-    } catch (_) {}
+    } catch (_) {
+      // The system would not show it: Setup still says what is missing.
+    }
   }
 
   /// Ask for "Allow all the time". Android shows its settings page; on iOS
@@ -225,7 +233,9 @@ class Permissions {
       } else {
         await Geolocator.openAppSettings();
       }
-    } catch (_) {}
+    } catch (_) {
+      // The system would not show it: Setup still says what is missing.
+    }
   }
 
   /// Android 13+: needed for the ongoing "recording" notification to show.
@@ -234,7 +244,9 @@ class Permissions {
     try {
       final s = await ph.Permission.notification.request();
       if (s.isPermanentlyDenied) await ph.openAppSettings();
-    } catch (_) {}
+    } catch (_) {
+      // The system would not show it: Setup still says what is missing.
+    }
   }
 
   /// Ask for the notification permission if it has never been decided; never
@@ -243,7 +255,9 @@ class Permissions {
     if (!Platform.isAndroid) return;
     try {
       if (await ph.Permission.notification.isDenied) await ph.Permission.notification.request();
-    } catch (_) {}
+    } catch (_) {
+      // The system would not show it: Setup still says what is missing.
+    }
   }
 
   /// Shows Android's "let this app ignore battery optimisation?" dialog.
@@ -252,18 +266,24 @@ class Permissions {
     try {
       final s = await ph.Permission.ignoreBatteryOptimizations.request();
       if (!s.isGranted) await ph.openAppSettings();
-    } catch (_) {}
+    } catch (_) {
+      // The system would not show it: Setup still says what is missing.
+    }
   }
 
   static Future<void> openLocationSettings() async {
     try {
       await Geolocator.openLocationSettings();
-    } catch (_) {}
+    } catch (_) {
+      // The system would not show it: Setup still says what is missing.
+    }
   }
 
   static Future<void> openAppSettings() async {
     try {
       await ph.openAppSettings();
-    } catch (_) {}
+    } catch (_) {
+      // The system would not show it: Setup still says what is missing.
+    }
   }
 }

@@ -12,6 +12,17 @@ double haversine(double lat1, double lon1, double lat2, double lon2) {
   return 2 * earthRadiusM * math.asin(math.min(1.0, math.sqrt(a)));
 }
 
+/// Metres to a degree of latitude (and of longitude at the equator).
+const double metresPerDegree = 111320;
+
+/// Distance between two nearby points along the ground, in metres: the earth
+/// taken as flat between them, which is right to a metre across a ski area.
+double groundDistanceM(double lat1, double lon1, double lat2, double lon2) {
+  final k = math.cos((lat1 + lat2) / 2 * _deg2rad);
+  final dy = (lat2 - lat1) * metresPerDegree, dx = (lon2 - lon1) * metresPerDegree * k;
+  return math.sqrt(dx * dx + dy * dy);
+}
+
 /// Initial bearing from point 1 to point 2 in degrees [0, 360).
 double bearing(double lat1, double lon1, double lat2, double lon2) {
   final p1 = lat1 * _deg2rad;

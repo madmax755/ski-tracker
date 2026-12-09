@@ -8,6 +8,7 @@ import 'package:skitracker/ui/theme.dart';
 import 'package:skitracker/ui/widgets.dart';
 
 import 'support/synthetic_day.dart';
+import 'support/app_host.dart';
 
 void main() {
   test('formatting helpers', () {
@@ -75,7 +76,7 @@ void main() {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(
+    await tester.pumpWidget(inApp(MaterialApp(
       theme: buildTheme(),
       home: const Scaffold(
         body: SingleChildScrollView(
@@ -92,7 +93,7 @@ void main() {
           ),
         ),
       ),
-    ));
+    )));
     expect(tester.takeException(), isNull);
     expect(find.text('12,345'), findsOneWidget);
     expect(find.text('80+ km/h'), findsOneWidget);

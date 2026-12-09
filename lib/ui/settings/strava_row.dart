@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/app.dart';
 import '../../services/strava.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'setting_rows.dart';
@@ -53,7 +53,7 @@ class ViewOnStravaLink extends StatelessWidget {
           minimumSize: const Size(Sizes.tap, Sizes.tap),
           textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
         ),
-        onPressed: () => App.instance.strava.launch(Uri.parse(stravaActivityUrl(activityId))),
+        onPressed: () => AppScope.of(context).strava.launch(Uri.parse(stravaActivityUrl(activityId))),
         child: const Text('View on Strava'),
       );
 }
@@ -67,8 +67,8 @@ class StravaSettings extends StatefulWidget {
   State<StravaSettings> createState() => _StravaSettingsState();
 }
 
-class _StravaSettingsState extends State<StravaSettings> {
-  StravaService get _strava => App.instance.strava;
+class _StravaSettingsState extends State<StravaSettings> with AppState<StravaSettings> {
+  StravaService get _strava => app.strava;
 
   @override
   void initState() {
@@ -88,7 +88,7 @@ class _StravaSettingsState extends State<StravaSettings> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([_strava, App.instance.settings]),
+      listenable: Listenable.merge([_strava, app.settings]),
       builder: (context, _) {
         final link = _strava.link;
         final account = _strava.account;

@@ -92,7 +92,7 @@ class TerrainHeights {
       heights.add(await heightAt(p.lat, p.lon));
     }
     final profile =
-        heightProfile([for (final p in places) p.atM], heights, climb: chain.pieces.first.way.kind == MapWayKind.lift);
+        heightProfile([for (final p in places) p.atM], heights, climb: chain.pieces.first.way is Lift);
     if (profile != null) _profiles[key] = profile;
     return profile;
   }

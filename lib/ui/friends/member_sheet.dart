@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'distance.dart';
@@ -28,7 +28,7 @@ Future<void> showMemberSheet(
         action();
       };
   Widget live(Widget Function(FriendView? v) build) =>
-      ListenableBuilder(listenable: App.instance.friends, builder: (context, _) => build(view()));
+      ListenableBuilder(listenable: AppScope.of(context).friends, builder: (context, _) => build(view()));
   return showAppSheet<void>(
     context,
     title: first.isMe ? '${first.name} (you)' : first.name,
@@ -75,7 +75,7 @@ class _MemberDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final f = friend;
-    final engine = App.instance.friends.engine;
+    final engine = AppScope.of(context).friends.engine;
     final now = engine.serverNowMs;
     final pos = f.member.position;
     final rel = f.relative;

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../services/app.dart';
+import '../../data/settings.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -11,16 +12,15 @@ const int minHeartMax = 120, maxHeartMax = 230;
 const int minHeartAge = 10, maxHeartAge = 90;
 
 /// "186 bpm" / "185 bpm, estimated from age 35" / null when unset.
-String? heartMaxLabel() {
-  final s = App.instance.settings;
+String? heartMaxLabel(AppSettings s) {
   final max = s.heartMax;
   if (max == null) return null;
   return s.heartMaxEstimated ? '$max bpm, estimated from age ${s.heartAge}' : '$max bpm';
 }
 
 /// One line for the settings row.
-String heartMaxSummary() =>
-    heartMaxLabel() ?? 'Not set. With it, each day shows how long you spent in each heart-rate zone.';
+String heartMaxSummary(AppSettings s) =>
+    heartMaxLabel(s) ?? 'Not set. With it, each day shows how long you spent in each heart-rate zone.';
 
 Future<int?> _askNumber(
   BuildContext context, {
@@ -41,7 +41,7 @@ Future<int?> _askNumber(
 
 /// Ask for the maximum heart rate itself. It wins over an age.
 Future<void> editHeartMax(BuildContext context) async {
-  final s = App.instance.settings;
+  final s = AppScope.of(context).settings;
   final n = await _askNumber(
     context,
     title: 'Maximum heart rate',
@@ -55,7 +55,7 @@ Future<void> editHeartMax(BuildContext context) async {
 /// Ask for an age and estimate the maximum from it (220 − age). A typed-in
 /// maximum is dropped: the skier chose the estimate.
 Future<void> editHeartAge(BuildContext context) async {
-  final s = App.instance.settings;
+  final s = AppScope.of(context).settings;
   final n = await _askNumber(
     context,
     title: 'Your age',
@@ -70,12 +70,12 @@ Future<void> editHeartAge(BuildContext context) async {
 
 /// What the maximum heart rate is for, and the two ways to give it.
 Future<void> showHeartMaxSheet(BuildContext context) {
-  final s = App.instance.settings;
+  final s = AppScope.of(context).settings;
   final set = s.heartMax != null;
   return showAppSheet<void>(
     context,
     title: 'Maximum heart rate',
-    subtitle: heartMaxLabel() ?? 'Not set',
+    subtitle: heartMaxLabel(s) ?? 'Not set',
     builder: (sheet) {
       final base = DefaultTextStyle.of(sheet).style.merge(AppType.body).copyWith(color: AppColors.textDim);
       return Column(

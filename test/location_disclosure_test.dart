@@ -1,13 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:skitracker/services/app.dart';
 import 'package:skitracker/ui/setup/location_disclosure.dart';
 
 import 'support/settings_app.dart';
+import 'support/app_host.dart';
 
 void main() {
   Future<BuildContext> host(WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox())));
+    await tester.pumpWidget(inApp(const MaterialApp(home: Scaffold(body: SizedBox()))));
     return tester.element(find.byType(SizedBox));
   }
 
@@ -21,7 +21,7 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(await first, isTrue);
-    expect(App.instance.settings.locationDisclosed, isTrue);
+    expect(testApp.settings.locationDisclosed, isTrue);
     // Agreed: not shown again.
     expect(await discloseLocation(ctx), isTrue);
     await tester.pump();
@@ -36,6 +36,6 @@ void main() {
     await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle();
     expect(await first, isFalse);
-    expect(App.instance.settings.locationDisclosed, isFalse);
+    expect(testApp.settings.locationDisclosed, isFalse);
   });
 }

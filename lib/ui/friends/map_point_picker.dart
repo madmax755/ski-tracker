@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/friends/models.dart';
 import '../../core/friends/whereabouts.dart';
 import '../../core/motion_classifier.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../ski_map.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -64,7 +64,7 @@ class MapPointPickerScreen extends StatefulWidget {
   State<MapPointPickerScreen> createState() => _MapPointPickerScreenState();
 }
 
-class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
+class _MapPointPickerScreenState extends State<MapPointPickerScreen> with AppState<MapPointPickerScreen> {
   final _controller = MapController();
   StreamSubscription<MapEvent>? _events;
   late LatLng _centre = widget.initial;
@@ -110,13 +110,12 @@ class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
   }
 
   MyPosition? get _me {
-    final fix = App.instance.tracking.lastFix;
+    final fix = app.tracking.lastFix;
     return fix == null ? null : MyPosition(fix.lat, fix.lon, fix.alt);
   }
 
   @override
   Widget build(BuildContext context) {
-    final app = App.instance;
     final engine = app.friends.engine;
     final myId = engine.credentials?.memberId;
     final me = _me;
@@ -148,7 +147,7 @@ class _MapPointPickerScreenState extends State<MapPointPickerScreen> {
               members: engine.members,
               ages: friendAges(engine.members, engine.lastSeenAgeMs),
               myId: myId,
-              pistes: App.instance.pistes.index,
+              pistes: app.pistes.index,
               myPosition: me == null ? null : LatLng(me.lat, me.lon),
               showTrails: false,
               statusOf: engine.statusOf,

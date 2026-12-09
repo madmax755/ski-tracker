@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/day_import.dart';
 import '../../core/format.dart';
 import '../../data/database.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -82,10 +82,18 @@ Future<List<int>> showImportSheet(BuildContext context, {PickImports? pick, Void
 enum _Stage { intro, reading, preview, writing, done }
 
 /// What became of one file when it was stored.
-class _Written {
-  final ImportWrite? write;
-  final String? error;
-  const _Written({this.write, this.error});
+sealed class _Written {
+  const _Written();
+}
+
+final class _Stored extends _Written {
+  final ImportWrite write;
+  const _Stored(this.write);
+}
+
+final class _NotStored extends _Written {
+  final String why;
+  const _NotStored(this.why);
 }
 
 /// Bring in days recorded elsewhere: explain, choose files, show what is in
@@ -99,7 +107,7 @@ class ImportSheet extends StatefulWidget {
   State<ImportSheet> createState() => _ImportSheetState();
 }
 
-class _ImportSheetState extends State<ImportSheet> {
+class _ImportSheetState extends State<ImportSheet> with AppState<ImportSheet> {
   _Stage _stage = _Stage.intro;
   String? _problem;
   String? _problemDetail;
@@ -108,7 +116,7 @@ class _ImportSheetState extends State<ImportSheet> {
   final Map<ImportFile, _Written> _written = {};
 
   List<int> get _addedDays => {
-        for (final w in _written.values) ...?w.write?.imported,
+        for (final w in _written.values.whereType<_Stored>()) ...w.write.imported,
       }.toList()
         ..sort();
 
@@ -138,7 +146,6 @@ class _ImportSheetState extends State<ImportSheet> {
       _steps = picked.length;
       _written.clear();
     });
-    final app = App.instance;
     final files = <ImportFile>[];
     for (final file in picked) {
       // Reading and classifying a day takes a moment: let the progress show.
@@ -175,7 +182,6 @@ class _ImportSheetState extends State<ImportSheet> {
   }
 
   Future<void> _import() async {
-    final app = App.instance;
     final todo = [
       for (final f in _files)
         if (f.importable.isNotEmpty) f,
@@ -191,21 +197,21 @@ class _ImportSheetState extends State<ImportSheet> {
       await Future<void>.delayed(Duration.zero);
       if (app.tracking.isRecording && file.days.any((d) => d.day == app.tracking.today)) {
         // A recording was started while this sheet was open.
-        _written[file] = const _Written(error: 'A recording is running on this day now. Nothing of this file was added.');
+        _written[file] = const _NotStored('A recording is running on this day now. Nothing of this file was added.');
       } else {
         try {
           // One transaction per file; the database decides again, day by
           // day, against what is stored at this moment.
-          _written[file] = _Written(write: await app.db.importRecordings(file.recordings));
+          _written[file] = _Stored(await app.db.importRecordings(file.recordings));
         } catch (e) {
-          _written[file] = _Written(error: 'Could not be stored, so nothing of this file was added ($e)');
+          _written[file] = _NotStored('Could not be stored, so nothing of this file was added ($e)');
         }
       }
       if (mounted) setState(() => _step++);
     }
     final days = _addedDays;
     try {
-      final points = _written.values.fold<int>(0, (n, w) => n + (w.write?.points ?? 0));
+      final points = _written.values.whereType<_Stored>().fold<int>(0, (n, w) => n + w.write.points);
       await app.db.insertEvent(DateTime.now().millisecondsSinceEpoch, 'app', 'import',
           'Imported ${days.length} days, $points points from ${todo.length} files');
       // Today's numbers on the Track tab, if today was among them.
@@ -317,7 +323,7 @@ class _ImportSheetState extends State<ImportSheet> {
 
   Widget _done() {
     final days = _addedDays;
-    final failed = _written.values.where((w) => w.error != null).length;
+    final failed = _written.values.whereType<_NotStored>().length;
     return SheetScaffold(
       title: days.isEmpty ? 'Nothing was added' : '${days.length} ${days.length == 1 ? 'day' : 'days'} added',
       subtitle: days.isEmpty
@@ -388,7 +394,12 @@ class _FileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rejected = file.rejection ?? written?.error;
+    final (stored, refused) = switch (written) {
+      _Stored(:final write) => (write, null),
+      _NotStored(:final why) => (null, why),
+      null => (null, null),
+    };
+    final rejected = file.rejection ?? refused;
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.sm),
       child: SurfaceCard(
@@ -414,7 +425,7 @@ class _FileCard extends StatelessWidget {
             ] else ...[
               for (final d in file.days) ...[
                 const SizedBox(height: Space.sm),
-                _DayLine(day: d, written: written?.write?.days[d.day]),
+                _DayLine(day: d, written: stored?.days[d.day]),
               ],
               for (final note in file.notes) ...[
                 const SizedBox(height: Space.sm),

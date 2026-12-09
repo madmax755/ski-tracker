@@ -82,7 +82,7 @@ void main() {
 
     test('the fixture is a real resort: hundreds of pistes and lifts, areas among them', () {
       expect(ways.length, greaterThan(800));
-      expect(ways.where((w) => w.kind == MapWayKind.lift).length, greaterThan(60));
+      expect(ways.whereType<Lift>().length, greaterThan(60));
       expect(ways.where((w) => w.isArea).length, greaterThan(50));
       expect(scene.ways.length, ways.where((w) => w.pointCount >= 2).length);
       final ranks = {for (final w in scene.ways) if (!w.isLift) w.rank};

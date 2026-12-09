@@ -19,6 +19,7 @@ import 'package:skitracker/services/tracking_service.dart';
 import 'package:skitracker/ui/theme.dart';
 
 import 'lift_notifier.dart';
+import 'app_host.dart';
 
 /// Friends that record what Settings asked for, on top of the real thing.
 class SpyFriends extends FriendsService {
@@ -69,8 +70,8 @@ Future<TestApp> makeTestApp(
     final tracking = TrackingService(database, settings);
     final friends = SpyFriends(settings, tracking);
     final tiles = TileStore(Directory('${dir.path}/tiles'));
-    app = App.forTesting(settings, database, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
-        strava: strava?.call(settings), liftNotifier: FakeLiftNotifier(permitted: notificationsAllowed));
+    app = useApp(App.forTesting(settings, database, tracking, friends, tiles, AreaDownloader(tiles), PisteService(dir),
+        strava: strava?.call(settings), liftNotifier: FakeLiftNotifier(permitted: notificationsAllowed)));
     await friends.init(dir);
   });
   addTearDown(() {
@@ -92,7 +93,7 @@ void usePhoneSize(WidgetTester tester, {Size size = const Size(412, 892), double
 /// Pump [home] in the app theme; [inScaffold] for tab bodies that expect the
 /// shell's Scaffold around them.
 Future<void> pumpScreen(WidgetTester tester, Widget home, {bool inScaffold = false}) async {
-  await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: inScaffold ? Scaffold(body: home) : home));
+  await tester.pumpWidget(inApp(MaterialApp(theme: buildTheme(), home: inScaffold ? Scaffold(body: home) : home)));
   await settle(tester);
 }
 

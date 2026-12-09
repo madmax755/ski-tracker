@@ -86,7 +86,9 @@ class LiftAlertNotifier {
     try {
       if (Platform.isAndroid) return await _android?.areNotificationsEnabled() ?? false;
       if (Platform.isIOS) return (await _ios?.checkPermissions())?.isEnabled ?? false;
-    } catch (_) {}
+    } catch (_) {
+      // No answer from the plugin counts as not allowed.
+    }
     return false;
   }
 
@@ -97,7 +99,9 @@ class LiftAlertNotifier {
     try {
       if (Platform.isAndroid) return await _android?.requestNotificationsPermission() ?? false;
       if (Platform.isIOS) return await _ios?.requestPermissions(alert: true, sound: true) ?? false;
-    } catch (_) {}
+    } catch (_) {
+      // No answer from the plugin counts as not allowed.
+    }
     return false;
   }
 
@@ -111,7 +115,9 @@ class LiftAlertNotifier {
       for (final other in LiftAlert.values) {
         await _android?.deleteNotificationChannel(channelId: channelId(other, chime: !chime));
       }
-    } catch (_) {}
+    } catch (_) {
+      // A channel left behind does no harm.
+    }
     try {
       await _plugin.show(
         id: notificationId,
@@ -172,6 +178,8 @@ class LiftAlertNotifier {
     if (!await _init()) return;
     try {
       await _plugin.cancel(id: notificationId);
-    } catch (_) {}
+    } catch (_) {
+      // Nothing shown, or the plugin gone: nothing to take away.
+    }
   }
 }

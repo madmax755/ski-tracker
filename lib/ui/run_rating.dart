@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../services/app.dart';
+import 'app_scope.dart';
 import 'map/chrome.dart';
 
 /// The pistes a run went down, split from its name ("Jerusalem · Biolley").
@@ -18,7 +18,7 @@ class RunRating extends StatelessWidget {
   Widget build(BuildContext context) {
     final pistes = pistesOfRun(name);
     if (pistes.isEmpty) return const SizedBox.shrink();
-    final ratings = App.instance.ratings;
+    final ratings = AppScope.of(context).ratings;
     return ListenableBuilder(
       listenable: ratings,
       builder: (context, _) {

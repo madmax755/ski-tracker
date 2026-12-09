@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/friends/invite.dart';
 import '../../core/friends/models.dart';
-import '../../services/app.dart';
 import '../../services/friends_service.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'friend_view.dart';
@@ -52,8 +52,8 @@ class _GroupForm extends StatefulWidget {
   State<_GroupForm> createState() => _GroupFormState();
 }
 
-class _GroupFormState extends State<_GroupForm> {
-  late final bool _askName = App.instance.settings.displayName.isEmpty;
+class _GroupFormState extends State<_GroupForm> with AppState<_GroupForm> {
+  late final bool _askName = app.settings.displayName.isEmpty;
   final _name = TextEditingController();
   final _group = TextEditingController(text: 'Ski group');
   final _invite = TextEditingController();
@@ -89,7 +89,6 @@ class _GroupFormState extends State<_GroupForm> {
 
   Future<void> _submit() async {
     if (_busy) return;
-    final app = App.instance;
     final name = _name.text.trim();
     if (_askName && name.isEmpty) {
       setState(() => _error = 'Enter your name first: it is how your friends see you.');
@@ -120,7 +119,7 @@ class _GroupFormState extends State<_GroupForm> {
   @override
   Widget build(BuildContext context) {
     final invite = widget.join ? parseInvite(_invite.text) : null;
-    final otherServer = invite?.serverUrl != null && _host(invite!.serverUrl!) != _host(App.instance.settings.serverUrl);
+    final otherServer = invite?.serverUrl != null && _host(invite!.serverUrl!) != _host(app.settings.serverUrl);
     final ready = widget.join ? invite != null : true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -182,7 +181,7 @@ class _GroupFormState extends State<_GroupForm> {
             Padding(
               padding: const EdgeInsets.only(top: Space.sm),
               child: Text(
-                'This link points at ${_host(invite.serverUrl!)}, but the app is set to ${_host(App.instance.settings.serverUrl)}. '
+                'This link points at ${_host(invite.serverUrl!)}, but the app is set to ${_host(app.settings.serverUrl)}. '
                 'If joining fails, change the server in Settings.',
                 style: AppType.caption,
               ),
@@ -230,7 +229,7 @@ class _StatusForm extends StatefulWidget {
   State<_StatusForm> createState() => _StatusFormState();
 }
 
-class _StatusFormState extends State<_StatusForm> {
+class _StatusFormState extends State<_StatusForm> with AppState<_StatusForm> {
   late final _text = TextEditingController(text: widget.initial ?? '');
   int _minutes = 30;
   bool _busy = false;
@@ -250,7 +249,7 @@ class _StatusFormState extends State<_StatusForm> {
       _error = null;
     });
     try {
-      await App.instance.friends.setStatus(text, ttl: Duration(minutes: _minutes));
+      await app.friends.setStatus(text, ttl: Duration(minutes: _minutes));
       Haptics.confirm();
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -320,8 +319,8 @@ class _GroupNameForm extends StatefulWidget {
   State<_GroupNameForm> createState() => _GroupNameFormState();
 }
 
-class _GroupNameFormState extends State<_GroupNameForm> {
-  late final String _current = currentGroupName(App.instance.friends);
+class _GroupNameFormState extends State<_GroupNameForm> with AppState<_GroupNameForm> {
+  late final String _current = currentGroupName(app.friends);
   late final _name = TextEditingController(text: _current);
   bool _busy = false;
   String? _error;
@@ -348,7 +347,7 @@ class _GroupNameFormState extends State<_GroupNameForm> {
       _error = null;
     });
     try {
-      await App.instance.friends.renameGroup(name);
+      await app.friends.renameGroup(name);
       Haptics.confirm();
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -361,7 +360,7 @@ class _GroupNameFormState extends State<_GroupNameForm> {
 
   @override
   Widget build(BuildContext context) {
-    final friends = App.instance.friends;
+    final friends = app.friends;
     // The connection can drop (or come back) while the sheet is up.
     return ListenableBuilder(
       listenable: friends,

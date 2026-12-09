@@ -4,7 +4,7 @@ import '../../core/day_profile.dart';
 import '../../core/motion_classifier.dart';
 import '../../core/pistes.dart';
 import '../../core/track_point.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'day_style.dart';
@@ -26,8 +26,7 @@ class PisteSkied {
 
 /// The pistes of a day, most skied first. A run that linked several pistes
 /// ("Jerusalem · Biolley") counts for each of them.
-List<PisteSkied> pistesSkied(DayProfile profile) {
-  final index = App.instance.pistes.index;
+List<PisteSkied> pistesSkied(DayProfile profile, PisteIndex? index) {
   final byName = <String, ({Difficulty? difficulty, List<int> runs, double lat, double lon})>{};
   for (int r = 0; r < profile.runs.length; r++) {
     final run = profile.runs[r];
@@ -89,7 +88,7 @@ class PistesCard extends StatefulWidget {
   State<PistesCard> createState() => _PistesCardState();
 }
 
-class _PistesCardState extends State<PistesCard> {
+class _PistesCardState extends State<PistesCard> with AppState<PistesCard> {
   bool _all = false;
 
   @override
@@ -97,7 +96,7 @@ class _PistesCardState extends State<PistesCard> {
     final pistes = widget.pistes;
     final mix = _ColourMix.of(widget.profile.runs);
     if (pistes.isEmpty && mix.isEmpty) return const SizedBox.shrink();
-    final ratings = App.instance.ratings;
+    final ratings = app.ratings;
     // Folding away a single row would save nothing.
     final shown = _all || pistes.length <= PistesCard.fold + 1 ? pistes : pistes.take(PistesCard.fold).toList();
     return SurfaceCard(

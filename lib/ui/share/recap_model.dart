@@ -6,6 +6,7 @@ import '../../core/day_profile.dart';
 import '../../core/format.dart';
 import '../../core/geo.dart';
 import '../../core/motion_classifier.dart';
+import '../../core/pistes.dart';
 import '../../core/route_places.dart';
 import '../../core/season.dart';
 import '../../services/app.dart';
@@ -257,8 +258,8 @@ class DayRecap {
 
   /// The day as the app knows it: its pistes from the piste map, the place
   /// from Offline maps, records and trip from History. Nothing is fetched.
-  static Future<DayRecap> gather({required int day, required DayProfile profile, required DayStats stats}) async {
-    final app = App.instance;
+  static Future<DayRecap> gather(App app,
+      {required int day, required DayProfile profile, required DayStats stats}) async {
     final entries = <DayEntry>[];
     try {
       for (final d in await app.db.listDays()) {
@@ -274,10 +275,10 @@ class DayRecap {
       date: dayFromKey(day),
       stats: stats,
       profile: profile,
-      place: await placeOf(profile),
+      place: await placeOf(app, profile),
       tripDay: trip != null && trip >= 2 ? trip : null,
       records: recordsOf(day, stats, entries),
-      pistes: pistesSkied(profile),
+      pistes: pistesSkied(profile, app.pistes.index),
     );
   }
 }
@@ -285,7 +286,7 @@ class DayRecap {
 /// The name of where [profile] was skied: the saved area around it, else the
 /// village nearest the lowest point of the day (within 4 km). From what is
 /// on the phone only.
-Future<String?> placeOf(DayProfile profile) async {
+Future<String?> placeOf(App app, DayProfile profile) async {
   final pts = profile.points;
   if (pts.isEmpty) return null;
   double s = 90, n = -90, w = 180, e = -180;
@@ -298,7 +299,7 @@ Future<String?> placeOf(DayProfile profile) async {
     if (profile.altitude[i] < profile.altitude[low]) low = i;
   }
   try {
-    final regions = OfflineRegions.of();
+    final regions = OfflineRegions.of(app);
     // The list is read first; checking the saved tiles after it can take a
     // while on a full phone, and the picture does not wait for that.
     await regions.load().timeout(const Duration(milliseconds: 400), onTimeout: () {});
@@ -310,7 +311,7 @@ Future<String?> placeOf(DayProfile profile) async {
   } catch (_) {
     // No saved areas to read: try the villages.
   }
-  return nearestVillage(App.instance.pistes.places, pts[low].lat, pts[low].lon);
+  return nearestVillage(app.pistes.places, pts[low].lat, pts[low].lon);
 }
 
 /// The village within [maxM] of a spot, nearest first.
@@ -386,8 +387,7 @@ class TripRecap {
   /// Read each day of [trip] (one at a time: classifying a day is heavy)
   /// and work out what the picture says. [history] is every ski day, for
   /// the season's records.
-  static Future<TripRecap> gather(Trip trip, Iterable<DayEntry> history) async {
-    final app = App.instance;
+  static Future<TripRecap> gather(App app, Trip trip, Iterable<DayEntry> history) async {
     final days = <TripRecapDay>[];
     for (final e in trip.days) {
       DayProfile? profile;
@@ -403,8 +403,8 @@ class TripRecap {
     return TripRecap(
       trip: trip,
       days: days,
-      place: profiles.isEmpty ? null : await placeOf(profiles.last),
-      pistes: tripPistes(profiles),
+      place: profiles.isEmpty ? null : await placeOf(app, profiles.last),
+      pistes: tripPistes(profiles, app.pistes.index),
       fastest: fastestOfTrip(days),
       records: tripRecords(trip, history),
     );
@@ -413,11 +413,11 @@ class TripRecap {
 
 /// The pistes of several days, most skied first: a piste's runs over all of
 /// them (numbered across the days, in order).
-List<PisteSkied> tripPistes(Iterable<DayProfile> profiles) {
+List<PisteSkied> tripPistes(Iterable<DayProfile> profiles, PisteIndex? index) {
   final byName = <String, PisteSkied>{};
   int offset = 0;
   for (final p in profiles) {
-    for (final piste in pistesSkied(p)) {
+    for (final piste in pistesSkied(p, index)) {
       final seen = byName[piste.name];
       final runs = [...?seen?.runs, for (final r in piste.runs) r + offset];
       byName[piste.name] = PisteSkied(piste.name, seen?.difficulty ?? piste.difficulty, runs, piste.lat, piste.lon);

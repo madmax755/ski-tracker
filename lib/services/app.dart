@@ -48,6 +48,9 @@ class App {
   late final LiftSpeedLearner liftSpeeds =
       LiftSpeedLearner(stored: settings.liftSpeeds, save: settings.setLiftSpeeds);
 
+  /// The app's one router: its graph of the piste map and the ways found on it.
+  final SkiRoutes routes = SkiRoutes();
+
   /// Bumped when stored days change outside History (a deletion undone,
   /// something restored), so History reads its list again.
   final ValueNotifier<int> historyChanged = ValueNotifier(0);
@@ -70,11 +73,7 @@ class App {
         slopeStatus = slopeStatus ?? SlopeStatusService(Directory.systemTemp, enabled: false),
         ratings = ratings ?? RatingsService(Directory.systemTemp.createTempSync('ratings')),
         health = health ?? HealthService(Directory.systemTemp, backend: const NoHealthBackend()),
-        strava = strava ?? StravaService(settings, launch: (_) async => false, online: false) {
-    instance = this;
-  }
-
-  static late App instance;
+        strava = strava ?? StravaService(settings, launch: (_) async => false, online: false);
 
   static Future<App> create() async {
     final settings = AppSettings();
@@ -114,7 +113,6 @@ class App {
     final strava = StravaService(settings, launch: (uri) => launchUrl(uri, mode: LaunchMode.externalApplication));
     final app = App._(settings, db, tracking, friends, tiles, AreaDownloader(tiles), pistes, diagnostics, weather, slopeStatus,
         ratings, health, strava, liftNotifier);
-    instance = app;
     // A recording that has just stopped goes to the health store as a workout.
     bool wasRecording = tracking.isRecording;
     tracking.addListener(() {
@@ -123,7 +121,7 @@ class App {
         unawaited(health.writeWorkouts(workoutsOf(tracking.todayAnalysis.sessions)));
       }
       // The day's runs, for the pace directions reckon with.
-      if (wasRecording && !now) unawaited(rememberPace());
+      if (wasRecording && !now) unawaited(rememberPace(app));
       // And its lift rides, for how fast each lift runs.
       if (wasRecording && !now) {
         unawaited(app.liftSpeeds

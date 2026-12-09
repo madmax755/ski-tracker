@@ -4,7 +4,7 @@ import '../../core/day_profile.dart';
 import '../../core/heart_rate.dart';
 import '../../core/heart_zones.dart';
 import '../../core/motion_classifier.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../settings/heart_max.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -69,8 +69,8 @@ class HeartRateCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final health = App.instance.health;
-    final settings = App.instance.settings;
+    final health = AppScope.of(context).health;
+    final settings = AppScope.of(context).settings;
     return ListenableBuilder(
       listenable: Listenable.merge([health, settings]),
       builder: (context, _) {
@@ -173,7 +173,7 @@ class HeartRateCard extends StatelessWidget {
                   const SizedBox(height: Space.sm + 2),
                   const Hairline(),
                   const SizedBox(height: Space.sm + 2),
-                  HeartZonesView(zones: zones, maxBpm: max, source: heartMaxLabel()!),
+                  HeartZonesView(zones: zones, maxBpm: max, source: heartMaxLabel(AppScope.of(context).settings)!),
                 ] else if (max == null) ...[
                   const SizedBox(height: Space.xs),
                   const _ZonesInvite(),

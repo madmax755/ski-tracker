@@ -14,12 +14,6 @@ import 'lift_alert_notifier.dart';
 import 'location_sources.dart';
 import 'recorder.dart';
 
-/// Messages the UI sends to the recording service.
-abstract class RecorderCommands {
-  static const stop = 'stop';
-  static const reloadSettings = 'reload';
-}
-
 const recorderStopButtonId = 'stop';
 const recorderNotificationTitle = 'Fall Line';
 
@@ -48,15 +42,16 @@ class RecorderTaskHandler extends TaskHandler {
     } catch (e) {
       // Without this the UI would only see a recording that never starts.
       _diagnostics?.log(DiagKind.error, 'The recording service failed to start: $e');
-      FlutterForegroundTask.sendDataToMain(
-          <String, Object?>{RecorderEvents.type: RecorderEvents.problem, 'msg': 'The recorder could not start: $e'});
+      FlutterForegroundTask.sendDataToMain(RecorderProblem('The recorder could not start: $e').toWire());
       if (_recorder?.isRunning != true) {
         // A service that stays up without a recorder would keep showing
         // "Recording" and stop the app from starting a working one. Stopped,
         // the recording stays open and the app restarts it when next opened.
         try {
           await FlutterForegroundTask.stopService();
-        } catch (_) {}
+        } catch (_) {
+          // Already stopping.
+        }
       }
       rethrow;
     }
@@ -93,7 +88,7 @@ class RecorderTaskHandler extends TaskHandler {
       db: db,
       settings: settings,
       source: androidServiceLocationSource,
-      emit: FlutterForegroundTask.sendDataToMain,
+      emit: (e) => FlutterForegroundTask.sendDataToMain(e.toWire()),
       supportDir: await getApplicationSupportDirectory(),
       pressureSource: platformPressureSource,
       diagnostics: diagnostics,
@@ -140,13 +135,15 @@ class RecorderTaskHandler extends TaskHandler {
 
   @override
   void onReceiveData(Object data) {
-    if (data == RecorderCommands.stop) {
-      unawaited(_stopForGood('STOP in the app'));
-    } else if (data == RecorderCommands.reloadSettings) {
-      unawaited(_recorder?.reloadSettings().then((_) {
-        final s = _recorder?.settings;
-        if (s != null) format.useMiles = s.useMiles;
-      }).catchError((Object _) {}));
+    switch (RecorderCommand.fromWire(data)) {
+      case RecorderCommand.stop:
+        unawaited(_stopForGood('STOP in the app'));
+      case RecorderCommand.reloadSettings:
+        unawaited(_recorder?.reloadSettings().then((_) {
+          final s = _recorder?.settings;
+          if (s != null) format.useMiles = s.useMiles;
+        }).catchError((Object _) {}));
+      case null:
     }
   }
 

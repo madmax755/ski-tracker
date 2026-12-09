@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
 import '../../data/database.dart';
-import '../../services/app.dart';
+import '../app_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -16,7 +16,7 @@ class RecentlyDeletedScreen extends StatefulWidget {
   State<RecentlyDeletedScreen> createState() => _RecentlyDeletedScreenState();
 }
 
-class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen> {
+class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen> with AppState<RecentlyDeletedScreen> {
   List<DeletedRow>? _rows;
   String? _error;
   int? _restoring;
@@ -29,7 +29,7 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen> {
 
   Future<void> _load() async {
     try {
-      final rows = await App.instance.db.listDeleted();
+      final rows = await app.db.listDeleted();
       if (mounted) setState(() => _rows = rows);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -49,7 +49,6 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen> {
   }
 
   Future<void> _restore(DeletedRow r) async {
-    final app = App.instance;
     final tracking = app.tracking;
     // Today's analysis is being built fix by fix; it cannot take old points
     // in the middle of that.
@@ -82,7 +81,7 @@ class _RecentlyDeletedScreenState extends State<RecentlyDeletedScreen> {
         destructive: true);
     if (!ok || !mounted) return;
     try {
-      await App.instance.db.forgetDeleted(r.id);
+      await app.db.forgetDeleted(r.id);
       await _load();
     } catch (e) {
       if (mounted) showSnack(context, 'Could not delete: $e');
