@@ -285,6 +285,213 @@ class _TimelinePainter extends CustomPainter {
   bool shouldRepaint(_TimelinePainter old) => false;
 }
 
+
+// ------------------------------------------------- second round: split bar
+const _q = Color(0xFFDDE3EA), _p = Color(0xFF98A4B1), _b = Color(0xFF56616E);
+
+Widget _bar(List<(int, Color)> parts, {double h = 10, double gap = 3}) => SizedBox(
+      height: h,
+      child: Row(children: [
+        for (int i = 0; i < parts.length; i++) ...[
+          if (i > 0) SizedBox(width: gap),
+          Expanded(
+            flex: math.max(parts[i].$1 ~/ 1000, 1),
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 4),
+              decoration: BoxDecoration(color: parts[i].$2, borderRadius: BorderRadius.circular(h / 2)),
+            ),
+          ),
+        ],
+      ]),
+    );
+
+Widget _big(String label, int ms, Color c) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          _dot(c),
+          const SizedBox(width: 6),
+          Text(label.toUpperCase(), style: AppType.label.copyWith(fontSize: 12, letterSpacing: 1)),
+        ]),
+        const SizedBox(height: 2),
+        Text(formatDuration(ms), style: AppType.readoutSm),
+      ],
+    );
+
+Widget _small(String label, int ms, Color c) => Row(mainAxisSize: MainAxisSize.min, children: [
+      _dot(c, 7),
+      const SizedBox(width: 6),
+      Text('$label ', style: const TextStyle(fontSize: 13, color: AppColors.textDim)),
+      Text(formatDuration(ms), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text)),
+    ]);
+
+/// D: the bar as it was, the stopped part in three shades of one grey, and
+/// its three kinds hung as a small tree under the Stopped figure.
+class _Tree extends StatelessWidget {
+  final _Day d;
+  const _Tree(this.d);
+
+  @override
+  Widget build(BuildContext context) {
+    Widget leaf(String label, int ms, Color c, {bool last = false}) => IntrinsicHeight(
+          child: Row(children: [
+            SizedBox(width: 14, child: CustomPaint(painter: _BranchPainter(last), child: const SizedBox.expand())),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: _small(label, ms, c)),
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _bar([(d.ski, AppColors.skiing), (d.lift, AppColors.lift), (d.queue, _q), (d.pause, _p), (d.brk, _b)]),
+      const SizedBox(height: 10),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: _big('Skiing', d.ski, AppColors.skiing)),
+        Expanded(child: _big('On lifts', d.lift, AppColors.lift)),
+        Expanded(
+          flex: 2,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _big('Stopped', d.stopped, _p),
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.only(left: 3),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                leaf('Queues', d.queue, _q),
+                leaf('Pauses', d.pause, _p),
+                leaf('Breaks', d.brk, _b, last: true),
+              ]),
+            ),
+          ]),
+        ),
+      ]),
+    ]);
+  }
+}
+
+class _BranchPainter extends CustomPainter {
+  final bool last;
+  _BranchPainter(this.last);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = AppColors.hairline
+      ..strokeWidth = 1.5
+      ..style = PaintingStyle.stroke;
+    final mid = size.height / 2;
+    canvas.drawLine(const Offset(1, 0), Offset(1, last ? mid : size.height), p);
+    canvas.drawLine(Offset(1, mid), Offset(size.width - 4, mid), p);
+  }
+
+  @override
+  bool shouldRepaint(_BranchPainter old) => false;
+}
+
+/// E: the three-part bar, and the stopped part opened out underneath into a
+/// bar of its own.
+class _Zoom extends StatelessWidget {
+  final _Day d;
+  const _Zoom(this.d);
+
+  @override
+  Widget build(BuildContext context) {
+    final from = (d.ski + d.lift) / d.total;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: _big('Skiing', d.ski, AppColors.skiing)),
+        Expanded(child: _big('On lifts', d.lift, AppColors.lift)),
+        Expanded(child: _big('Stopped', d.stopped, _p)),
+      ]),
+      const SizedBox(height: 10),
+      _bar([(d.ski, AppColors.skiing), (d.lift, AppColors.lift), (d.stopped, _p)]),
+      SizedBox(height: 20, child: CustomPaint(painter: _FunnelPainter(from))),
+      Container(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 11),
+        decoration: BoxDecoration(
+          color: _p.withValues(alpha: 0.13),
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _bar([(d.queue, _q), (d.pause, _p), (d.brk, _b)], h: 7, gap: 2),
+          const SizedBox(height: 9),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            _small('Queues', d.queue, _q),
+            _small('Pauses', d.pause, _p),
+            _small('Breaks', d.brk, _b),
+          ]),
+        ]),
+      ),
+    ]);
+  }
+}
+
+class _FunnelPainter extends CustomPainter {
+  final double from;
+  _FunnelPainter(this.from);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final x = size.width * from + 3;
+    final path = Path()
+      ..moveTo(x, 2)
+      ..lineTo(size.width, 2)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = _p.withValues(alpha: 0.13));
+  }
+
+  @override
+  bool shouldRepaint(_FunnelPainter old) => false;
+}
+
+/// F: one bar; the stopped part sits in a bracket that names it, and its
+/// kinds are written along the bracket.
+class _Bracket extends StatelessWidget {
+  final _Day d;
+  const _Bracket(this.d);
+
+  @override
+  Widget build(BuildContext context) {
+    final go = d.ski + d.lift;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _bar([(d.ski, AppColors.skiing), (d.lift, AppColors.lift), (d.queue, _q), (d.pause, _p), (d.brk, _b)]),
+      const SizedBox(height: 4),
+      Row(children: [
+        Spacer(flex: go ~/ 1000),
+        Expanded(
+          flex: d.stopped ~/ 1000,
+          child: Container(
+            height: 7,
+            decoration: const BoxDecoration(
+              border: Border(
+                left: BorderSide(color: _b, width: 1.5),
+                right: BorderSide(color: _b, width: 1.5),
+                bottom: BorderSide(color: _b, width: 1.5),
+              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(4)),
+            ),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 8),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: _big('Skiing', d.ski, AppColors.skiing)),
+        Expanded(child: _big('On lifts', d.lift, AppColors.lift)),
+        Expanded(child: _big('Stopped', d.stopped, _p)),
+      ]),
+      const SizedBox(height: 10),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          border: Border.all(color: AppColors.hairline),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          _small('Queues', d.queue, _q),
+          _small('Pauses', d.pause, _p),
+          _small('Breaks', d.brk, _b),
+        ]),
+      ),
+    ]);
+  }
+}
+
 // ---------------------------------------------------------------- the sheet
 Widget _sheet(String title, String note, Widget Function(_Day) build) => Scaffold(
       body: SafeArea(
@@ -310,6 +517,9 @@ void main() {
     ('a_rows', 'A · Rows', 'One line per kind; what the stopped time was sits under it.', _Rows.new),
     ('b_ring', 'B · Ring', 'The whole day as a ring, five kinds beside it.', _Ring.new),
     ('c_timeline', 'C · Timeline', 'The day as it happened, totals underneath.', _Timeline.new),
+    ('d_tree', 'D · Tree', 'The bar as now; stopped in greys, its kinds hung under it.', _Tree.new),
+    ('e_zoom', 'E · Opened out', 'The stopped part opens into a bar of its own.', _Zoom.new),
+    ('f_bracket', 'F · Bracket', 'One bar; a bracket gathers the stopped part.', _Bracket.new),
   ];
   for (final (file, title, note, build) in options) {
     testWidgets('time split option $file', (tester) async {
