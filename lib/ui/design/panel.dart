@@ -93,9 +93,6 @@ class GlassPanel extends StatelessWidget {
 ///
 /// [tint] gives it a translucent coloured fill and edge (status cards).
 /// [floating] gives it a drop shadow, for a card over a map.
-/// [SurfaceCard.flat] has no fill and no edge: the quietest tier, for
-/// supporting content laid straight on the background between [Hairline]s,
-/// under a screen's panel and cards. It keeps the ink, focus and semantics.
 class SurfaceCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -104,7 +101,6 @@ class SurfaceCard extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final bool floating;
-  final bool _flat;
 
   /// Read by screen readers instead of the content when [onTap] is set.
   final String? semanticLabel;
@@ -119,19 +115,7 @@ class SurfaceCard extends StatelessWidget {
     this.onLongPress,
     this.floating = false,
     this.semanticLabel,
-  }) : _flat = false;
-
-  const SurfaceCard.flat({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.md),
-    this.radius = Radii.md,
-    this.onTap,
-    this.onLongPress,
-    this.semanticLabel,
-  })  : tint = null,
-        floating = false,
-        _flat = true;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -140,19 +124,16 @@ class SurfaceCard extends StatelessWidget {
       duration: Motion.of(context),
       curve: Motion.standard,
       clipBehavior: Clip.antiAlias,
-      decoration: _flat
-          ? BoxDecoration(borderRadius: BorderRadius.circular(radius))
-          : BoxDecoration(
-              color: tint == null ? AppColors.surface : Color.alphaBlend(AppColors.tintFill(tint), AppColors.background),
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(
-                  color: tint == null ? AppColors.hairline : AppColors.tintEdge(tint), width: tint == null ? 1 : 1.2),
-              boxShadow: floating ? Glow.overlay : Glow.none,
-            ),
+      decoration: BoxDecoration(
+        color: tint == null ? AppColors.surface : Color.alphaBlend(AppColors.tintFill(tint), AppColors.background),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: tint == null ? AppColors.hairline : AppColors.tintEdge(tint), width: tint == null ? 1 : 1.2),
+        boxShadow: floating ? Glow.overlay : Glow.none,
+      ),
       child: _Tappable(
         onTap: onTap,
         onLongPress: onLongPress,
-        radius: _flat ? radius : radius - 1,
+        radius: radius - 1,
         semanticLabel: semanticLabel,
         child: Padding(padding: padding, child: child),
       ),

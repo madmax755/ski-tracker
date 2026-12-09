@@ -305,11 +305,7 @@ class StatStrip extends StatelessWidget {
   final bool framed;
   final Color? tint;
 
-  /// Left and right inset of an unframed strip, to line it up with the
-  /// content of flat sections around it.
-  final double inset;
-
-  const StatStrip({super.key, required this.stats, this.flex, this.framed = true, this.tint, this.inset = 0});
+  const StatStrip({super.key, required this.stats, this.flex, this.framed = true, this.tint});
 
   @override
   Widget build(BuildContext context) {
@@ -332,9 +328,7 @@ class StatStrip extends StatelessWidget {
       ),
     );
     // One label size along the strip.
-    if (!framed) {
-      return Padding(padding: EdgeInsets.symmetric(horizontal: inset), child: SameLabelSize(child: row));
-    }
+    if (!framed) return SameLabelSize(child: row);
     return SurfaceCard(tint: tint, padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), child: SameLabelSize(child: row));
   }
 }
