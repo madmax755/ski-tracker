@@ -18,8 +18,6 @@ import 'slope_status_service.dart';
 /// another isolate for a real ski area, so the screen never waits for it.
 /// Listen to hear when it is ready.
 class SkiRoutes extends ChangeNotifier {
-  static final SkiRoutes instance = SkiRoutes();
-
   /// Up to this many ways the graph is built at once (a few milliseconds).
   static const int buildNowUpTo = 150;
 

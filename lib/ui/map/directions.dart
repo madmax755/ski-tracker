@@ -39,7 +39,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   DirectionsController(this.app, {Stream<RawFix> Function()? positions, DateTime Function()? clock})
       : clock = clock ?? DateTime.now {
     _guide = GuidePosition(source: positions, clock: () => this.clock());
-    SkiRoutes.instance.addListener(_onGraph);
+    app.routes.addListener(_onGraph);
     choice = app.settings.routeEasy ? RouteChoice.easiest : RouteChoice.fastest;
     avoidBlack = app.settings.routeAvoidBlack;
     app.settings.addListener(_onSettings);
@@ -549,9 +549,9 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   RouteWays _ways(Destination d, ({double lat, double lon})? from) {
-    final graph = SkiRoutes.instance.graphFor(app.pistes.index);
+    final graph = app.routes.graphFor(app.pistes.index);
     if (from == null || graph == null) return const RouteWays(null, null, false);
-    return SkiRoutes.instance.ways(graph,
+    return app.routes.ways(graph,
         fromLat: from.lat,
         fromLon: from.lon,
         toLat: d.lat,
@@ -584,9 +584,9 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
     final index = app.pistes.index;
     if (index == null || index.isEmpty) return RouteProblem.noMap;
     if (groundDistanceM(from.lat, from.lon, to.lat, to.lon) <= arrivedM) return RouteProblem.here;
-    if (SkiRoutes.instance.unreadable(index)) return RouteProblem.unreadable;
-    if (SkiRoutes.instance.graphFor(index) == null) {
-      return SkiRoutes.instance.unreadable(index) ? RouteProblem.unreadable : RouteProblem.building;
+    if (app.routes.unreadable(index)) return RouteProblem.unreadable;
+    if (app.routes.graphFor(index) == null) {
+      return app.routes.unreadable(index) ? RouteProblem.unreadable : RouteProblem.building;
     }
     return null;
   }
@@ -843,7 +843,7 @@ class DirectionsController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    SkiRoutes.instance.removeListener(_onGraph);
+    app.routes.removeListener(_onGraph);
     app.tracking.removeListener(_onTracking);
     app.tracking.beforeStart.remove(_guide.pause);
     app.settings.removeListener(_onSettings);

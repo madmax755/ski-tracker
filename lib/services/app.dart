@@ -48,6 +48,9 @@ class App {
   late final LiftSpeedLearner liftSpeeds =
       LiftSpeedLearner(stored: settings.liftSpeeds, save: settings.setLiftSpeeds);
 
+  /// The app's one router: its graph of the piste map and the ways found on it.
+  final SkiRoutes routes = SkiRoutes();
+
   /// Bumped when stored days change outside History (a deletion undone,
   /// something restored), so History reads its list again.
   final ValueNotifier<int> historyChanged = ValueNotifier(0);

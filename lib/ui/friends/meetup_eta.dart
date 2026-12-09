@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/friends/models.dart';
 import '../../core/ski_route.dart';
 import '../../services/app.dart';
-import '../../services/ski_router.dart';
 import '../theme.dart';
 import 'distance.dart';
 import 'friend_view.dart';
@@ -130,10 +129,10 @@ String _capital(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring
 /// it is [me], an ordinary skier's for a friend.
 MeetupEta? meetupEta(App app, MeetPoint meetup,
     {required double lat, required double lon, bool onLift = false, bool me = true, DateTime? now}) {
-  final graph = SkiRoutes.instance.graphFor(app.pistes.index);
+  final graph = app.routes.graphFor(app.pistes.index);
   if (graph == null) return null;
   final at = now ?? DateTime.now();
-  final ways = SkiRoutes.instance.waysFor(graph,
+  final ways = app.routes.waysFor(graph,
       app: app, fromLat: lat, fromLon: lon, toLat: meetup.lat, toLon: meetup.lon, onLift: onLift, me: me, at: now);
   final route = ways.chosen(easy: app.settings.routeEasy)?.route;
   if (route == null) return null;

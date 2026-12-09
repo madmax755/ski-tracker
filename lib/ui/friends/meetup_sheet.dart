@@ -64,7 +64,7 @@ Future<void> showMeetupSheet(BuildContext context, {required MyPosition? Functio
     context,
     title: first.label ?? 'Meet-up point',
     builder: (_) => ListenableBuilder(
-      listenable: Listenable.merge([app.friends, app.tracking, app.slopeStatus, SkiRoutes.instance]),
+      listenable: Listenable.merge([app.friends, app.tracking, app.slopeStatus, app.routes]),
       builder: (context, _) {
         final m = app.friends.engine.meetup;
         if (m == null) return const Text('The meet-up point has been cleared.', style: AppType.caption);

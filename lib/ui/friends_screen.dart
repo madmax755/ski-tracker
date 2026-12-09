@@ -254,7 +254,7 @@ class _FriendsScreenState extends State<FriendsScreen> with AppState<FriendsScre
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([app.friends, app.settings, app.tracking, app.pistes, app.slopeStatus, SkiRoutes.instance]),
+      listenable: Listenable.merge([app.friends, app.settings, app.tracking, app.pistes, app.slopeStatus, app.routes]),
       builder: (context, _) {
         final creds = app.friends.engine.credentials;
         return SafeArea(
