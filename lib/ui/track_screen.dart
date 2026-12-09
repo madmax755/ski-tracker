@@ -1197,7 +1197,11 @@ class _Today extends StatelessWidget {
             ),
           )
         else ...[
+          // Under the live panel and the cards about now, the day's totals are
+          // the quietest tier: straight on the background, between rules.
           StatStrip(
+            framed: false,
+            inset: Space.xs,
             flex: const [5, 7, 7],
             stats: [
               InlineStat.number(
@@ -1212,10 +1216,11 @@ class _Today extends StatelessWidget {
               InlineStat.number(label: 'Top speed', number: s.topSpeed, format: formatSpeed, unit: speedUnit, size: StatSize.hero),
             ],
           ),
-          const SizedBox(height: Space.sm),
+          const SizedBox(height: Space.md),
+          const Hairline(),
           // The day on a clock and where the time went; opens the day in full.
-          SurfaceCard(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          SurfaceCard.flat(
+            padding: const EdgeInsets.fromLTRB(Space.xs, Space.md, Space.xs, Space.md + 2),
             onTap: onOpen,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1234,8 +1239,11 @@ class _Today extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: Space.sm),
+          const Hairline(),
+          const SizedBox(height: Space.md),
           StatStrip(
+            framed: false,
+            inset: Space.xs,
             stats: [
               InlineStat.number(
                   label: 'Distance', number: s.skiDistanceM, format: formatDistance, unit: distanceUnit, size: StatSize.compact),

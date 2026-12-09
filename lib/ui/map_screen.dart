@@ -638,7 +638,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
       coordinates: points,
       // Friend labels sit above their dots: leave them room, and keep clear
       // of the legend (taller when open).
-      padding: EdgeInsets.fromLTRB(70, top + 130, 70, MapPrefs.instance.legendOpen ? 230 : 120),
+      padding: EdgeInsets.fromLTRB(70, top + 130, 70, MapPrefs.instance.legendOpen ? 230 : 92),
       maxZoom: 16,
     ));
   }
@@ -764,6 +764,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
               initialCenter: _me,
               // The directions panel takes the legend's corner.
               showLegend: !panel,
+              offlineShownByHost: _groupState == MapGroupState.offline,
               live: recording,
               rememberCamera: true,
               highlight: selected,
