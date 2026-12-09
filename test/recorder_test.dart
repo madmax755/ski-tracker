@@ -123,13 +123,13 @@ class CountingApi implements FriendsApi {
 /// A recorder "in another isolate": the UI only gets its events, and only
 /// while [delivering] (a destroyed activity receives nothing).
 class FakeServiceLink extends RecorderLink {
-  final Recorder Function(void Function(Map<String, Object?>) emit) build;
+  final Recorder Function(void Function(RecorderEvent) emit) build;
   Recorder? recorder;
   bool delivering = true;
 
   FakeServiceLink(this.build);
 
-  void _emit(Map<String, Object?> e) {
+  void _emit(RecorderEvent e) {
     if (delivering) onEvent?.call(e);
   }
 
@@ -183,7 +183,7 @@ void main() {
         accuracy: accuracy,
       );
 
-  Recorder recorder(void Function(Map<String, Object?>) emit) => Recorder(
+  Recorder recorder(void Function(RecorderEvent) emit) => Recorder(
         db: db,
         settings: settings,
         source: () => gps.stream,
@@ -225,7 +225,7 @@ void main() {
 
   group('Recorder', () {
     test('stores usable fixes as they arrive and rejects bad ones', () async {
-      final events = <Map<String, Object?>>[];
+      final events = <RecorderEvent>[];
       final r = recorder(events.add);
       await r.start();
       await feed([
@@ -238,12 +238,12 @@ void main() {
       ]);
       final sid = r.sessionId!;
       expect(db.points[sid]!.map((p) => p.t), [t0, t0 + 1000, t0 + 3000]);
-      final fixes = events.where((e) => e['e'] == RecorderEvents.fix).toList();
-      expect(fixes.where((e) => e['stored'] == true).map((e) => e['n']), [1, 2, 3]);
-      expect(fixes.where((e) => e['stored'] == false), hasLength(3));
+      final fixes = events.whereType<FixReceived>().toList();
+      expect(fixes.where((e) => e.stored).map((e) => e.count), [1, 2, 3]);
+      expect(fixes.where((e) => !e.stored), hasLength(3));
       await r.stop();
       expect(db.ended[sid], isNotNull);
-      expect(events.last['e'], RecorderEvents.stopped);
+      expect(events.last, isA<RecordingStopped>());
     });
 
     test('a recorder torn down by the system leaves the session open and the next one continues it', () async {
@@ -254,13 +254,13 @@ void main() {
       await r.stop(endSession: false);
       expect(db.ended[sid], isNull);
 
-      final events = <Map<String, Object?>>[];
+      final events = <RecorderEvent>[];
       r = recorder(events.add);
       await r.start();
       expect(r.sessionId, sid);
       await feed([fix(5), fix(10), fix(11)]); // fix(5) is older than what is stored
       expect(db.points[sid], hasLength(12));
-      expect(events.where((e) => e['stored'] == true).map((e) => e['n']), [11, 12]);
+      expect(events.whereType<FixReceived>().where((e) => e.stored).map((e) => e.count), [11, 12]);
       expect(db.ended, hasLength(1));
       await r.stop();
     });
@@ -286,7 +286,7 @@ void main() {
 
     test('the latest pressure goes into every stored fix, its event and the database', () async {
       pressureSource = () => baro.stream;
-      final events = <Map<String, Object?>>[];
+      final events = <RecorderEvent>[];
       final r = recorder(events.add);
       await r.start();
       await feed([fix(0)]); // no reading yet
@@ -297,9 +297,8 @@ void main() {
       await feed([fix(2), fix(3, accuracy: 90)]);
       final sid = r.sessionId!;
       expect(db.points[sid]!.map((p) => p.pressure), [-1, 742.5, 742.1]);
-      final fixes = events.where((e) => e['e'] == RecorderEvents.fix).toList();
-      expect(fixes.map((e) => e['prs']), [-1, 742.5, 742.1, 742.1]);
-      expect(RecorderEvents.pointOf(fixes[1]).pressure, 742.5);
+      final fixes = events.whereType<FixReceived>().toList();
+      expect(fixes.map((e) => e.point.pressure), [-1, 742.5, 742.1, 742.1]);
       expect(db.logged(DiagKind.barometer).single, 'Barometer working, first reading 742.5 hPa');
       await r.stop();
       expect(baro.hasListener, isFalse);
@@ -307,8 +306,31 @@ void main() {
     });
 
     test('an event from a recorder that sends no pressure still reads', () {
-      final e = RecorderEvents.fixEvent(const TrackPoint(t: 1, lat: 2, lon: 3, alt: 4), stored: true, count: 1)..remove('prs');
-      expect(RecorderEvents.pointOf(e).pressure, -1);
+      const sent = FixReceived(TrackPoint(t: 1, lat: 2, lon: 3, alt: 4), stored: true, count: 1);
+      final read = RecorderEvent.fromWire(sent.toWire()..remove('prs')) as FixReceived;
+      expect(read.point.pressure, -1);
+    });
+
+    test('every event crosses to the UI isolate as plain data and reads back the same', () {
+      final events = [
+        const FixReceived(TrackPoint(t: 1, lat: 2, lon: 3, alt: 4, speed: 5, pressure: 742.5), stored: true, count: 7),
+        const RecordingStarted(12),
+        const RecordingStopped(),
+        const RecorderProblem('No GPS'),
+        ShareStatus(pending: 3, memberGone: true, sharedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000)),
+        const ShareStatus(pending: 0, memberGone: false, sharedAt: null),
+      ];
+      for (final e in events) {
+        final read = RecorderEvent.fromWire(e.toWire());
+        expect(read.runtimeType, e.runtimeType);
+        expect(read!.toWire(), e.toWire());
+      }
+      expect(RecorderEvent.fromWire('stop'), isNull);
+      expect(RecorderEvent.fromWire({'e': 'something later'}), isNull);
+      for (final c in RecorderCommand.values) {
+        expect(RecorderCommand.fromWire(c.wire), c);
+      }
+      expect(RecorderCommand.fromWire({'e': 'fix'}), isNull);
     });
 
     test('a phone without a barometer records exactly as before', () async {
@@ -534,7 +556,7 @@ void main() {
     });
 
     test('a storage failure is logged and reported, and later fixes are still stored', () async {
-      final events = <Map<String, Object?>>[];
+      final events = <RecorderEvent>[];
       final r = recorder(events.add);
       await r.start();
       db.failInserts = true;
@@ -543,7 +565,7 @@ void main() {
       await feed([fix(2)]);
       expect(db.points[r.sessionId!]!.map((p) => p.t), [t0 + 2000]);
       expect(db.logged(DiagKind.dbError).single, contains('disk full'));
-      expect(events.where((e) => e['e'] == RecorderEvents.problem).last['msg'], contains('2 points could not be saved'));
+      expect(events.whereType<RecorderProblem>().last.message, contains('2 points could not be saved'));
       await r.stop();
       expect(db.logged(DiagKind.recStop).single, contains('2 POINTS COULD NOT BE SAVED'));
     });
@@ -760,7 +782,7 @@ void main() {
           File('${dir.path}/piste_regions/r1.json').writeAsStringSync('not json');
         }
         liftLines = readers[i];
-        final events = <Map<String, Object?>>[];
+        final events = <RecorderEvent>[];
         final r = recorder(events.add);
         await r.start();
         await Future<void>.delayed(const Duration(milliseconds: 150));

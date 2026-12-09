@@ -13,11 +13,11 @@ import 'lift_alert_notifier.dart';
 import 'location_sources.dart';
 import 'recorder.dart';
 
-typedef RecorderEventHandler = void Function(Map<Object?, Object?> event);
+typedef RecorderEventHandler = void Function(RecorderEvent event);
 
 /// How the UI reaches the [Recorder], wherever it runs.
 abstract class RecorderLink {
-  /// Receives every [RecorderEvents] map.
+  /// Receives everything the recorder reports.
   RecorderEventHandler? onEvent;
 
   Future<bool> isRunning();
@@ -65,12 +65,13 @@ class AndroidServiceLink extends RecorderLink {
   }
 
   void _onData(Object data) {
-    if (data is! Map) return;
-    if (data[RecorderEvents.type] == RecorderEvents.stopped) {
+    final event = RecorderEvent.fromWire(data);
+    if (event == null) return;
+    if (event is RecordingStopped) {
       final c = _stopped;
       if (c != null && !c.isCompleted) c.complete();
     }
-    onEvent?.call(data);
+    onEvent?.call(event);
   }
 
   @override
@@ -114,7 +115,7 @@ class AndroidServiceLink extends RecorderLink {
     final stopped = _stopped = Completer<void>();
     // Ask the recorder to close the session itself (and send the last
     // position); it then stops its own service.
-    FlutterForegroundTask.sendDataToTask(RecorderCommands.stop);
+    FlutterForegroundTask.sendDataToTask(RecorderCommand.stop.wire);
     try {
       await stopped.future.timeout(const Duration(seconds: 6));
     } on TimeoutException {
@@ -129,7 +130,7 @@ class AndroidServiceLink extends RecorderLink {
   @override
   Future<void> settingsChanged() async {
     if (await FlutterForegroundTask.isRunningService) {
-      FlutterForegroundTask.sendDataToTask(RecorderCommands.reloadSettings);
+      FlutterForegroundTask.sendDataToTask(RecorderCommand.reloadSettings.wire);
     }
   }
 }

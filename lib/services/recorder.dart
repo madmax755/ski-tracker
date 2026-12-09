@@ -20,6 +20,9 @@ import '../data/settings.dart';
 import 'barometer.dart';
 import 'diagnostics.dart';
 import 'piste_service.dart';
+import 'recorder_event.dart';
+
+export 'recorder_event.dart';
 
 /// A location as delivered by the platform, before any filtering.
 class RawFix {
@@ -60,52 +63,6 @@ String gpsProblemText(Object error) {
 /// Starts the platform location stream. Called again after an error.
 typedef LocationSource = Stream<RawFix> Function();
 
-/// Events a [Recorder] reports to the UI. Plain maps, because on Android they
-/// cross from the recording service's isolate to the UI isolate.
-abstract class RecorderEvents {
-  static const type = 'e';
-
-  /// A fix arrived. `stored` says whether it was good enough to keep.
-  static const fix = 'fix';
-
-  /// Recording state: `session` id.
-  static const started = 'started';
-  static const stopped = 'stopped';
-
-  /// GPS trouble: `msg` (null when it has cleared).
-  static const problem = 'problem';
-
-  /// Friend sharing status: `pending`, `memberGone`, `sharedAt`.
-  static const share = 'share';
-
-  /// [count] is the number of points stored in the recording so far, so the
-  /// receiver can tell when it has missed some and must read the database.
-  static Map<String, Object?> fixEvent(TrackPoint pt, {required bool stored, required int count}) => {
-        'n': count,
-        type: fix,
-        't': pt.t,
-        'lat': pt.lat,
-        'lon': pt.lon,
-        'alt': pt.alt,
-        'spd': pt.speed,
-        'acc': pt.accuracy,
-        'hdg': pt.heading,
-        'prs': pt.pressure,
-        'stored': stored,
-      };
-
-  static TrackPoint pointOf(Map<Object?, Object?> e) => TrackPoint(
-        t: (e['t'] as num).toInt(),
-        lat: (e['lat'] as num).toDouble(),
-        lon: (e['lon'] as num).toDouble(),
-        alt: (e['alt'] as num).toDouble(),
-        speed: (e['spd'] as num).toDouble(),
-        accuracy: (e['acc'] as num).toDouble(),
-        heading: (e['hdg'] as num).toDouble(),
-        pressure: (e['prs'] as num?)?.toDouble() ?? -1,
-      );
-}
-
 /// Owns the GPS stream of a recording: filters fixes, writes each one to
 /// SQLite immediately, keeps the recording classified and shares the position
 /// with the friend group.
@@ -117,7 +74,7 @@ class Recorder {
   final AppDatabase db;
   final AppSettings settings;
   final LocationSource source;
-  final void Function(Map<String, Object?> event) emit;
+  final void Function(RecorderEvent event) emit;
 
   /// Directory for the friend-sharing queue file.
   final Directory supportDir;
@@ -256,7 +213,7 @@ class Recorder {
     _startedAt = _lastStatusAt = DateTime.now();
     _startBarometer();
     _subscribe();
-    emit({RecorderEvents.type: RecorderEvents.started, 'session': sid});
+    emit(RecordingStarted(sid));
     // Beside the recording, never before it: reading the map takes a moment.
     unawaited(_useLiftLines(sid));
   }
@@ -354,7 +311,7 @@ class Recorder {
     _sub = source().listen(
       _onFix,
       onError: (Object e) {
-        emit({RecorderEvents.type: RecorderEvents.problem, 'msg': gpsProblemText(e)});
+        emit(RecorderProblem(gpsProblemText(e)));
         _log(DiagKind.gpsError, 'Location stream failed: $e', atMostEvery: const Duration(minutes: 5));
         _scheduleRestart();
       },
@@ -419,7 +376,7 @@ class Recorder {
           r.outOfOrder++;
         }
       });
-      emit(RecorderEvents.fixEvent(pt, stored: false, count: _stored));
+      emit(FixReceived(pt, stored: false, count: _stored));
       return;
     }
     _lastStoredT = pt.t;
@@ -428,7 +385,7 @@ class Recorder {
       // Persist first, without waiting: sqflite queues the write natively.
       db.insertPoint(sid, pt).catchError((Object e) {
         dbErrors++;
-        emit({RecorderEvents.type: RecorderEvents.problem, 'msg': 'Storage problem: $dbErrors points could not be saved'});
+        emit(RecorderProblem('Storage problem: $dbErrors points could not be saved'));
         _log(DiagKind.dbError, 'A point could not be saved ($dbErrors so far): $e',
             atMostEvery: const Duration(minutes: 2));
       });
@@ -441,7 +398,7 @@ class Recorder {
       // Bookkeeping for the diagnostics log only: never worth a fix.
     }
     analyzer.add(pt);
-    emit(RecorderEvents.fixEvent(pt, stored: true, count: _stored));
+    emit(FixReceived(pt, stored: true, count: _stored));
 
     final engine = _sharer;
     if (engine != null && engine.shareDue) {
@@ -625,12 +582,8 @@ class Recorder {
     final status = '${engine.pendingCount}|${engine.membershipLost}|${engine.lastSharedAt?.millisecondsSinceEpoch}';
     if (status == _lastShareStatus) return;
     _lastShareStatus = status;
-    emit({
-      RecorderEvents.type: RecorderEvents.share,
-      'pending': engine.pendingCount,
-      'memberGone': engine.membershipLost,
-      'sharedAt': engine.lastSharedAt?.millisecondsSinceEpoch,
-    });
+    emit(ShareStatus(
+        pending: engine.pendingCount, memberGone: engine.membershipLost, sharedAt: engine.lastSharedAt));
   }
 
   /// End the recording: stop GPS, close the session, send what is still queued.
@@ -675,7 +628,7 @@ class Recorder {
       } catch (_) {}
       engine.dispose();
     }
-    emit({RecorderEvents.type: RecorderEvents.stopped});
+    emit(const RecordingStopped());
   }
 }
 
