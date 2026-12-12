@@ -215,6 +215,10 @@ void main() {
     // What the speeds would be without the energy bound.
     const unbounded = MotionClassifier(ClassifierConfig(speedGainSlackM: 1e9));
 
+    /// The schuss of [run] along its slope: 24 m/s over the map, falling 90 m
+    /// in 290.
+    const schuss = 25.13;
+
     /// A run with an honest 86 km/h schuss in it and a stop half-way down,
     /// recorded as an imported GPX has it: no receiver speed, no accuracy.
     ({List<TrackPoint> points, int stopFrom, int stopTo}) run(int seed) {
@@ -245,7 +249,7 @@ void main() {
           pts[i] = TrackPoint(t: pts[i].t, lat: away.lat, lon: away.lon, alt: pts[i].alt);
         }
         final honest = classifier.analyze(r.points).stats.topSpeed;
-        expect(honest, closeTo(24, 1.5), reason: 'seed $seed');
+        expect(honest, closeTo(schuss, 1.5), reason: 'seed $seed');
         expect(unbounded.analyze(pts).stats.topSpeed, greaterThan(40), reason: 'seed $seed');
 
         final a = classifier.analyze(pts);
@@ -264,7 +268,7 @@ void main() {
       for (final seed in seeds) {
         final r = run(seed);
         final a = classifier.analyze(r.points), b = unbounded.analyze(r.points);
-        expect(a.stats.topSpeed, closeTo(24, 1.5), reason: 'seed $seed');
+        expect(a.stats.topSpeed, closeTo(schuss, 1.5), reason: 'seed $seed');
         expect(a.stats.topSpeed, b.stats.topSpeed, reason: 'seed $seed');
         for (final s in a.runs) {
           expect(s.maxSpeed, b.segments[a.segments.indexOf(s)].maxSpeed);
@@ -292,6 +296,8 @@ void main() {
             ),
         ];
         final a = classifier.analyze(pts);
+        // Nor can the slope be read from such altitudes: the speed is the
+        // one over the map.
         expect(a.stats.topSpeed, closeTo(24, 1.5), reason: 'seed $seed');
         expect(a.stats.topSpeed, unbounded.analyze(pts).stats.topSpeed, reason: 'seed $seed');
       }

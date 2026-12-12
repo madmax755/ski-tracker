@@ -26,7 +26,8 @@ void main() {
         expect(s.runCount, truth.runCount, reason: reason);
         expect(s.verticalDescentM, closeTo(truth.verticalDescentM, truth.verticalDescentM * 0.05), reason: reason);
         expect(s.liftVerticalM, closeTo(truth.liftVerticalM, truth.liftVerticalM * 0.05), reason: reason);
-        // True top speed is the 24 m/s schuss; noise spikes of 40+ m/s must not leak through.
+        // True top speed is the schuss, 24 m/s over the map and 25 down its slope; noise spikes of 40+ m/s must
+        // not leak through.
         expect(s.topSpeed, closeTo(truth.topSpeed, 1.5), reason: reason);
         expect(s.skiDistanceM, closeTo(truth.skiDistanceM, truth.skiDistanceM * 0.08), reason: reason);
         expect(s.maxAltitudeM, closeTo(truth.maxAltitudeM, 15), reason: reason);
@@ -47,7 +48,7 @@ void main() {
         final day = SyntheticDayGenerator.fullDay(seed: seed);
         final s = classifier.analyze(day.points).stats;
         final vertErr = (s.verticalDescentM - day.truth.verticalDescentM).abs() / day.truth.verticalDescentM;
-        if (s.runCount != 4 || s.liftCount != 4 || vertErr > 0.05 || (s.topSpeed - 24).abs() > 1.5) {
+        if (s.runCount != 4 || s.liftCount != 4 || vertErr > 0.05 || (s.topSpeed - day.truth.topSpeed).abs() > 1.5) {
           wrong.add('seed $seed: runs ${s.runCount}, lifts ${s.liftCount}, '
               'vertical ${s.verticalDescentM.round()}, top ${s.topSpeed.toStringAsFixed(1)}');
         }
@@ -74,7 +75,7 @@ void main() {
       expect(runs[1].movingMs, lessThan(12 * 60 * 1000));
       // The beginner-pace run is the slowest, the last run the fastest.
       expect(runs[2].maxSpeed, lessThan(12));
-      expect(runs[3].maxSpeed, closeTo(24, 1.5));
+      expect(runs[3].maxSpeed, closeTo(day.truth.topSpeed, 1.5));
       expect(runs[2].avgSpeed, closeTo(7, 1.5));
       // Segments are ordered, contiguous and never overlap.
       for (int i = 1; i < a.segments.length; i++) {
@@ -91,7 +92,8 @@ void main() {
       expect(s.runCount, 4);
       expect(s.liftCount, 4);
       expect(s.verticalDescentM, closeTo(day.truth.verticalDescentM, day.truth.verticalDescentM * 0.03));
-      expect(s.topSpeed, closeTo(24, 0.5));
+      // 24 m/s over the map, down a slope of 0.3.
+      expect(s.topSpeed, closeTo(25.06, 0.1));
       expect(s.skiDistanceM, closeTo(day.truth.skiDistanceM, day.truth.skiDistanceM * 0.04));
     });
 

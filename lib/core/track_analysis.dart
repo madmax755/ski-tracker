@@ -138,6 +138,20 @@ class ClassifierConfig {
   final int speedGainMaxMs;
   final double speedGainSlackM;
 
+  /// A speed reading may stand this far (m/s) above both readings beside
+  /// it: a skier gains and loses that much within a second, so the single
+  /// fastest second of a run is not a wild reading. Further above either of
+  /// them it is, and the higher of the two stands in for it.
+  final double speedPeakSlack;
+
+  /// Speed is measured along the slope: the receiver's is the speed over the
+  /// map, and the fall of the ground under the fixes around is added to it.
+  /// The slope is not believed to be steeper than this (rise over run), and
+  /// is only taken where those fixes cover [slopeMinDistanceM] of ground;
+  /// half of that or less, and the speed stays the one over the map.
+  final double slopeMaxGradient;
+  final double slopeMinDistanceM;
+
   const ClassifierConfig({
     this.maxAccuracyM = 40,
     this.maxPlausibleSpeed = 70,
@@ -187,6 +201,9 @@ class ClassifierConfig {
     this.speedGainMinMs = 10000,
     this.speedGainMaxMs = 30000,
     this.speedGainSlackM = 10,
+    this.speedPeakSlack = 1.5,
+    this.slopeMaxGradient = 0.84,
+    this.slopeMinDistanceM = 40,
   });
 }
 

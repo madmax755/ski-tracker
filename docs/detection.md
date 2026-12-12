@@ -35,7 +35,16 @@ gives the same result as the full pass, with and without lift lines.
    a 30 s window: lunch, waiting, lift queue) count as idle rather than skiing, and altitude drift
    during a stop is not counted as descent.
 7. **Speed.** The receiver's Doppler speed (or, in an imported GPX, the speed the positions
-   imply), median-filtered over 5 fixes and capped by what the positions around it say. On top of
+   imply), each reading held between the two beside it and capped by what the positions around
+   it say. The fastest second of a run stands if it is within 1.5 m/s of both its neighbours:
+   speed rises to a peak and falls from it, a wild reading does not. The receiver's speed is the
+   speed over the map; the app shows speed along the slope (`analysisVersion` 8), which on a
+   20° pitch is 6 % more. The slope at a fix is read from the altitudes of the three fixes
+   before and after it, two ways (the middle one of the six steps, and the middle one of the
+   slopes between every two of the seven fixes), and the gentler answer is used: an altitude
+   that sticks and then jumps, a single wild altitude, or fixes too slow or sparse to say
+   (under 20 m of ground between them) add nothing, and the slope is never taken as steeper
+   than 40°. On top of
    that an energy bound that needs no reported accuracy: against every fix 10–30 s earlier, the
    speed now cannot exceed the speed then plus a free fall through the height lost since (with
    10 m of slack). An honest 90 km/h is far inside that; a position that jumps half a kilometre
@@ -197,6 +206,13 @@ on the second day) is gondola descent that used to be counted as skiing.
 - **Garbage positions** are only bounded, not removed: a burst of jumping positions longer than
   a minute, or one where the altitude jumps along with the position, still produces a high speed
   (one test day reads 151 km/h instead of 252), and its bogus vertical stays in the totals.
+- **Altitude on Android** is the fused provider's, as position and speed are. On some phones
+  that altitude sticks: the same number fix after fix while the skier rides up or down, then a
+  jump (one day read 13 runs and 6,977 m where 6 and about 4,070 m were skied). The recorder
+  watches the satellite receiver's own altitude beside it (`lib/core/altitude_choice.dart`): a
+  fused altitude still on the very same number after the receiver's has moved 8 m is replaced
+  by the receiver's, and after three such fixes the fused altitude is not used again in that
+  recording. This happens while recording, so it cannot mend a day already stored.
 - **Barometric pressure** is used only where the fixes carry it. There the altitude that step 2
   smooths is the barometer's, held to GPS (`lib/core/fused_altitude.dart`, `analysisVersion` 4). A
   recording without pressure is classified from GPS altitude alone.

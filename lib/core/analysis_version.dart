@@ -9,4 +9,5 @@
 /// 5: positions believed over a reported speed stuck at nothing.
 /// 6: speed smoothed over three fixes, not five: short bursts keep their top speed.
 /// 7: stopped time split into lift queues, pauses on runs and the rest.
-const int analysisVersion = 7;
+/// 8: speed along the slope, not over the map; the fastest second of a run stands.
+const int analysisVersion = 8;
