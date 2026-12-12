@@ -20,4 +20,18 @@ abstract final class RawGnss {
   /// (satellites used), `cn0Mean`, `cn0Max` (signal strength, dB-Hz).
   static Stream<Map<Object?, Object?>> fixes() =>
       _channel.receiveBroadcastStream().where((e) => e is Map).cast<Map<Object?, Object?>>();
+
+  static const MethodChannel _buzz = MethodChannel('com.maxkendall.raw_gnss/buzz');
+
+  /// Buzz the phone: [pattern] is a wait, then on and off in turn, in
+  /// milliseconds, each burst at full strength where the motor allows.
+  /// Held back by the phone's silent mode, like a notification's buzz.
+  /// Whether the motor was asked; never throws.
+  static Future<bool> buzz(List<int> pattern) async {
+    try {
+      return await _buzz.invokeMethod<bool>('buzz', {'pattern': pattern}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

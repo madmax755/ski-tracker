@@ -8,9 +8,15 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.media.AudioAttributes
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
 
 /**
  * The fixes of LocationManager's "gps" provider, one a second, as an event
@@ -22,24 +28,75 @@ import io.flutter.plugin.common.EventChannel
  * location switched off, the stream gives one error and ends, and listening
  * again later tries again. Nothing here may take the app down, so every
  * platform call is guarded.
+ *
+ * It also buzzes the phone in a pattern at full strength ("buzz"): a
+ * notification's own buzz is the phone maker's to shorten or replace.
  */
-class RawGnssPlugin : FlutterPlugin, EventChannel.StreamHandler {
+class RawGnssPlugin : FlutterPlugin, EventChannel.StreamHandler, MethodChannel.MethodCallHandler {
     private var context: Context? = null
     private var channel: EventChannel? = null
     private var manager: LocationManager? = null
     private var listener: LocationListener? = null
+    private var methods: MethodChannel? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
         val events = EventChannel(binding.binaryMessenger, CHANNEL)
         events.setStreamHandler(this)
         channel = events
+        val calls = MethodChannel(binding.binaryMessenger, BUZZ_CHANNEL)
+        calls.setMethodCallHandler(this)
+        methods = calls
+    }
+
+    /**
+     * "buzz": a wait, then on and off in turn, in milliseconds, each burst at
+     * full strength where the motor can be told how strong. As a
+     * notification's buzz, so the phone's silent mode holds it back. True
+     * when the motor was asked.
+     */
+    @SuppressLint("MissingPermission")
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method != "buzz") {
+            result.notImplemented()
+            return
+        }
+        try {
+            val pattern = call.argument<List<Number>>("pattern")
+            val vibrator = context?.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            if (pattern == null || pattern.size < 2 || vibrator == null || !vibrator.hasVibrator()) {
+                result.success(false)
+                return
+            }
+            val timings = LongArray(pattern.size) { pattern[it].toLong() }
+            val effect = if (vibrator.hasAmplitudeControl()) {
+                VibrationEffect.createWaveform(timings, IntArray(timings.size) { if (it % 2 == 1) 255 else 0 }, -1)
+            } else {
+                VibrationEffect.createWaveform(timings, -1)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(
+                    effect,
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build())
+            }
+            result.success(true)
+        } catch (e: Throwable) {
+            result.success(false)
+        }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         stop()
         channel?.setStreamHandler(null)
         channel = null
+        methods?.setMethodCallHandler(null)
+        methods = null
         context = null
     }
 
@@ -164,6 +221,7 @@ class RawGnssPlugin : FlutterPlugin, EventChannel.StreamHandler {
 
     private companion object {
         const val CHANNEL = "com.maxkendall.raw_gnss/fixes"
+        const val BUZZ_CHANNEL = "com.maxkendall.raw_gnss/buzz"
         const val INTERVAL_MS = 1000L
     }
 }

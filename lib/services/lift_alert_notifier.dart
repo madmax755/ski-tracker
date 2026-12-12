@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import 'package:raw_gnss/raw_gnss.dart';
 
 import '../core/lift_alert.dart';
 
@@ -21,8 +22,9 @@ const liftAlertBuzz = <LiftAlert, List<int>>{
 /// platforms let an app in the background buzz and chime with (and which a
 /// watch repeats on the wrist).
 ///
-/// On Android the buzz is the notification channel's, one channel a warning,
-/// so each has its own pattern. On iOS the system chooses the buzz; without
+/// On Android the app buzzes the phone itself, at full strength, and the
+/// notification is silent of buzz: a channel's own pattern is the phone
+/// maker's to cut down to its usual single pulse. On iOS the system chooses the buzz; without
 /// the chime the notification plays a silent sound, which is what makes an
 /// iPhone vibrate for it.
 ///
@@ -74,14 +76,15 @@ class LiftAlertNotifier {
   /// Android gives sound and buzz to a channel, for good, when it is made.
   /// So a warning has one channel with the chime and one without, and only
   /// the pair in use exists (the phone's settings list them). The number
-  /// is the buzz pattern's: a new pattern needs a new channel.
+  /// changes with what a channel is made with.
   static String channelId(LiftAlert alert, {required bool chime}) =>
-      'lift_${alert.name}_${chime ? 'chime' : 'buzz'}_2';
+      'lift_${alert.name}_${chime ? 'chime' : 'buzz'}_3';
 
-  /// The channels of the first patterns (two long beats, four quick ones).
+  /// The channels that buzzed by themselves.
   static List<String> get oldChannelIds => [
         for (final alert in LiftAlert.values)
-          for (final kind in const ['chime', 'buzz']) 'lift_${alert.name}_$kind',
+          for (final kind in const ['chime', 'buzz'])
+            for (final made in const ['', '_2']) 'lift_${alert.name}_$kind$made',
       ];
 
   static String channelName(LiftAlert alert) => switch (alert) {
@@ -130,6 +133,7 @@ class LiftAlertNotifier {
     } catch (_) {
       // A channel left behind does no harm.
     }
+    if (Platform.isAndroid) unawaited(RawGnss.buzz(liftAlertBuzz[alert]!));
     try {
       await _plugin.show(
         id: notificationId,
@@ -146,8 +150,8 @@ class LiftAlertNotifier {
             priority: Priority.high,
             playSound: chime,
             sound: chime ? RawResourceAndroidNotificationSound(_sound[alert]) : null,
-            enableVibration: true,
-            vibrationPattern: Int64List.fromList(liftAlertBuzz[alert]!),
+            // The app buzzes itself (above).
+            enableVibration: false,
             // A timer going off, which is what it is: Android does not
             // soften the second of two notifications close together
             // ("notification cooldown") when they are of this kind.

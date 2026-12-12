@@ -21,7 +21,7 @@ optional accounts in `server/`.
   the run or lift in progress (with the piste name), today's totals, the mountain forecast, and a
   hold-to-stop button sized for gloves.
 - **Nearly at the top:** on a mapped lift, a notification with a buzz of its own half a minute
-  before the top station, a minute before, or both (a run of short sharp bursts, unlike a message
+  before the top station, a minute before, or both (a run of short sharp bursts at full strength, made by the app itself on Android, unlike a message
   or a call: seven close together at half a minute, five with a beat between at a minute), felt with the
   phone in a pocket and the screen off, and repeated by a watch. A chime can be switched on as
   well. Given by the recorder itself, so it works with the app swiped away. Settings → *On the
