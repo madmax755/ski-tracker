@@ -598,6 +598,45 @@ void main() {
       expect(db.gnss[sid], hasLength(8));
     });
 
+    test('a fused altitude stuck while the receiver climbs: the recording takes the receiver\'s', () async {
+      rawGnssSource = () => raw.stream;
+      final r = recorder((_) {});
+      await r.start();
+      final sid = r.sessionId!;
+      // Up a lift, 3 m a second by the receiver; the fused provider hands
+      // out the altitude of the bottom station fix after fix.
+      for (int i = 0; i < 8; i++) {
+        raw.add(GnssFix(
+          source: GnssSource.gps,
+          t: t0 + i * 1000,
+          receivedAt: DateTime.now().millisecondsSinceEpoch,
+          lat: 45.30 + i * 0.00008,
+          lon: 6.54,
+          alt: 1786.2 + i * 3,
+          verticalAccuracy: 2.5,
+        ));
+        await Future<void>.delayed(Duration.zero);
+        await feed([
+          RawFix(t: t0 + i * 1000, lat: 45.30 + i * 0.00008, lon: 6.54, alt: 1786.2, speed: 5, heading: 0, accuracy: 4)
+        ]);
+      }
+      final offset = db.altOffsets[sid]!;
+      expect(
+        [for (final p in db.points[sid]!) double.parse((p.alt + offset).toStringAsFixed(1))],
+        // Believed until the receiver is 8 m on; from then the receiver's.
+        [1786.2, 1786.2, 1786.2, 1795.2, 1798.2, 1801.2, 1804.2, 1807.2],
+      );
+      expect(
+          db.logged(DiagKind.altitude).last,
+          'Fused altitude stuck on 1786.2 m while the GPS receiver\'s moved: '
+          'altitude is taken from the GPS receiver for the rest of this recording');
+      // Beside the recording both are kept as they came.
+      expect(db.gnss[sid]!.where((f) => f.source == GnssSource.fused).map((f) => f.alt).toSet(), {1786.2});
+      await r.stop();
+      expect(db.logged(DiagKind.recStop).single,
+          endsWith('altitude from the GPS receiver for 5 of 8 fixes (fused altitude given up)'));
+    });
+
     test('a zero the fused plugin gives for what it was not told is kept as unknown', () async {
       rawGnssSource = () => raw.stream;
       final r = recorder((_) {});

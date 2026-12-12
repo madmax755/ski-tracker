@@ -9,6 +9,7 @@ import '../core/friends/friend_sync.dart';
 import '../core/friends/models.dart';
 import '../core/friends/position_queue.dart';
 import '../core/geo.dart';
+import '../core/altitude_choice.dart';
 import '../core/geoid.dart';
 import '../core/gnss_fix.dart';
 import '../core/incremental_analyzer.dart';
@@ -109,7 +110,8 @@ class Recorder {
 
   /// The satellite receiver's own fixes, kept beside the recording while the
   /// "Record raw GPS as well" setting is on (Android); null where there is no
-  /// such second source. Never used for the recording itself.
+  /// such second source. The recording takes its altitude from them where
+  /// the fused one is caught stuck (see [AltitudeChoice]), and nothing else.
   final RawGnssSource? rawGnssSource;
 
   Recorder({
@@ -159,6 +161,9 @@ class Recorder {
   // the last stored fix (to explain a gap when the next one is stored).
   BarometerSampler? _barometer;
   GnssLog? _gnssLog;
+
+  /// Whose altitude each fix keeps: the fused provider's or the receiver's.
+  AltitudeChoice _altitude = AltitudeChoice();
   TrackPoint? _lastStored;
 
   /// When the newest stored fix came in, by this phone's clock.
@@ -241,6 +246,7 @@ class Recorder {
     final sid = active?.id ?? await db.createSession(DateTime.now().millisecondsSinceEpoch);
     _sessionId = sid;
     _altOffset = null;
+    _altitude = AltitudeChoice();
     if (active != null) {
       // Resuming: what was already recorded stays part of this recording.
       final existing = await db.pointsForSession(sid);
@@ -360,7 +366,7 @@ class Recorder {
 
   /// Starts or stops keeping the satellite receiver's own fixes, as the
   /// setting says. They are a passenger: whatever goes wrong with them is
-  /// logged, and the recording is exactly what it is without them.
+  /// logged, and the recording is then what it is without them.
   void _applyRawGps() {
     try {
       final source = rawGnssSource;
@@ -368,9 +374,12 @@ class Recorder {
       final log = _gnssLog;
       final wanted = source != null && sid != null && _running && settings.recordRawGps;
       if (wanted && log == null) {
-        _gnssLog = GnssLog(db, source, onStatus: (status) => _log(DiagKind.rawGps, 'Raw GPS $status'))..start(sid);
+        _gnssLog = GnssLog(db, source,
+            onStatus: (status) => _log(DiagKind.rawGps, 'Raw GPS $status'), onFix: _altitude.receiver)
+          ..start(sid);
       } else if (!wanted && log != null) {
         _gnssLog = null;
+        _altitude.receiverGone();
         _log(DiagKind.rawGps, 'Raw GPS switched off: ${log.summary}');
         unawaited(log.stop());
       }
@@ -410,10 +419,29 @@ class Recorder {
 
   static double? _positive(double? v) => v != null && v.isFinite && v > 0 ? v : null;
 
+  /// The altitude to keep for the fused fix [f], above the ellipsoid: its
+  /// own, or the satellite receiver's for the same moment on a phone whose
+  /// fused altitude has been caught stuck.
+  double _altitudeFor(RawFix f, int now) {
+    try {
+      final alt = _altitude.pick(f.alt, receivedAt: now);
+      if (_altitude.takeNews()) {
+        _log(
+            DiagKind.altitude,
+            'Fused altitude stuck on ${f.alt.toStringAsFixed(1)} m while the GPS receiver\'s moved: '
+            'altitude is taken from the GPS receiver for the rest of this recording');
+      }
+      return alt.isFinite ? alt : f.alt;
+    } catch (_) {
+      return f.alt;
+    }
+  }
+
   String? _rawGpsStatus() {
     try {
       final log = _gnssLog;
-      if (log != null) return log.summary;
+      final altitude = _altitude.summary;
+      if (log != null) return altitude == null ? log.summary : '${log.summary}, $altitude';
       if (rawGnssSource == null) return null;
       return settings.recordRawGps ? 'raw GPS not running' : 'raw GPS switched off';
     } catch (_) {
@@ -483,7 +511,7 @@ class Recorder {
       t: f.t,
       lat: f.lat,
       lon: f.lon,
-      alt: f.alt - altOffset,
+      alt: _altitudeFor(f, now) - altOffset,
       speed: speed,
       accuracy: f.accuracy,
       heading: (f.heading.isFinite && f.heading >= 0 && speed > 0.5) ? f.heading : -1,

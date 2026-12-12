@@ -102,8 +102,10 @@ class AppSettings extends ChangeNotifier {
   /// The same out loud as well (`lift.alertChime`).
   bool liftAlertChime = false;
 
-  /// Android: keep the satellite receiver's own fixes beside each recording,
-  /// to compare with the fused ones the recording is made of (`gnss.recordRaw`).
+  /// Android: keep the satellite receiver's own fixes beside each recording
+  /// (`gnss.recordRaw`): to compare with the fused ones the recording is made
+  /// of, and for the recording to take its altitude from where the fused one
+  /// gets stuck.
   bool recordRawGps = true;
 
   /// The skier's home or chalet, for one-tap directions (`route.home`).
