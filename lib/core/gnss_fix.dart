@@ -4,19 +4,24 @@ abstract class GnssSource {
   static const gps = 'gps';
 
   /// Google's fused provider, as it handed the fix to the recorder: before
-  /// the recorder filtered it or corrected its altitude.
+  /// the recorder filtered it or corrected its altitude. Only in what was
+  /// kept while recordings were still made of its fixes.
   static const fused = 'fused';
 }
 
-/// A location exactly as a platform source delivered it, kept beside the
-/// recording so two sources can be compared afterwards. Nothing is filtered
+/// A location exactly as a platform source delivered it. Nothing is filtered
 /// or corrected, and what the source did not report is null, never 0.
 class GnssFix {
   /// [GnssSource.gps] or [GnssSource.fused].
   final String source;
 
-  /// The fix's own time, epoch milliseconds (UTC).
+  /// The fix's own time, epoch milliseconds (UTC): for the receiver, the
+  /// satellites' time.
   final int t;
+
+  /// That moment by the phone's clock (epoch ms), where the platform side
+  /// works it out.
+  final int? clockTime;
 
   /// When it reached the recorder, by the phone's clock (epoch ms).
   final int receivedAt;
@@ -61,6 +66,7 @@ class GnssFix {
   const GnssFix({
     required this.source,
     required this.t,
+    this.clockTime,
     required this.receivedAt,
     required this.lat,
     required this.lon,
@@ -90,6 +96,7 @@ class GnssFix {
     return GnssFix(
       source: GnssSource.gps,
       t: t.toInt(),
+      clockTime: _whole(m['clockT']),
       receivedAt: receivedAt,
       lat: lat.toDouble(),
       lon: lon.toDouble(),
@@ -114,73 +121,3 @@ class GnssFix {
 
   static int? _whole(Object? v) => v is num && v.isFinite ? v.toInt() : null;
 }
-
-/// The columns of the comparison file, in order (see [gnssFixesCsv]).
-const gnssCsvColumns = [
-  'source',
-  'session',
-  'time_utc',
-  't_ms',
-  'received_ms',
-  'lat',
-  'lon',
-  'alt_ellipsoid_m',
-  'alt_msl_m',
-  'h_acc_m',
-  'v_acc_m',
-  'msl_acc_m',
-  'speed_mps',
-  'speed_acc_mps',
-  'bearing_deg',
-  'bearing_acc_deg',
-  'satellites',
-  'cn0_mean_dbhz',
-  'cn0_max_dbhz',
-  'elapsed_ms',
-  'provider',
-];
-
-/// Fixes as CSV: a header line, then one line per fix in the order given.
-/// An empty field means the source did not report that value. Positions and
-/// altitudes are written in full, so that a value repeated exactly reads as
-/// exactly the same text; accuracies, speed and bearing, which the platform
-/// holds as 32-bit numbers, are rounded to four decimals.
-String gnssFixesCsv(Iterable<({int sessionId, GnssFix fix})> rows) {
-  final b = StringBuffer()..writeln(gnssCsvColumns.join(','));
-  for (final r in rows) {
-    final f = r.fix;
-    b.writeln([
-      f.source,
-      r.sessionId,
-      DateTime.fromMillisecondsSinceEpoch(f.t, isUtc: true).toIso8601String(),
-      f.t,
-      f.receivedAt,
-      f.lat,
-      f.lon,
-      f.alt ?? '',
-      f.mslAlt ?? '',
-      _short(f.accuracy),
-      _short(f.verticalAccuracy),
-      _short(f.mslAccuracy),
-      _short(f.speed),
-      _short(f.speedAccuracy),
-      _short(f.bearing),
-      _short(f.bearingAccuracy),
-      f.satellites ?? '',
-      f.cn0Mean ?? '',
-      f.cn0Max ?? '',
-      f.elapsedMs ?? '',
-      _text(f.provider),
-    ].join(','));
-  }
-  return b.toString();
-}
-
-String _short(double? v) {
-  if (v == null || !v.isFinite) return '';
-  final s = v.toStringAsFixed(4);
-  return s.replaceFirst(RegExp(r'\.?0+$'), '');
-}
-
-/// Provider names are plain words; anything that would break a line is dropped.
-String _text(String? v) => v == null ? '' : v.replaceAll(RegExp(r'[,"\r\n]'), ' ');

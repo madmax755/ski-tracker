@@ -10,6 +10,7 @@ import '../data/database.dart';
 import '../core/format.dart' as format;
 import '../data/settings.dart';
 import 'account_service.dart';
+import 'altitude_mending.dart';
 import 'diagnostics.dart';
 import 'friends_service.dart';
 import 'health_service.dart';
@@ -101,7 +102,13 @@ class App {
     // Phone, permissions and battery settings as they are right now; several
     // platform calls, so startup does not wait for them.
     unawaited(diagnostics.prune().then((_) => diagnostics.logEnvironment()));
-    // The fixes kept for comparing GPS sources go after 30 days.
+    // Days recorded with a stuck fused altitude get the GPS receiver's, once,
+    // before anything reads them; the fixes they get it from go after 30 days.
+    try {
+      await mendStuckAltitudes(db, settings, diagnostics: diagnostics);
+    } catch (e) {
+      diagnostics.log(DiagKind.error, 'Stuck altitudes could not be mended: $e');
+    }
     unawaited(db.pruneGnssFixes().then((_) {}, onError: (_) {}));
     final support = await getApplicationSupportDirectory();
     final tiles = TileStore(Directory(p.join(support.path, 'tiles')));

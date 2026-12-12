@@ -640,7 +640,7 @@ void main() {
       expect(active.id, 3);
       await db.insertGnssFix(
           3, GnssFix(source: GnssSource.gps, t: day2.millisecondsSinceEpoch, receivedAt: day2.millisecondsSinceEpoch, lat: 45, lon: 6));
-      expect(await db.gnssFixCount(dayKey(day2)), 1);
+      expect(await db.gnssFixesForSession(3), hasLength(1));
       expect(await db.restoreDeleted(1), [dayKey(day1)]);
       expect((await db.tracksForDay(dayKey(day1))).single.points, hasLength(500));
       await db.close();
@@ -668,7 +668,7 @@ void main() {
     });
   });
 
-  group('raw GPS fixes', () {
+  group('fixes kept beside a recording', () {
     TrackPoint at(DateTime t) =>
         TrackPoint(t: t.millisecondsSinceEpoch, lat: 45.3, lon: 6.5, alt: 2000, speed: 5, accuracy: 5, heading: 0);
 
@@ -696,6 +696,9 @@ void main() {
     }
 
     Future<int> rows(AppDatabase db) async => (await db.db.rawQuery('SELECT COUNT(*) AS n FROM gnss_fixes')).first['n'] as int;
+
+    Future<int> onDay(AppDatabase db, int day) async =>
+        (await db.db.rawQuery('SELECT COUNT(*) AS n FROM gnss_fixes WHERE day = ?', [day])).first['n'] as int;
 
     test('every field comes back as it went in, and what was not reported stays unknown', () async {
       final db = AppDatabase();
@@ -733,9 +736,9 @@ void main() {
               receivedAt: t.millisecondsSinceEpoch + 1100,
               lat: 45.33,
               lon: 6.54));
-      final back = await db.gnssFixesForDay(dayKey(t));
-      expect(back.map((r) => r.sessionId), [sid, sid]);
-      final a = back[0].fix, b = back[1].fix;
+      final back = await db.gnssFixesForSession(sid);
+      expect(back, hasLength(2));
+      final a = back[0], b = back[1];
       expect([
         a.source, a.t, a.receivedAt, a.lat, a.lon, a.alt, a.accuracy, a.verticalAccuracy, a.speed, a.speedAccuracy, //
         a.bearing, a.bearingAccuracy, a.mslAlt, a.mslAccuracy, a.satellites, a.cn0Mean, a.cn0Max, a.elapsedMs, a.provider,
@@ -752,39 +755,13 @@ void main() {
       expect(stored['alt'], isNull);
       expect(stored['v_accuracy'], isNull);
       expect(stored['day'], dayKey(t));
-      // Only the receiver's own fixes are counted as raw.
-      expect(await db.gnssFixCount(dayKey(t)), 1);
-      expect(await db.gnssFixCount(dayKey(t), source: GnssSource.fused), 1);
-      expect(await db.gnssFixCount(20261211), 0);
-      expect((await db.sessionSummaries()).single.rawFixes, 1);
+      // A recording counts as having the receiver's fixes by those alone.
+      expect(await db.sessionsWithReceiverFixes(), [sid]);
+      expect(await db.gnssFixesForSession(sid + 1), isEmpty);
       // Nothing of it reaches the recording or its GPX.
       expect(await db.pointsForSession(sid), hasLength(1));
       expect((await db.tracksForDay(dayKey(t))).single.points, hasLength(1));
       await db.close();
-    });
-
-    test('the service writes them while the app reads, through two connections', () async {
-      final app = AppDatabase();
-      await app.open(factory: factory, path: path);
-      final service = await factory.openDatabase(path, options: OpenDatabaseOptions(singleInstance: false));
-      final t = DateTime(2026, 12, 10, 9);
-      final sid = await app.createSession(t.millisecondsSinceEpoch);
-      await app.insertPoint(sid, at(t));
-      for (int i = 0; i < 40; i++) {
-        await service.insert('gnss_fixes', {
-          'session_id': sid,
-          'day': dayKey(t),
-          'source': 'gps',
-          't': t.millisecondsSinceEpoch + i * 1000,
-          'received_at': t.millisecondsSinceEpoch + i * 1000,
-          'lat': 45.3,
-          'lon': 6.5,
-        });
-        if (i % 10 == 0) expect(await app.gnssFixCount(dayKey(t)), i + 1);
-      }
-      expect(await app.gnssFixesForDay(dayKey(t)), hasLength(40));
-      await service.close();
-      await app.close();
     });
 
     test('a deleted recording keeps them while it can be restored, and takes them along when it goes for good', () async {
@@ -793,26 +770,22 @@ void main() {
       final day = DateTime(2026, 12, 10);
       final morning = await record(db, day.add(const Duration(hours: 9)), 10);
       final stray = await record(db, day.add(const Duration(hours: 13)), 4);
-      expect(await db.gnssFixCount(dayKey(day)), 16);
-
-      // Deleted: out of sight (the day's comparison is of what the day still has)...
-      final deletion = (await db.deleteSession(stray))!;
-      expect(await db.gnssFixCount(dayKey(day)), 11);
-      expect((await db.gnssFixesForDay(dayKey(day))).map((r) => r.sessionId).toSet(), {morning});
-      // ...and back with it.
-      await db.restoreDeleted(deletion);
-      expect(await db.gnssFixCount(dayKey(day)), 16);
       expect(await rows(db), 16);
+
+      // Deleted: still there, and back with the recording.
+      final deletion = (await db.deleteSession(stray))!;
+      expect(await rows(db), 16);
+      await db.restoreDeleted(deletion);
+      expect(await db.gnssFixesForSession(stray), hasLength(5));
 
       // Deleted for good at once: gone, the other recording's untouched.
       await db.forgetDeleted((await db.deleteSession(stray))!);
       expect(await rows(db), 11);
-      expect(await db.gnssFixCount(dayKey(day)), 11);
+      expect(await db.sessionsWithReceiverFixes(), [morning]);
 
       // A whole day, purged when its thirty days are over.
       final t0 = day.add(const Duration(days: 1)).millisecondsSinceEpoch;
       await db.deleteDay(dayKey(day), now: t0);
-      expect(await db.gnssFixCount(dayKey(day)), 0);
       expect(await rows(db), 11);
       expect(await db.purgeDeleted(now: t0 + const Duration(days: 29).inMilliseconds), 0);
       expect(await rows(db), 11);
@@ -830,8 +803,8 @@ void main() {
       final deletion = (await db.deleteDay(20261209))!;
       await db.forgetDeleted(deletion);
       expect((await db.db.rawQuery('SELECT DISTINCT day FROM gnss_fixes ORDER BY day')).map((r) => r['day']), [20261210]);
-      expect((await db.gnssFixesForDay(20261210)).map((r) => r.sessionId).toSet(), {late, kept});
-      expect(await db.gnssFixCount(20261210), 11 + 6);
+      expect(await db.sessionsWithReceiverFixes(), [late, kept]);
+      expect(await onDay(db, 20261210), 11 + 6);
       await db.close();
     });
 
@@ -843,7 +816,7 @@ void main() {
       expect(await rows(db), 8);
       expect(await db.deleteSession(empty), isNull);
       expect(await rows(db), 4);
-      expect((await db.gnssFixesForDay(20261210)).map((r) => r.sessionId).toSet(), {other});
+      expect(await db.sessionsWithReceiverFixes(), [other]);
       await db.close();
     });
 
@@ -856,8 +829,8 @@ void main() {
       final points = await db.db.query('points', orderBy: 'id');
       final now = DateTime(2026, 12, 10, 8).millisecondsSinceEpoch;
       expect(await db.pruneGnssFixes(now: now), 6);
-      expect(await db.gnssFixCount(dayKey(old)), 0);
-      expect(await db.gnssFixCount(dayKey(recent)), 6);
+      expect(await onDay(db, dayKey(old)), 0);
+      expect(await onDay(db, dayKey(recent)), 6);
       expect(await db.pruneGnssFixes(now: now), 0);
       // The recordings themselves are never touched by this.
       expect(await db.db.query('points', orderBy: 'id'), points);
@@ -866,14 +839,32 @@ void main() {
       await db.close();
     });
 
-    test('the altitude correction of a day\'s recordings is at hand for the comparison', () async {
+    test('altitudes of a recording can be read and set, and its days are then summarised afresh', () async {
       final db = AppDatabase();
       await db.open(factory: factory, path: path);
-      final a = await record(db, DateTime(2026, 12, 10, 9), 1);
-      final b = await record(db, DateTime(2026, 12, 10, 11), 1);
-      await record(db, DateTime(2026, 12, 11, 9), 1);
+      final start = DateTime(2026, 12, 10, 9);
+      final a = await record(db, start, 3);
+      final b = await record(db, DateTime(2026, 12, 11, 9), 1);
       await db.setSessionAltOffset(a, 51.2);
-      expect(await db.altOffsetsForDay(20261210), {a: 51.2, b: null});
+      expect(await db.altOffsetOfSession(a), 51.2);
+      expect(await db.altOffsetOfSession(b), isNull);
+      expect(await db.altOffsetOfSession(99), isNull);
+      for (final day in [20261210, 20261211]) {
+        await db.db.insert('day_summaries', {'day': day, 'point_count': 1, 'stats': '{}'});
+      }
+
+      final t = [for (int i = 0; i <= 3; i++) start.add(Duration(minutes: i)).millisecondsSinceEpoch];
+      expect(await db.altitudesOfSession(a), {for (final x in t) x: 2000.0});
+      // Two of its points, and a time it has no point at.
+      expect(await db.setAltitudes(a, {t[1]: 2100.5, t[3]: 2110.25, t[3] + 1: 5}), 2);
+      expect(await db.altitudesOfSession(a), {t[0]: 2000.0, t[1]: 2100.5, t[2]: 2000.0, t[3]: 2110.25});
+      // Nothing else of a point changes, and no other recording's.
+      final p = (await db.pointsForSession(a))[1];
+      expect([p.t, p.lat, p.lon, p.speed, p.accuracy], [t[1], 45.3, 6.5, 5, 5]);
+      expect((await db.altitudesOfSession(b)).values.toSet(), {2000.0});
+      // Its day has no summary any more; the other day keeps its own.
+      expect((await db.db.query('day_summaries')).map((r) => r['day']), [20261211]);
+      expect(await db.setAltitudes(a, {}), 0);
       await db.close();
     });
   });

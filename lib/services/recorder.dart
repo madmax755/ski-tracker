@@ -9,7 +9,6 @@ import '../core/friends/friend_sync.dart';
 import '../core/friends/models.dart';
 import '../core/friends/position_queue.dart';
 import '../core/geo.dart';
-import '../core/altitude_choice.dart';
 import '../core/geoid.dart';
 import '../core/gnss_fix.dart';
 import '../core/incremental_analyzer.dart';
@@ -23,7 +22,6 @@ import '../data/database.dart';
 import '../data/settings.dart';
 import 'barometer.dart';
 import 'diagnostics.dart';
-import 'gnss_log.dart';
 import 'piste_service.dart';
 import 'recorder_event.dart';
 
@@ -38,10 +36,6 @@ class RawFix {
   final double speed;
   final double heading;
   final double accuracy;
-
-  /// How sure the source is of [speed], m/s; null where it does not say.
-  /// Only kept for comparing sources.
-  final double? speedAccuracy;
   const RawFix({
     required this.t,
     required this.lat,
@@ -50,7 +44,33 @@ class RawFix {
     required this.speed,
     required this.heading,
     required this.accuracy,
-    this.speedAccuracy,
+  });
+
+  /// A fix of Android's satellite receiver. Its time is the phone's clock's,
+  /// like every other time in a recording; what the receiver did not report
+  /// is left for the recorder to deal with (no altitude: not stored; no
+  /// speed or course: unknown).
+  factory RawFix.ofReceiver(GnssFix f) => RawFix(
+        t: f.clockTime ?? f.t,
+        lat: f.lat,
+        lon: f.lon,
+        alt: f.alt ?? double.nan,
+        speed: f.speed ?? double.nan,
+        heading: f.bearing ?? double.nan,
+        accuracy: f.accuracy ?? -1,
+      );
+}
+
+/// [fixes] without those closer than [metres] to the one passed on before
+/// them: a receiver reports every second, standing or not, and a recording
+/// is made of the fixes that got somewhere.
+Stream<RawFix> afterMoving(Stream<RawFix> fixes, double metres) {
+  RawFix? last;
+  return fixes.where((f) {
+    final from = last;
+    if (from != null && haversine(from.lat, from.lon, f.lat, f.lon) < metres) return false;
+    last = f;
+    return true;
   });
 }
 
@@ -58,10 +78,8 @@ class RawFix {
 /// retrying, so each text says what would make it work.
 String gpsProblemText(Object error) {
   final text = '$error';
-  if (text.contains('LOCATION_SETTINGS_CHANGE_FAILED')) {
-    return "No GPS: turn on Location and its 'Location Accuracy' option in Android settings";
-  }
-  if (text.contains('LOCATION_SERVICES_NOT_AVAILABLE') || text.contains('LocationServiceDisabled')) {
+  if (text.contains('NO_GPS_PROVIDER')) return 'No GPS: this phone has no GPS receiver';
+  if (text.contains('LOCATION_OFF') || text.contains('LocationServiceDisabled')) {
     return 'No GPS: location is switched off';
   }
   if (text.contains('PermissionDenied') || text.contains('PERMISSION')) {
@@ -108,12 +126,6 @@ class Recorder {
   /// called while the "nearly at the top" setting is on.
   final void Function(LiftAlertDue due)? onLiftAlert;
 
-  /// The satellite receiver's own fixes, kept beside the recording while the
-  /// "Record raw GPS as well" setting is on (Android); null where there is no
-  /// such second source. The recording takes its altitude from them where
-  /// the fused one is caught stuck (see [AltitudeChoice]), and nothing else.
-  final RawGnssSource? rawGnssSource;
-
   Recorder({
     required this.db,
     required this.settings,
@@ -125,7 +137,6 @@ class Recorder {
     this.geoid,
     this.liftLines,
     this.onLiftAlert,
-    this.rawGnssSource,
     FriendsApi Function()? apiFactory,
   }) : apiFactory = apiFactory ?? (() => HttpFriendsApi(userAgent: 'SkiTracker/1.0 (com.maxkendall.skitracker)'));
 
@@ -160,10 +171,6 @@ class Recorder {
   // For the diagnostics log: totals of this recorder, and what happened since
   // the last stored fix (to explain a gap when the next one is stored).
   BarometerSampler? _barometer;
-  GnssLog? _gnssLog;
-
-  /// Whose altitude each fix keeps: the fused provider's or the receiver's.
-  AltitudeChoice _altitude = AltitudeChoice();
   TrackPoint? _lastStored;
 
   /// When the newest stored fix came in, by this phone's clock.
@@ -246,7 +253,6 @@ class Recorder {
     final sid = active?.id ?? await db.createSession(DateTime.now().millisecondsSinceEpoch);
     _sessionId = sid;
     _altOffset = null;
-    _altitude = AltitudeChoice();
     if (active != null) {
       // Resuming: what was already recorded stays part of this recording.
       final existing = await db.pointsForSession(sid);
@@ -277,7 +283,6 @@ class Recorder {
     _startedAt = _lastStatusAt = DateTime.now();
     _startBarometer();
     _subscribe();
-    _applyRawGps();
     emit(RecordingStarted(sid));
     // Beside the recording, never before it: reading the map takes a moment.
     unawaited(_useLiftLines(sid));
@@ -340,7 +345,6 @@ class Recorder {
   /// isolate): pick the new values up.
   Future<void> reloadSettings() async {
     await settings.reload();
-    _applyRawGps();
     final engine = _sharer;
     if (engine == null) return;
     await engine.setCredentials(settings.group);
@@ -361,91 +365,6 @@ class Recorder {
     } catch (e) {
       _barometer = null;
       _log(DiagKind.barometer, 'Barometer could not be started: $e');
-    }
-  }
-
-  /// Starts or stops keeping the satellite receiver's own fixes, as the
-  /// setting says. They are a passenger: whatever goes wrong with them is
-  /// logged, and the recording is then what it is without them.
-  void _applyRawGps() {
-    try {
-      final source = rawGnssSource;
-      final sid = _sessionId;
-      final log = _gnssLog;
-      final wanted = source != null && sid != null && _running && settings.recordRawGps;
-      if (wanted && log == null) {
-        _gnssLog = GnssLog(db, source,
-            onStatus: (status) => _log(DiagKind.rawGps, 'Raw GPS $status'), onFix: _altitude.receiver)
-          ..start(sid);
-      } else if (!wanted && log != null) {
-        _gnssLog = null;
-        _altitude.receiverGone();
-        _log(DiagKind.rawGps, 'Raw GPS switched off: ${log.summary}');
-        unawaited(log.stop());
-      }
-    } catch (e) {
-      _log(DiagKind.rawGps, 'Raw GPS could not be started: $e');
-    }
-  }
-
-  /// The fused fix as it came, before anything here filters or corrects it,
-  /// goes beside the receiver's own fixes so the two can be compared from one
-  /// table. Only while those are kept, and never worth a fix.
-  void _keepAsDelivered(RawFix f) {
-    final log = _gnssLog;
-    if (log == null) return;
-    try {
-      if (!f.lat.isFinite || !f.lon.isFinite) return;
-      final fix = GnssFix(
-        source: GnssSource.fused,
-        t: f.t,
-        receivedAt: DateTime.now().millisecondsSinceEpoch,
-        lat: f.lat,
-        lon: f.lon,
-        // The fused plugin reports 0 for what it was not given.
-        alt: f.alt.isFinite && f.alt != 0 ? f.alt : null,
-        accuracy: _positive(f.accuracy),
-        speed: f.speed.isFinite ? f.speed : null,
-        speedAccuracy: _positive(f.speedAccuracy),
-        bearing: f.heading.isFinite ? f.heading : null,
-      );
-      // Once the fix itself has been dealt with: the recording's own write
-      // goes to the database first.
-      scheduleMicrotask(() => log.keep(fix));
-    } catch (_) {
-      // The comparison goes without this one.
-    }
-  }
-
-  static double? _positive(double? v) => v != null && v.isFinite && v > 0 ? v : null;
-
-  /// The altitude to keep for the fused fix [f], above the ellipsoid: its
-  /// own, or the satellite receiver's for the same moment on a phone whose
-  /// fused altitude has been caught stuck.
-  double _altitudeFor(RawFix f, int now) {
-    try {
-      final alt = _altitude.pick(f.alt, receivedAt: now);
-      if (_altitude.takeNews()) {
-        _log(
-            DiagKind.altitude,
-            'Fused altitude stuck on ${f.alt.toStringAsFixed(1)} m while the GPS receiver\'s moved: '
-            'altitude is taken from the GPS receiver for the rest of this recording');
-      }
-      return alt.isFinite ? alt : f.alt;
-    } catch (_) {
-      return f.alt;
-    }
-  }
-
-  String? _rawGpsStatus() {
-    try {
-      final log = _gnssLog;
-      final altitude = _altitude.summary;
-      if (log != null) return altitude == null ? log.summary : '${log.summary}, $altitude';
-      if (rawGnssSource == null) return null;
-      return settings.recordRawGps ? 'raw GPS not running' : 'raw GPS switched off';
-    } catch (_) {
-      return null;
     }
   }
 
@@ -490,7 +409,6 @@ class Recorder {
 
   void _onFix(RawFix f) {
     if (!_running) return;
-    _keepAsDelivered(f);
     if (!f.lat.isFinite || !f.lon.isFinite || !f.alt.isFinite) {
       _reject((r) => r.invalid++);
       return;
@@ -511,7 +429,7 @@ class Recorder {
       t: f.t,
       lat: f.lat,
       lon: f.lon,
-      alt: _altitudeFor(f, now) - altOffset,
+      alt: f.alt - altOffset,
       speed: speed,
       accuracy: f.accuracy,
       heading: (f.heading.isFinite && f.heading >= 0 && speed > 0.5) ? f.heading : -1,
@@ -647,8 +565,6 @@ class Recorder {
     }
     if (batteryPercent != null) b.write(', battery $batteryPercent %');
     if (dbErrors > 0) b.write(', $dbErrors POINTS COULD NOT BE SAVED');
-    final raw = _rawGpsStatus();
-    if (raw != null) b.write('; $raw');
     return b.toString();
   }
 
@@ -754,15 +670,12 @@ class Recorder {
     final barometer = _barometer;
     _barometer = null;
     unawaited(barometer?.stop());
-    final gnssLog = _gnssLog;
-    unawaited(gnssLog?.stop());
     final sid = _sessionId;
     _sessionId = null;
     _log(
         DiagKind.recStop,
         'Recording #$sid ${endSession ? 'ended' : 'left open'} by $by after '
         '${formatSpan(DateTime.now().difference(_startedAt).inMilliseconds)}: ${_statusText()}');
-    _gnssLog = null;
     if (!endSession) {
       _sharer?.dispose();
       _sharer = null;

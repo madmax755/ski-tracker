@@ -206,13 +206,15 @@ on the second day) is gondola descent that used to be counted as skiing.
 - **Garbage positions** are only bounded, not removed: a burst of jumping positions longer than
   a minute, or one where the altitude jumps along with the position, still produces a high speed
   (one test day reads 151 km/h instead of 252), and its bogus vertical stays in the totals.
-- **Altitude on Android** is the fused provider's, as position and speed are. On some phones
-  that altitude sticks: the same number fix after fix while the skier rides up or down, then a
-  jump (one day read 13 runs and 6,977 m where 6 and about 4,070 m were skied). The recorder
-  watches the satellite receiver's own altitude beside it (`lib/core/altitude_choice.dart`): a
-  fused altitude still on the very same number after the receiver's has moved 8 m is replaced
-  by the receiver's, and after three such fixes the fused altitude is not used again in that
-  recording. This happens while recording, so it cannot mend a day already stored.
+- **Altitude on Android** is the satellite receiver's, as position and speed are (Android's GPS
+  provider; `lib/services/location_sources.dart`). Recordings used to be made of Google's fused
+  provider, whose altitude sticks on some phones: the same number fix after fix while the skier
+  rides up or down, then a jump (one day read 13 runs and 6,977 m where 6 and about 4,070 m
+  were skied). A day recorded that way is mended once where the receiver's fixes were kept
+  beside it (`lib/services/altitude_mending.dart`): a fused altitude still on the very same
+  number after the receiver's had moved 8 m is replaced by the receiver's, and after three such
+  fixes so is every later one of that recording (`lib/core/altitude_choice.dart`). A day with
+  nothing kept beside it cannot be mended.
 - **Barometric pressure** is used only where the fixes carry it. There the altitude that step 2
   smooths is the barometer's, held to GPS (`lib/core/fused_altitude.dart`, `analysisVersion` 4). A
   recording without pressure is classified from GPS altitude alone.

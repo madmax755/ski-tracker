@@ -56,14 +56,12 @@ optional accounts in `server/`.
   six-digit code sent to it, no password) backs each finished ski day up to the server, and a new
   or reinstalled phone that signs in gets the days back. Only on a server that has accounts
   switched on. See [Accounts and backup](#accounts-and-backup).
-- **Raw GPS as well (Android):** beside each recording the app keeps the satellite receiver's own
-  fixes (Android's GPS provider, one a second) and the fused fixes exactly as they were delivered,
-  for 30 days. A day's menu → **Export GPS comparison** shares one zip: the day's GPX, both
-  sources as CSV and the diagnostics. The recording takes one thing from them: its altitude, on
-  a phone whose fused altitude is caught stuck (the very same number fix after fix while the
-  receiver's climbs or falls; seen on a OnePlus without a barometer, where it doubled a day's
-  runs and vertical). On any other phone the recording is what it was. `tool/compare_gnss.dart`
-  reads the CSV of an export. Switch: Settings → Advanced → *Record raw GPS as well*.
+- **The GPS receiver itself (Android):** a recording is made of the satellite receiver's own
+  fixes (Android's GPS provider), not of Google's fused provider, whose altitude on some phones
+  sticks on an old value and jumps (seen on a OnePlus without a barometer, where it doubled a
+  day's runs and vertical). Recordings made while the app still used the fused provider are
+  mended once, when the app is opened after the update, where the receiver's fixes were kept
+  beside them (builds of December 2026, for 30 days); older days keep their altitudes.
 - A first-run introduction (never shown to an existing install) and a background-recording
   checklist with steps for the phone in hand (OnePlus/Oppo/Realme, Xiaomi, Samsung, Huawei/Honor,
   generic Android, iPhone).
@@ -236,7 +234,8 @@ lib/ui/design/   the design system: tokens, panels, stats, buttons, rows, sheets
 lib/ui/          screens: Track, Map (map/), History and Day (history/, day/), Friends (friends/),
                  Settings (settings/), background checklist (setup/), introduction (onboarding/),
                  the account and backup screens
-packages/raw_gnss/  Android-only plugin: the fixes of LocationManager's GPS provider as a stream
+packages/raw_gnss/  Android-only plugin: the fixes of LocationManager's GPS provider, which
+                 recordings are made of
 server/          Node 20 server for friend groups and optional accounts (zero dependencies),
                  tests, simulator
 docs/            how detection works and how it was evaluated, the privacy policy (and its
@@ -388,12 +387,11 @@ run `./gradlew --stop` in `android/` after building.
   (Les Menuires, 9 Dec 2026), with what was really ridden beside it. The limits that remain (gentle gondolas ridden down, lifts under
   25 m of gain away from a mapped line, two lifts back to back) are listed in
   [docs/detection.md](docs/detection.md).
-- **Raw GPS has run on one phone** (a OnePlus on Android 17, one morning): there the receiver's
-  altitude was sound all morning and the fused one wrong a third of the time, and the choice
-  between them is made from that one phone's evidence. A fused altitude that is wrong without
-  ever repeating itself is not caught. Days recorded before this keep the altitudes they were
-  stored with. Raw GPS adds about 5 to 10 MB to the database per ski day (dropped after 30
-  days), which brings Android's 25 MB backup limit closer.
+- **Recording from the GPS receiver has run on one phone** (a OnePlus on Android 17, one
+  morning, beside the fused provider): positions and speeds were the same fixes, the receiver's
+  altitude was sound all morning and the fused one wrong a third of the time. Without the fused
+  provider there is no position from Wi-Fi or phone masts: indoors and in a tunnel a recording
+  has no fixes until the sky is back.
 - **The notification and the screen can count differently** for a while when an area's piste data
   is saved during a recording: the screen uses the lift lines at once, the recording service from
   its next start. Stored totals always come from the full classification.
