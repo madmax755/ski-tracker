@@ -12,6 +12,28 @@ enum LiftAlert {
   halfMinute,
 }
 
+/// Which of the warnings the rider wants: how early to be told.
+enum LiftAlertTiming {
+  /// Half a minute before the top only.
+  halfMinute,
+
+  /// A minute before the top only.
+  minute,
+
+  /// Both, as they come.
+  both;
+
+  bool gives(LiftAlert alert) => switch (this) {
+        LiftAlertTiming.halfMinute => alert == LiftAlert.halfMinute,
+        LiftAlertTiming.minute => alert == LiftAlert.minute,
+        LiftAlertTiming.both => true,
+      };
+
+  /// As stored; anything else reads as half a minute.
+  static LiftAlertTiming named(String? name) =>
+      LiftAlertTiming.values.firstWhere((t) => t.name == name, orElse: () => LiftAlertTiming.halfMinute);
+}
+
 /// A [LiftAlert] that has come due, and the ride it is for.
 typedef LiftAlertDue = ({LiftAlert alert, LiftProgress progress});
 

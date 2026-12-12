@@ -634,7 +634,7 @@ class Recorder {
       final since = DateTime.now().difference(lastAt).inMilliseconds;
       final due = _liftWatch.check(a, lines, last.t + (since < 0 ? 0 : since));
       _ridingLift = LiftAlertWatch.ridden(a) != null;
-      if (due == null) return;
+      if (due == null || !settings.liftAlertTiming.gives(due.alert)) return;
       final p = due.progress;
       _log(
           DiagKind.liftAlert,

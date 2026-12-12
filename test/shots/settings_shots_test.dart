@@ -29,12 +29,16 @@ void main() {
     await pumpShot(tester, const HomeShell());
     await tester.tap(find.text('Settings'));
     await shot(tester, 'settings');
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -620));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await shot(tester, 'settings_lift');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -320));
     await shot(tester, 'settings_scrolled');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
     await shot(tester, 'settings_scrolled_2');
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
     await shot(tester, 'settings_scrolled_3');
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
+    await settleShot(tester);
     await tester.tap(find.text('Map and data credits'));
     await shot(tester, 'settings_credits');
     await tester.tapAt(const Offset(200, 20));

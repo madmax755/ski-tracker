@@ -20,8 +20,9 @@ optional accounts in `server/`.
 - **Track screen:** a ready panel that agrees with the background checklist, live speed and state,
   the run or lift in progress (with the piste name), today's totals, the mountain forecast, and a
   hold-to-stop button sized for gloves.
-- **Nearly at the top:** on a mapped lift, a notification with a buzz of its own a minute before
-  the top station (two long beats) and again at half a minute (four quick ones), felt with the
+- **Nearly at the top:** on a mapped lift, a notification with a buzz of its own half a minute
+  before the top station, a minute before, or both (a run of short sharp bursts, unlike a message
+  or a call: seven close together at half a minute, five with a beat between at a minute), felt with the
   phone in a pocket and the screen off, and repeated by a watch. A chime can be switched on as
   well. Given by the recorder itself, so it works with the app swiped away. Settings → *On the
   lift* has the switches and a **Try it** row.

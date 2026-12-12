@@ -398,7 +398,7 @@ void main() {
       await reveal(tester, switchOf('Chime as well'));
       expect(tester.widget<Switch>(switchOf('Nearly at the top')).value, isTrue);
       expect(tester.widget<Switch>(switchOf('Chime as well')).value, isFalse);
-      expect(find.textContaining('Two long buzzes'), findsOneWidget);
+      expect(find.textContaining('short sharp buzzes'), findsOneWidget);
 
       await tester.tap(switchOf('Chime as well'));
       await settle(tester);
@@ -434,8 +434,37 @@ void main() {
       expect(again.liftAlertChime, isTrue);
     });
 
+    testWidgets('nearly at the top: half a minute out unless chosen otherwise, and try it gives what is chosen',
+        (tester) async {
+      final app = await open(tester);
+      await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
+      expect(app.settings.liftAlertTiming, LiftAlertTiming.halfMinute);
+      await reveal(tester, find.text('Try it'));
+      await tester.tap(find.text('Try it'));
+      await settle(tester);
+      expect([for (final s in app.liftNotifier.shown) s.alert], [LiftAlert.halfMinute]);
+
+      await reveal(tester, find.text('1 min'), up: true);
+      await tester.tap(find.text('1 min'));
+      await settle(tester);
+      expect(app.settings.liftAlertTiming, LiftAlertTiming.minute);
+      expect((await SharedPreferences.getInstance()).getString('lift.alertTiming'), 'minute');
+      app.liftNotifier.shown.clear();
+      await reveal(tester, find.text('Try it'));
+      await tester.tap(find.text('Try it'));
+      await settle(tester);
+      expect([for (final s in app.liftNotifier.shown) s.alert], [LiftAlert.minute]);
+
+      // A fresh start reads it back; something unknown is half a minute.
+      final again = AppSettings();
+      await tester.runAsync(again.load);
+      expect(again.liftAlertTiming, LiftAlertTiming.minute);
+      expect(LiftAlertTiming.named('sooner'), LiftAlertTiming.halfMinute);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('nearly at the top: try it gives both warnings, the second a few seconds on', (tester) async {
-      final app = await open(tester, prefs: {'lift.alertChime': true});
+      final app = await open(tester, prefs: {'lift.alertChime': true, 'lift.alertTiming': 'both'});
       await pumpScreen(tester, const SettingsScreen(), inScaffold: true);
       await reveal(tester, find.text('Try it'));
       await tester.tap(find.text('Try it'));
@@ -469,7 +498,7 @@ void main() {
       app.liftNotifier.permitted = true;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await settle(tester);
-      expect(find.textContaining('Two long buzzes'), findsOneWidget);
+      expect(find.textContaining('short sharp buzzes'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
