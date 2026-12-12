@@ -23,7 +23,6 @@ README.md describes the app; docs/detection.md how runs and lifts are found.
 | Server tests | `node --test server/test/*.test.js` |
 | Render screens to PNG | `tool/shots.sh <out-dir> [test/shots/<file>]` |
 | Inspect a recording | `dart run tool/analyze_gpx.dart <file.gpx>` |
-| Inspect a GPS comparison export | `dart run tool/compare_gnss.dart <gnss-fixes.csv>` |
 
 Screens are checked by rendering them (`test/shots/`, helpers in
 `test/shots/support.dart`): these tests are skipped unless `SHOT_DIR` is set,

@@ -68,11 +68,6 @@ class FakeDb extends AppDatabase {
   @override
   Future<List<SessionTrack>> tracksForDay(int day) async => [];
 
-  /// Raw GPS fixes kept beside whatever day is asked about.
-  int rawGpsFixes = 0;
-  @override
-  Future<int> gnssFixCount(int day, {String source = 'gps'}) async => rawGpsFixes;
-
   /// The recordings of whatever day is asked about.
   List<StoredSpan> spans = [];
   final deleted = <int>[];

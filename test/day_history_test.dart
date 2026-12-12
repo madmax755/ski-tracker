@@ -416,41 +416,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the GPS comparison is in the menu only for a day with raw GPS fixes beside it', (tester) async {
-      final app = await makeApp(tester);
-      await pumpDay(tester, app, named(syntheticDay()));
-      await tester.tap(find.byTooltip('More'));
-      await settle(tester);
-      expect(find.text('Share GPX file'), findsOneWidget);
-      expect(find.text('Export GPS comparison'), findsNothing);
-      await tester.tapAt(const Offset(10, 10));
-      await settle(tester);
-
-      // Fixes arrive while the day is open (it is being recorded): the menu
-      // looks again each time it is opened.
-      app.db.rawGpsFixes = 28411;
-      await tester.tap(find.byTooltip('More'));
-      await settle(tester);
-      await tester.tapAt(const Offset(10, 10));
-      await settle(tester);
-      await tester.tap(find.byTooltip('More'));
-      await settle(tester);
-      expect(find.text('Export GPS comparison'), findsOneWidget);
-      // With the other files of the day, before what changes it.
-      double y(String text) => tester.getTopLeft(find.text(text)).dy;
-      expect(y('Export GPS comparison'), greaterThan(y('Save GPX to a file…')));
-      expect(y('Export GPS comparison'), lessThan(y('Recordings')));
-      await tester.tapAt(const Offset(10, 10));
-      await settle(tester);
-
-      // And a day opened with them has it at once.
-      await pumpDay(tester, app, named(syntheticDay()));
-      await tester.tap(find.byTooltip('More'));
-      await settle(tester);
-      expect(find.text('Export GPS comparison'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
     testWidgets('the recordings of a day are listed, and a stray one can be deleted', (tester) async {
       final app = await makeApp(tester);
       final day = named(syntheticDay());

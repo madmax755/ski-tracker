@@ -62,12 +62,9 @@ class SessionSummary {
   final int? lastTime;
   final int withPressure;
   final double? altOffset;
-
-  /// Fixes of the satellite receiver itself kept beside it (`gnss_fixes`).
-  final int rawFixes;
   const SessionSummary(
       this.id, this.startedAt, this.endedAt, this.pointCount, this.firstTime, this.lastTime, this.withPressure,
-      {this.altOffset, this.rawFixes = 0});
+      {this.altOffset});
 }
 
 /// What a deletion took away, kept in the recently deleted tables until it is
@@ -115,13 +112,15 @@ class AppDatabase {
   /// 2: points.pressure, day_summaries.analysis_version, events.
   /// 3: sessions.alt_offset.
   /// 4: deleted, deleted_sessions, deleted_points (recently deleted).
-  /// 5: gnss_fixes (fixes as each source delivered them, for comparing sources).
+  /// 5: gnss_fixes (fixes as each source delivered them, while Android
+  ///    recordings were made of the fused provider's and the receiver's were
+  ///    kept beside them; no longer written).
   static const int schemaVersion = 5;
 
   /// How long a deleted recording or day can still be restored.
   static const Duration keepDeleted = Duration(days: 30);
 
-  /// How long the fixes kept for comparing sources stay (`gnss_fixes`).
+  /// How long those fixes stay (`gnss_fixes`).
   static const Duration keepGnssFixes = Duration(days: 30);
 
   /// The diagnostics log is cut back to this many lines.
@@ -622,25 +621,17 @@ class AppDatabase {
              (SELECT MAX(t) FROM points p WHERE p.session_id = s.id) AS last,
              (SELECT COUNT(*) FROM points p WHERE p.session_id = s.id AND p.pressure >= 0) AS np
       FROM sessions s ORDER BY s.id DESC LIMIT ?''', [limit]);
-    final raw = <int, int>{};
-    try {
-      for (final r in await db.rawQuery(
-          'SELECT session_id AS id, COUNT(*) AS n FROM gnss_fixes WHERE source = ? GROUP BY session_id',
-          [GnssSource.gps])) {
-        raw[r['id'] as int] = r['n'] as int;
-      }
-    } catch (_) {
-      // The recordings are worth listing without it.
-    }
     return [
       for (final r in rows)
         SessionSummary(r['id'] as int, r['t0'] as int, r['t1'] as int?, r['n'] as int, r['first'] as int?,
             r['last'] as int?, r['np'] as int,
-            altOffset: (r['off'] as num?)?.toDouble(), rawFixes: raw[r['id'] as int] ?? 0),
+            altOffset: (r['off'] as num?)?.toDouble()),
     ];
   }
 
-  /// Keep [f] as its source delivered it, beside recording [sessionId].
+  /// Keep [f] as its source delivered it, beside recording [sessionId]. The
+  /// app wrote these while recordings were made of the fused provider's fixes;
+  /// nothing does now but the tests of what is done with them.
   Future<void> insertGnssFix(int sessionId, GnssFix f) {
     return db.insert('gnss_fixes', {
       'session_id': sessionId,
@@ -667,64 +658,89 @@ class AppDatabase {
     });
   }
 
-  /// Only the fixes kept beside a recording that still has points on the day
-  /// count: those of a deleted recording wait, unseen, to be restored with it.
-  static const _gnssOfDay =
-      'day = ? AND session_id IN (SELECT DISTINCT session_id FROM points WHERE day = ?)';
-
-  /// How many fixes of [source] are kept for [day] (by the phone's clock when
-  /// they arrived).
-  Future<int> gnssFixCount(int day, {String source = GnssSource.gps}) async {
-    final rows = await db
-        .rawQuery('SELECT COUNT(*) AS n FROM gnss_fixes WHERE $_gnssOfDay AND source = ?', [day, day, source]);
-    return rows.first['n'] as int;
+  /// The recordings that have fixes of the satellite receiver kept beside
+  /// them.
+  Future<List<int>> sessionsWithReceiverFixes() async {
+    final rows = await db.rawQuery(
+        'SELECT DISTINCT session_id AS id FROM gnss_fixes WHERE source = ? ORDER BY session_id', [GnssSource.gps]);
+    return [for (final r in rows) r['id'] as int];
   }
 
-  /// The fixes kept for [day], every source, recording by recording in the
-  /// order they arrived.
-  Future<List<({int sessionId, GnssFix fix})>> gnssFixesForDay(int day) async {
+  /// The fixes kept beside recording [sessionId], both sources, in the order
+  /// they arrived.
+  Future<List<GnssFix>> gnssFixesForSession(int sessionId) async {
     final rows = await db.query('gnss_fixes',
-        where: _gnssOfDay, whereArgs: [day, day], orderBy: 'session_id, received_at, id');
+        where: 'session_id = ?', whereArgs: [sessionId], orderBy: 'received_at, id');
     return [
       for (final r in rows)
-        (
-          sessionId: r['session_id'] as int,
-          fix: GnssFix(
-            source: r['source'] as String,
-            t: r['t'] as int,
-            receivedAt: r['received_at'] as int,
-            lat: (r['lat'] as num).toDouble(),
-            lon: (r['lon'] as num).toDouble(),
-            alt: (r['alt'] as num?)?.toDouble(),
-            accuracy: (r['accuracy'] as num?)?.toDouble(),
-            verticalAccuracy: (r['v_accuracy'] as num?)?.toDouble(),
-            speed: (r['speed'] as num?)?.toDouble(),
-            speedAccuracy: (r['speed_accuracy'] as num?)?.toDouble(),
-            bearing: (r['bearing'] as num?)?.toDouble(),
-            bearingAccuracy: (r['bearing_accuracy'] as num?)?.toDouble(),
-            mslAlt: (r['msl_alt'] as num?)?.toDouble(),
-            mslAccuracy: (r['msl_accuracy'] as num?)?.toDouble(),
-            satellites: r['satellites'] as int?,
-            cn0Mean: r['cn0_mean'] as int?,
-            cn0Max: r['cn0_max'] as int?,
-            elapsedMs: r['elapsed_ms'] as int?,
-            provider: r['provider'] as String?,
-          ),
+        GnssFix(
+          source: r['source'] as String,
+          t: r['t'] as int,
+          receivedAt: r['received_at'] as int,
+          lat: (r['lat'] as num).toDouble(),
+          lon: (r['lon'] as num).toDouble(),
+          alt: (r['alt'] as num?)?.toDouble(),
+          accuracy: (r['accuracy'] as num?)?.toDouble(),
+          verticalAccuracy: (r['v_accuracy'] as num?)?.toDouble(),
+          speed: (r['speed'] as num?)?.toDouble(),
+          speedAccuracy: (r['speed_accuracy'] as num?)?.toDouble(),
+          bearing: (r['bearing'] as num?)?.toDouble(),
+          bearingAccuracy: (r['bearing_accuracy'] as num?)?.toDouble(),
+          mslAlt: (r['msl_alt'] as num?)?.toDouble(),
+          mslAccuracy: (r['msl_accuracy'] as num?)?.toDouble(),
+          satellites: r['satellites'] as int?,
+          cn0Mean: r['cn0_mean'] as int?,
+          cn0Max: r['cn0_max'] as int?,
+          elapsedMs: r['elapsed_ms'] as int?,
+          provider: r['provider'] as String?,
         ),
     ];
   }
 
-  /// Delete the fixes kept for comparing sources that arrived more than
+  /// The altitude correction recording [sessionId] was made with, if it was
+  /// written down.
+  Future<double?> altOffsetOfSession(int sessionId) async {
+    final rows = await db.query('sessions', columns: ['alt_offset'], where: 'id = ?', whereArgs: [sessionId]);
+    return rows.isEmpty ? null : (rows.first['alt_offset'] as num?)?.toDouble();
+  }
+
+  /// The stored altitude of each point of recording [sessionId], by its time.
+  Future<Map<int, double>> altitudesOfSession(int sessionId) async {
+    final rows = await db.query('points', columns: ['t', 'alt'], where: 'session_id = ?', whereArgs: [sessionId]);
+    return {for (final r in rows) r['t'] as int: (r['alt'] as num).toDouble()};
+  }
+
+  /// The days recording [sessionId] has points on.
+  Future<List<int>> daysOfSession(int sessionId) async {
+    final rows =
+        await db.rawQuery('SELECT DISTINCT day FROM points WHERE session_id = ? ORDER BY day', [sessionId]);
+    return [for (final r in rows) r['day'] as int];
+  }
+
+  /// Give the points of recording [sessionId] at the times in [altitudes]
+  /// those altitudes, and have the days they are on summarised afresh.
+  /// Returns how many points changed.
+  Future<int> setAltitudes(int sessionId, Map<int, double> altitudes) async {
+    if (altitudes.isEmpty) return 0;
+    int changed = 0;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final e in altitudes.entries) {
+        batch.update('points', {'alt': e.value}, where: 'session_id = ? AND t = ?', whereArgs: [sessionId, e.key]);
+      }
+      for (final n in await batch.commit()) {
+        if (n is int) changed += n;
+      }
+      await txn.rawDelete(
+          'DELETE FROM day_summaries WHERE day IN (SELECT DISTINCT day FROM points WHERE session_id = ?)', [sessionId]);
+    });
+    return changed;
+  }
+
+  /// Delete the fixes kept beside recordings that arrived more than
   /// [keepGnssFixes] before [now]. Returns how many went.
   Future<int> pruneGnssFixes({int? now}) => db.rawDelete('DELETE FROM gnss_fixes WHERE received_at < ?',
       [(now ?? DateTime.now().millisecondsSinceEpoch) - keepGnssFixes.inMilliseconds]);
-
-  /// The altitude correction of each recording that has points on [day].
-  Future<Map<int, double?>> altOffsetsForDay(int day) async {
-    final rows = await db.rawQuery(
-        'SELECT id, alt_offset FROM sessions WHERE id IN (SELECT DISTINCT session_id FROM points WHERE day = ?)', [day]);
-    return {for (final r in rows) r['id'] as int: (r['alt_offset'] as num?)?.toDouble()};
-  }
 
   /// What each recording has stored on [day], oldest first.
   Future<List<StoredSpan>> recordingSpans(int day) => _recordingSpans(db, day);

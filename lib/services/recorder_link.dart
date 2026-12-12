@@ -80,7 +80,6 @@ class AndroidServiceLink extends RecorderLink {
   @override
   Future<String?> start() async {
     if (await FlutterForegroundTask.isRunningService) return null;
-    await _preflight();
     final result = await FlutterForegroundTask.startService(
       serviceId: 4201,
       serviceTypes: const [ForegroundServiceTypes.location],
@@ -94,19 +93,6 @@ class AndroidServiceLink extends RecorderLink {
       ServiceRequestSuccess() => null,
       ServiceRequestFailure(:final error) => '$error',
     };
-  }
-
-  /// Open the same location request once from the UI. If Android's location
-  /// settings do not allow it, this is what makes the system offer its
-  /// "turn on location accuracy" dialog; the service has no activity to show
-  /// it with and would only be able to retry. Never blocks the start: with the
-  /// dialog still open the service simply retries until the answer is yes.
-  Future<void> _preflight() async {
-    try {
-      await androidServiceLocationSource().first.timeout(const Duration(seconds: 3));
-    } catch (_) {
-      // No fix yet, or settings refused: the recorder reports what is wrong.
-    }
   }
 
   @override

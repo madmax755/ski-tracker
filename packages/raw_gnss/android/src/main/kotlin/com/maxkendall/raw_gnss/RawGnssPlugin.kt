@@ -8,6 +8,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.EventChannel
 
@@ -17,8 +18,9 @@ import io.flutter.plugin.common.EventChannel
  * receiver itself reports.
  *
  * It needs no Activity (it runs in the recording service's engine as well as
- * the app's) and asks for no permission: without fine location the stream
- * gives one error and ends. Nothing here may take the app down, so every
+ * the app's) and asks for no permission: without fine location, or with
+ * location switched off, the stream gives one error and ends, and listening
+ * again later tries again. Nothing here may take the app down, so every
  * platform call is guarded.
  */
 class RawGnssPlugin : FlutterPlugin, EventChannel.StreamHandler {
@@ -53,6 +55,10 @@ class RawGnssPlugin : FlutterPlugin, EventChannel.StreamHandler {
                 fail(events, "NO_GPS_PROVIDER", "This phone has no GPS provider")
                 return
             }
+            if (!locations.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                fail(events, "LOCATION_OFF", "Location is switched off")
+                return
+            }
             val onFix = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
                     try {
@@ -63,8 +69,7 @@ class RawGnssPlugin : FlutterPlugin, EventChannel.StreamHandler {
                 }
 
                 // Android before 11 calls these three without a default to fall
-                // back on. With location switched off the request stays in
-                // place and the fixes come back by themselves.
+                // back on.
                 @Deprecated("Deprecated in Java")
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
                 }
@@ -72,7 +77,11 @@ class RawGnssPlugin : FlutterPlugin, EventChannel.StreamHandler {
                 override fun onProviderEnabled(provider: String) {
                 }
 
+                // Location switched off while listening: said once, and the
+                // stream ends like one that could not start.
                 override fun onProviderDisabled(provider: String) {
+                    stop()
+                    fail(events, "LOCATION_OFF", "Location is switched off")
                 }
             }
             // Callbacks on the main looper, which is also where an event sink
@@ -118,7 +127,12 @@ class RawGnssPlugin : FlutterPlugin, EventChannel.StreamHandler {
     private fun describe(fix: Location): Map<String, Any?> {
         val m = HashMap<String, Any?>()
         m["t"] = fix.time
-        m["elapsedMs"] = fix.elapsedRealtimeNanos / 1000000L
+        val elapsedMs = fix.elapsedRealtimeNanos / 1000000L
+        m["elapsedMs"] = elapsedMs
+        // The same moment by the phone's clock, which everything else the
+        // app times goes by. The satellites' own time can be a second out
+        // against it, and on old receivers years.
+        m["clockT"] = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - elapsedMs)
         m["lat"] = fix.latitude
         m["lon"] = fix.longitude
         m["provider"] = fix.provider

@@ -102,11 +102,9 @@ class AppSettings extends ChangeNotifier {
   /// The same out loud as well (`lift.alertChime`).
   bool liftAlertChime = false;
 
-  /// Android: keep the satellite receiver's own fixes beside each recording
-  /// (`gnss.recordRaw`): to compare with the fused ones the recording is made
-  /// of, and for the recording to take its altitude from where the fused one
-  /// gets stuck.
-  bool recordRawGps = true;
+  /// Whether the days recorded with a stuck fused altitude have been given
+  /// the receiver's (`gnss.altitudesMended`; see `mendStuckAltitudes`).
+  bool altitudesMended = false;
 
   /// The skier's home or chalet, for one-tap directions (`route.home`).
   SavedPlace? home;
@@ -189,7 +187,7 @@ class AppSettings extends ChangeNotifier {
     routeStepHaptics = _prefs.getBool('route.stepHaptics') ?? true;
     liftAlerts = _prefs.getBool('lift.alerts') ?? true;
     liftAlertChime = _prefs.getBool('lift.alertChime') ?? false;
-    recordRawGps = _prefs.getBool('gnss.recordRaw') ?? true;
+    altitudesMended = _prefs.getBool('gnss.altitudesMended') ?? false;
     home = SavedPlace.decode(_prefs.getString('route.home'));
     routeRecents = SavedPlace.decodeList(_prefs.getString('route.recents'));
     routeResume = _prefs.getString('route.resume');
@@ -399,10 +397,9 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setRecordRawGps(bool v) async {
-    recordRawGps = v;
-    await _prefs.setBool('gnss.recordRaw', v);
-    notifyListeners();
+  Future<void> setAltitudesMended() async {
+    altitudesMended = true;
+    await _prefs.setBool('gnss.altitudesMended', true);
   }
 
   /// Home, or null to forget it.

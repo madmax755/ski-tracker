@@ -1,8 +1,10 @@
 import 'gnss_fix.dart';
 
-/// Chooses, fix by fix, whose height a recording keeps on a phone with two
-/// sources of it: Google's fused provider, which the recording is made of,
-/// and the satellite receiver itself.
+/// Chooses, fix by fix, whose height a recording keeps that has two sources
+/// of it: Google's fused provider, which Android recordings used to be made
+/// of, and the satellite receiver itself. Recordings are made of the
+/// receiver's fixes now; this is what mends the ones stored before, from the
+/// fixes kept beside them (`mendStuckAltitudes`).
 ///
 /// The fused height is believed until this phone shows that it cannot be.
 /// The fault it is caught by: on some phones the fused provider hands out a

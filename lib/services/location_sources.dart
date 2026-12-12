@@ -1,40 +1,23 @@
 import 'dart:io' show Platform;
 
-import 'package:fl_location/fl_location.dart' as fl;
 import 'package:geolocator/geolocator.dart' as geo;
 import 'package:raw_gnss/raw_gnss.dart';
 
 import '../core/gnss_fix.dart';
 import 'recorder.dart';
 
-/// Android, inside the recording service: Google's fused provider at high
-/// accuracy, at most one fix per second, only after moving 5 m. It needs no
-/// Activity, so it keeps working when the UI is gone.
-Stream<RawFix> androidServiceLocationSource() {
-  return fl.FlLocation.getLocationStream(
-    accuracy: fl.LocationAccuracy.navigation,
-    interval: 1000,
-    distanceFilter: 5,
-  ).map((l) => RawFix(
-        t: l.millisecondsSinceEpoch.round(),
-        lat: l.latitude,
-        lon: l.longitude,
-        alt: l.altitude,
-        speed: l.speed,
-        heading: l.heading,
-        accuracy: l.accuracy,
-        speedAccuracy: l.speedAccuracy,
-      ));
-}
-
 /// Android, inside the recording service: the satellite receiver's own fixes
-/// (`LocationManager`'s GPS provider through the `raw_gnss` plugin), one a
-/// second whether moving or not. Kept beside the recording to compare with
-/// the fused fixes above; it needs no Activity either.
-Stream<GnssFix> androidRawGnssSource() => RawGnss.fixes()
-    .map((m) => GnssFix.fromPlatform(m, receivedAt: DateTime.now().millisecondsSinceEpoch))
-    .where((f) => f != null)
-    .cast<GnssFix>();
+/// (`LocationManager`'s GPS provider through the `raw_gnss` plugin), passed
+/// on after moving 5 m. Not Google's fused provider: on some phones its
+/// altitude sticks on an old value and jumps. It needs no Activity, so it
+/// keeps working when the UI is gone.
+Stream<RawFix> androidServiceLocationSource() => afterMoving(
+      RawGnss.fixes()
+          .map((m) => GnssFix.fromPlatform(m, receivedAt: DateTime.now().millisecondsSinceEpoch))
+          .where((f) => f != null)
+          .map((f) => RawFix.ofReceiver(f!)),
+      5,
+    );
 
 /// iOS: standard background location updates.
 Stream<RawFix> appleLocationSource() {

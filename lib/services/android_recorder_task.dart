@@ -96,8 +96,6 @@ class RecorderTaskHandler extends TaskHandler {
       geoid: await loadGeoidModel(),
       // From here, not from the app: it is felt with the app swiped away.
       onLiftAlert: (due) => _liftAlerts.present(due, chime: settings.liftAlertChime),
-      // A second source beside the fused one, for comparing the two.
-      rawGnssSource: androidRawGnssSource,
     );
     _recorder = recorder;
     await recorder.start(by: bySystem ? 'Android (service restart)' : 'the app');
