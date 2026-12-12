@@ -85,7 +85,7 @@ class MotionClassifier {
     final hSpeed = List<double>.filled(n, 0);
     final vRate = List<double>.filled(n, 0);
     _windowRates(pts, alt, cum, hSpeed, vRate);
-    final speed = _robustSpeed(pts, alt, cum, hSpeed);
+    final speed = _alongSlope(pts, raw, cum, _robustSpeed(pts, alt, cum, hSpeed));
 
     // A track that never comes near a mapped lift is classified exactly as
     // if there were no map.
@@ -271,9 +271,11 @@ class MotionClassifier {
       final after = i + 1 < n && pts[i + 1].t - pts[i].t <= 2500 ? rawV[i + 1] : null;
       double v = rawV[i];
       if (before != null && after != null) {
-        // The middle one of the three: a single wild reading, up or down,
-        // goes; a peak held for two fixes stands.
-        final lo = math.min(before, after), hi = math.max(before, after);
+        // Between the two beside it: a single wild reading, up or down,
+        // goes. The fastest second of a run stands: speed rises to it and
+        // falls from it, so it is only a little above both.
+        final lo = math.min(before, after);
+        final hi = math.max(math.max(before, after), lo + config.speedPeakSlack);
         v = v < lo ? lo : (v > hi ? hi : v);
       } else {
         // One neighbour only: it cannot vouch for much more than itself.
@@ -339,6 +341,57 @@ class MotionClassifier {
   /// the speed then plus a free fall through the height lost since. Looking
   /// back 10 s and more, an honest reading is far inside this (a skier doing
   /// 90 km/h loses several times the slack in that time).
+  /// [v], the speed over the map, as the speed along the slope.
+  ///
+  /// The slope at a fix comes from the fixes up to three before and three
+  /// after it, twice over: as the middle one of the slopes from each fix to
+  /// the next, and as the middle one of the slopes between every two of
+  /// them. The gentler of the two is taken. Altitude has its faults, and
+  /// each way of asking is deaf to some of them: where a phone repeats one
+  /// altitude fix after fix and then jumps, most steps are level and the
+  /// first says so; where every altitude is a few metres out, the second
+  /// averages that away over the longer distances. Slow or sparse fixes say
+  /// too little about the slope, and the speed stays as it is.
+  List<double> _alongSlope(List<TrackPoint> pts, List<double> alt, List<double> cum, List<double> v) {
+    final n = pts.length;
+    final out = List<double>.of(v);
+    final steps = <double>[], spans = <double>[];
+    double middle(List<double> of) {
+      of.sort();
+      final c = of.length;
+      return c.isOdd ? of[c ~/ 2] : (of[c ~/ 2 - 1] + of[c ~/ 2]) / 2;
+    }
+
+    for (int i = 0; i < n; i++) {
+      if (v[i] <= 0) continue;
+      int a = i, b = i;
+      while (a > 0 && i - a < 3 && pts[a].t - pts[a - 1].t <= 3000) {
+        a--;
+      }
+      while (b + 1 < n && b - i < 3 && pts[b + 1].t - pts[b].t <= 3000) {
+        b++;
+      }
+      if (b - a < 4) continue;
+      final trust = (((cum[b] - cum[a]) / config.slopeMinDistanceM - 0.5) * 2).clamp(0.0, 1.0);
+      if (trust == 0) continue;
+      steps.clear();
+      spans.clear();
+      for (int j = a; j < b; j++) {
+        for (int k = j + 1; k <= b; k++) {
+          final d = cum[k] - cum[j];
+          if (d < 2) continue;
+          final g = (alt[k] - alt[j]) / d;
+          spans.add(g);
+          if (k == j + 1) steps.add(g);
+        }
+      }
+      if (steps.length < 4) continue;
+      final slope = math.min(middle(steps).abs(), middle(spans).abs()).clamp(0.0, config.slopeMaxGradient);
+      out[i] = math.min(v[i] * (1 + trust * (math.sqrt(1 + slope * slope) - 1)), config.maxPlausibleSpeed);
+    }
+    return out;
+  }
+
   List<double> _energyBound(List<TrackPoint> pts, List<double> alt, List<double> v) {
     final out = List<double>.of(v);
     int lo = 0, hi = 0;

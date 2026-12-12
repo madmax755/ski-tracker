@@ -9,12 +9,13 @@ import 'diagnostics.dart' show formatSpan;
 typedef RawGnssSource = Stream<GnssFix> Function();
 
 /// Keeps the satellite receiver's own fixes beside a recording, so they can
-/// be compared with the fused fixes the recording is made of.
+/// be compared with the fused fixes the recording is made of, and hands each
+/// one on ([onFix]) for the recorder to take its altitude from.
 ///
-/// A passenger of the recording: nothing here is used for it, and nothing
-/// here may disturb it. Whatever goes wrong (no such plugin, no permission,
-/// a stream that dies or goes quiet, a write that fails) is reported once
-/// through [onStatus] and otherwise ignored. No method throws.
+/// A passenger of the recording: nothing here may disturb it. Whatever goes
+/// wrong (no such plugin, no permission, a stream that dies or goes quiet, a
+/// write that fails) is reported once through [onStatus] and otherwise
+/// ignored. No method throws.
 class GnssLog {
   final AppDatabase db;
   final RawGnssSource source;
@@ -22,6 +23,9 @@ class GnssLog {
   /// Called with a short text when the receiver starts delivering, fails,
   /// goes quiet or comes back. Never called per fix.
   final void Function(String status)? onStatus;
+
+  /// Called with each fix of the receiver as it arrives.
+  final void Function(GnssFix fix)? onFix;
 
   /// How long after a failure the stream is started again, the first few
   /// times and from then on.
@@ -40,6 +44,7 @@ class GnssLog {
     this.db,
     this.source, {
     this.onStatus,
+    this.onFix,
     this.retryAfter = const Duration(seconds: 30),
     this.slowRetryAfter = const Duration(minutes: 5),
     this.quietAfter = const Duration(minutes: 2),
@@ -126,6 +131,11 @@ class GnssLog {
       _lastFixAt = now;
     } catch (_) {
       // Bookkeeping only: the fix is still kept.
+    }
+    try {
+      onFix?.call(fix);
+    } catch (_) {
+      // A listener's trouble is not the log's.
     }
     keep(fix);
   }

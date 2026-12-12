@@ -94,16 +94,18 @@ void main() {
     // All taken again at analysis version 6: the speeds are smoothed over three
     // fixes instead of five; runs, lifts and altitudes are as they were.
     // And at version 7: a run ends where the queue for the next lift begins.
+    // And at version 8: the speeds are along the slope and the fastest second
+    // stands; altitudes, runs, lifts and their totals are as they were.
     const before = {
-      'day 1': '2677:7e2b8cf3f3b23931',
-      'day 2': '2692:-f8b75e2bfe74709',
-      'day 3': '2685:9a250681d742153',
-      'day 7': '2670:-5ead4115c7b732f9',
-      'day 42': '2699:-7fdd4b0572c05ced',
-      'resort 1': '10047:-f09765878a9a210',
-      'resort-inc 1': '10047:1b47e9fdfcd7d6d2',
-      'resort 2': '10047:29ef237a209c731c',
-      'resort-inc 2': '10047:-5e05b6f6338ddfc3',
+      'day 1': '2677:48d13d1315311e9c',
+      'day 2': '2692:64cb8cdcd212cd43',
+      'day 3': '2685:-59ac68edb916bee',
+      'day 7': '2670:351a7189e892338e',
+      'day 42': '2699:-d25ebcfa42d0fef',
+      'resort 1': '10047:2de527581d8be2a7',
+      'resort-inc 1': '10047:-107a9742f0f72d07',
+      'resort 2': '10047:-5ae0399b8ba6a26d',
+      'resort-inc 2': '10047:-426cdbcb29142ac0',
     };
 
     test('is classified exactly as before, altitude to the last bit', () {

@@ -138,8 +138,9 @@ class AdvancedSettingsScreen extends StatelessWidget {
                       SwitchRow(
                         icon: Icons.satellite_alt_outlined,
                         title: 'Record raw GPS as well',
-                        subtitle: 'Keeps the satellite receiver\'s own fixes beside each recording, for '
-                            '"Export GPS comparison" in a day\'s menu.',
+                        subtitle: 'Keeps the satellite receiver\'s own fixes beside each recording. Altitude is '
+                            'taken from them on a phone whose usual source gets stuck, and "Export GPS '
+                            'comparison" in a day\'s menu shares both.',
                         value: s.recordRawGps,
                         onChanged: (on) => _setRecordRawGps(app, on),
                       ),

@@ -59,8 +59,11 @@ optional accounts in `server/`.
 - **Raw GPS as well (Android):** beside each recording the app keeps the satellite receiver's own
   fixes (Android's GPS provider, one a second) and the fused fixes exactly as they were delivered,
   for 30 days. A day's menu → **Export GPS comparison** shares one zip: the day's GPX, both
-  sources as CSV and the diagnostics. Nothing uses them yet; they are there to find out which
-  source to trust on which phone. Switch: Settings → Advanced → *Record raw GPS as well*.
+  sources as CSV and the diagnostics. The recording takes one thing from them: its altitude, on
+  a phone whose fused altitude is caught stuck (the very same number fix after fix while the
+  receiver's climbs or falls; seen on a OnePlus without a barometer, where it doubled a day's
+  runs and vertical). On any other phone the recording is what it was. `tool/compare_gnss.dart`
+  reads the CSV of an export. Switch: Settings → Advanced → *Record raw GPS as well*.
 - A first-run introduction (never shown to an existing install) and a background-recording
   checklist with steps for the phone in hand (OnePlus/Oppo/Realme, Xiaomi, Samsung, Huawei/Honor,
   generic Android, iPhone).
@@ -385,10 +388,12 @@ run `./gradlew --stop` in `android/` after building.
   (Les Menuires, 9 Dec 2026), with what was really ridden beside it. The limits that remain (gentle gondolas ridden down, lifts under
   25 m of gain away from a mapped line, two lifts back to back) are listed in
   [docs/detection.md](docs/detection.md).
-- **Raw GPS has not run on a phone yet.** It is compiled into the Android build and tested with a
-  stand-in source; what the receiver really delivers is what the first day with it will show. It
-  adds about 5 to 10 MB to the database per ski day (dropped after 30 days), which brings Android's
-  25 MB backup limit closer.
+- **Raw GPS has run on one phone** (a OnePlus on Android 17, one morning): there the receiver's
+  altitude was sound all morning and the fused one wrong a third of the time, and the choice
+  between them is made from that one phone's evidence. A fused altitude that is wrong without
+  ever repeating itself is not caught. Days recorded before this keep the altitudes they were
+  stored with. Raw GPS adds about 5 to 10 MB to the database per ski day (dropped after 30
+  days), which brings Android's 25 MB backup limit closer.
 - **The notification and the screen can count differently** for a while when an area's piste data
   is saved during a recording: the screen uses the lift lines at once, the recording service from
   its next start. Stored totals always come from the full classification.

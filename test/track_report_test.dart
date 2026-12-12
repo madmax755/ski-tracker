@@ -97,7 +97,7 @@ void main() {
           'runs': 4,
           'lifts': 4,
           'verticalM': day.truth.verticalDescentM.round(),
-          'topSpeedKmh': 86,
+          'topSpeedKmh': 90,
           'maxTopSpeedKmh': 95,
           'utcOffset': '+01:00',
           'liftList': [
@@ -125,7 +125,7 @@ void main() {
       expect(problems[0], 'runs: expected 6, got 4');
       expect(problems[1], 'lifts: expected 3, got 4');
       expect(problems[2], 'vertical: expected 3000 m ±10 %, got ${s.verticalDescentM.round()} m');
-      expect(problems[3], startsWith('top speed: expected 60 ±8 km/h, got 8'));
+      expect(problems[3], startsWith('top speed: expected 60 ±8 km/h, got 9'));
       expect(problems[4], contains('above the stated maximum of 50 km/h'));
     });
 
@@ -134,7 +134,7 @@ void main() {
         'runs': 5,
         'lifts': 3,
         'verticalM': 2500,
-        'topSpeedKmh': 75,
+        'topSpeedKmh': 80,
         'tolerance': {'runs': 1, 'lifts': 1, 'verticalPct': 20, 'topSpeedKmh': 15},
       });
       expect(e.check(report), isEmpty);

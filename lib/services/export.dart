@@ -141,6 +141,8 @@ String gpsComparisonReadme(int day, Map<int, double?> altOffsets) {
     ..writeln(gpxFileName(day))
     ..writeln('  The day as the app recorded it, the same file as "Share GPX file": the fused')
     ..writeln('  fixes it stored, one track per recording, heights corrected to sea level.')
+    ..writeln('  Where the fused height was caught stuck, the height is the gps one of that')
+    ..writeln('  moment; diagnostics.txt says when ("altitude").')
     ..writeln()
     ..writeln(gnssCsvFileName(day))
     ..writeln('  Every fix as each source delivered it, nothing filtered or corrected, one line')

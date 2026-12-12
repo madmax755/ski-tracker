@@ -85,7 +85,9 @@ class SyntheticDayGenerator {
         truth.skiSeconds += 1;
         truth.skiDistanceM += math.sqrt(speed * speed + vertRate * vertRate);
         if (vertRate < 0) truth.verticalDescentM += -vertRate;
-        if (speed > truth.topSpeed) truth.topSpeed = speed;
+        // Along the slope, as the classifier gives it.
+        final along = math.sqrt(speed * speed + vertRate * vertRate);
+        if (along > truth.topSpeed) truth.topSpeed = along;
       case _Kind.lift:
         truth.liftSeconds += 1;
         truth.liftVerticalM += vertRate;
