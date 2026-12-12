@@ -7,11 +7,13 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../core/lift_alert.dart';
 
 /// How the phone buzzes for each warning, as Android takes it: a wait, then
-/// on and off in turn, in milliseconds. A minute out is two long beats; half
-/// a minute out is four quick ones. Neither is the short buzz of a message.
+/// on and off in turn, in milliseconds. Both are a run of short sharp
+/// bursts, which is neither the one or two buzzes of a message nor the long
+/// pulses of a call: five with a beat between them a minute out, seven
+/// close together at half a minute.
 const liftAlertBuzz = <LiftAlert, List<int>>{
-  LiftAlert.minute: [0, 450, 250, 450],
-  LiftAlert.halfMinute: [0, 180, 130, 180, 130, 180, 130, 180],
+  LiftAlert.minute: [0, 90, 180, 90, 180, 90, 180, 90, 180, 90],
+  LiftAlert.halfMinute: [0, 90, 70, 90, 70, 90, 70, 90, 70, 90, 70, 90, 70, 90],
 };
 
 /// Tells the rider the top of the lift is coming up, with the phone in a
@@ -71,9 +73,16 @@ class LiftAlertNotifier {
 
   /// Android gives sound and buzz to a channel, for good, when it is made.
   /// So a warning has one channel with the chime and one without, and only
-  /// the pair in use exists (the phone's settings list them).
+  /// the pair in use exists (the phone's settings list them). The number
+  /// is the buzz pattern's: a new pattern needs a new channel.
   static String channelId(LiftAlert alert, {required bool chime}) =>
-      'lift_${alert.name}_${chime ? 'chime' : 'buzz'}';
+      'lift_${alert.name}_${chime ? 'chime' : 'buzz'}_2';
+
+  /// The channels of the first patterns (two long beats, four quick ones).
+  static List<String> get oldChannelIds => [
+        for (final alert in LiftAlert.values)
+          for (final kind in const ['chime', 'buzz']) 'lift_${alert.name}_$kind',
+      ];
 
   static String channelName(LiftAlert alert) => switch (alert) {
         LiftAlert.minute => 'Top of the lift: 1 minute',
@@ -114,6 +123,9 @@ class LiftAlertNotifier {
       // each warning once.
       for (final other in LiftAlert.values) {
         await _android?.deleteNotificationChannel(channelId: channelId(other, chime: !chime));
+      }
+      for (final old in oldChannelIds) {
+        await _android?.deleteNotificationChannel(channelId: old);
       }
     } catch (_) {
       // A channel left behind does no harm.

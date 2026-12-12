@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/lift_alert.dart';
 import '../../services/permissions.dart';
 import '../app_scope.dart';
+import '../theme.dart';
 import '../widgets.dart';
 import 'setting_rows.dart';
 
@@ -83,13 +84,19 @@ class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingOb
     await app.tracking.recorderSettingsChanged();
   }
 
-  /// Both warnings as they come on the lift, a few seconds apart.
+  Future<void> _setTiming(LiftAlertTiming timing) async {
+    await app.settings.setLiftAlertTiming(timing);
+    await app.tracking.recorderSettingsChanged();
+  }
+
+  /// The warnings asked for as they come on the lift, a few seconds apart.
   Future<void> _try() async {
     if (_trying || !await _ask()) return;
     setState(() => _trying = true);
     try {
-      for (final alert in LiftAlert.values) {
-        if (alert != LiftAlert.values.first) await Future<void>.delayed(LiftAlertsGroup.tryGap);
+      final wanted = LiftAlert.values.where(app.settings.liftAlertTiming.gives).toList();
+      for (final alert in wanted) {
+        if (alert != wanted.first) await Future<void>.delayed(LiftAlertsGroup.tryGap);
         await app.liftNotifier.show(
           alert,
           title: liftAlertTitle(alert),
@@ -120,11 +127,41 @@ class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingOb
             subtitle: s.liftAlerts && _allowed == false
                 ? 'Notifications are off for Fall Line: allow them in the phone\'s settings'
                 : ios
-                    ? 'A buzz a minute before the top of the lift you are on, and again at half a minute'
-                    : 'Two long buzzes a minute before the top of the lift you are on, four quick ones at half a minute',
+                    ? 'A buzz shortly before the top of the lift you are on'
+                    : 'A run of short sharp buzzes shortly before the top of the lift you are on',
             value: s.liftAlerts,
             onChanged: _setOn,
           ),
+          if (s.liftAlerts)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('How early', style: AppType.caption),
+                  const SizedBox(height: Space.sm),
+                  SegmentedButton<LiftAlertTiming>(
+                    showSelectedIcon: false,
+                    style: ButtonStyle(
+                      backgroundColor: WidgetStateProperty.resolveWith((s) =>
+                          s.contains(WidgetState.selected) ? AppColors.accent.withValues(alpha: 0.18) : Colors.transparent),
+                      foregroundColor: WidgetStateProperty.resolveWith(
+                          (s) => s.contains(WidgetState.selected) ? AppColors.accent : AppColors.textDim),
+                      side: WidgetStateProperty.resolveWith((s) => BorderSide(
+                          color:
+                              s.contains(WidgetState.selected) ? AppColors.accent.withValues(alpha: 0.6) : AppColors.textFaint)),
+                    ),
+                    segments: const [
+                      ButtonSegment(value: LiftAlertTiming.halfMinute, label: Text('30 s')),
+                      ButtonSegment(value: LiftAlertTiming.minute, label: Text('1 min')),
+                      ButtonSegment(value: LiftAlertTiming.both, label: Text('Both')),
+                    ],
+                    selected: {s.liftAlertTiming},
+                    onSelectionChanged: (chosen) => _setTiming(chosen.first),
+                  ),
+                ],
+              ),
+            ),
           SwitchRow(
             icon: Icons.volume_up_outlined,
             title: 'Chime as well',
@@ -137,7 +174,9 @@ class _LiftAlertsGroupState extends State<LiftAlertsGroup> with WidgetsBindingOb
               subtitleLines: 6,
               leading: _trying ? const RowSpinner() : const Icon(Icons.play_circle_outline),
               title: 'Try it',
-              subtitle: 'Both, a few seconds apart, as they come on the lift',
+              subtitle: s.liftAlertTiming == LiftAlertTiming.both
+                  ? 'Both, a few seconds apart, as they come on the lift'
+                  : 'As it comes on the lift',
               chevron: false,
               onTap: _trying ? null : _try,
             ),

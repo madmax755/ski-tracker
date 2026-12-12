@@ -878,6 +878,7 @@ void main() {
     }
 
     test('a minute out, then half a minute, each once, and written to the log', () async {
+      await settings.setLiftAlertTiming(LiftAlertTiming.both);
       final r = await riding(55);
       await r.tick();
       expect(given, [LiftAlert.minute]);
@@ -892,6 +893,30 @@ void main() {
       expect(logged, hasLength(2));
       expect(logged.first, startsWith('1 minute to the top of Plan des Mains: '));
       expect(logged.last, startsWith('30 seconds to the top of Plan des Mains: '));
+      await r.stop();
+    });
+
+    test('only the one asked for is given: half a minute unless chosen otherwise', () async {
+      expect(settings.liftAlertTiming, LiftAlertTiming.halfMinute);
+      final r = await riding(55);
+      await r.tick();
+      expect(given, isEmpty);
+      await feed(ride.where((p) => p.t > topMs - 55000 && p.t <= topMs - 27000).map(raw));
+      await r.tick();
+      await r.tick();
+      expect(given, [LiftAlert.halfMinute]);
+      expect(db.logged(DiagKind.liftAlert).single, startsWith('30 seconds to the top of Plan des Mains: '));
+      await r.stop();
+    });
+
+    test('a minute only: nothing at half a minute', () async {
+      await settings.setLiftAlertTiming(LiftAlertTiming.minute);
+      final r = await riding(55);
+      await r.tick();
+      await feed(ride.where((p) => p.t > topMs - 55000 && p.t <= topMs - 27000).map(raw));
+      await r.tick();
+      await r.tick();
+      expect(given, [LiftAlert.minute]);
       await r.stop();
     });
 
@@ -916,6 +941,7 @@ void main() {
 
     test('a listener that throws never disturbs the recording', () async {
       onLiftAlert = (_) => throw StateError('no notifications here');
+      await settings.setLiftAlertTiming(LiftAlertTiming.both);
       final r = await riding(55);
       await r.tick();
       expect(r.isRunning, isTrue);

@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/lift_alert.dart';
 import '../core/account/models.dart';
 import '../core/friends/models.dart';
 import '../core/heart_zones.dart';
@@ -95,12 +96,15 @@ class AppSettings extends ChangeNotifier {
   /// A tick at each new step while guided (`route.stepHaptics`).
   bool routeStepHaptics = true;
 
-  /// A notification with its own buzz when the lift being ridden is a
-  /// minute, and half a minute, from its top (`lift.alerts`).
+  /// A notification with its own buzz when the lift being ridden is
+  /// nearly at its top (`lift.alerts`); how early is [liftAlertTiming].
   bool liftAlerts = true;
 
   /// The same out loud as well (`lift.alertChime`).
   bool liftAlertChime = false;
+
+  /// How early: half a minute out, a minute out, or both (`lift.alertTiming`).
+  LiftAlertTiming liftAlertTiming = LiftAlertTiming.halfMinute;
 
   /// Whether the days recorded with a stuck fused altitude have been given
   /// the receiver's (`gnss.altitudesMended`; see `mendStuckAltitudes`).
@@ -187,6 +191,7 @@ class AppSettings extends ChangeNotifier {
     routeStepHaptics = _prefs.getBool('route.stepHaptics') ?? true;
     liftAlerts = _prefs.getBool('lift.alerts') ?? true;
     liftAlertChime = _prefs.getBool('lift.alertChime') ?? false;
+    liftAlertTiming = LiftAlertTiming.named(_prefs.getString('lift.alertTiming'));
     altitudesMended = _prefs.getBool('gnss.altitudesMended') ?? false;
     home = SavedPlace.decode(_prefs.getString('route.home'));
     routeRecents = SavedPlace.decodeList(_prefs.getString('route.recents'));
@@ -394,6 +399,12 @@ class AppSettings extends ChangeNotifier {
   Future<void> setLiftAlertChime(bool v) async {
     liftAlertChime = v;
     await _prefs.setBool('lift.alertChime', v);
+    notifyListeners();
+  }
+
+  Future<void> setLiftAlertTiming(LiftAlertTiming v) async {
+    liftAlertTiming = v;
+    await _prefs.setString('lift.alertTiming', v.name);
     notifyListeners();
   }
 
